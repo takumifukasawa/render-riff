@@ -10,7 +10,7 @@ import {
   LAST_GOOD_RESOLUTION_ID,
   type LastGoodParam,
 } from '../../../../shared/last-good';
-import { type ParamDecl, coerce, setParamAny } from '@render-riff/params';
+import { type ParamDecl, type ParamValue, coerce, setParamAny } from '@render-riff/params';
 import { LIGHTING_PARAMS } from '../../stage3/scene/lighting-params';
 import { SHADOW_PARAMS } from '../../stage3/scene/shadow-params';
 import { SDF_PARAMS } from '../../stage3/scene/sdf-params';
@@ -37,6 +37,8 @@ const CLOSED_VIEW_PARAMS: ReadonlyMap<string, ParamDecl> = new Map(
 export type ParamsDeps = {
   host: RenderHost;
   sketch: SketchApi | undefined;
+  /** Keep the value of a param that a project file declares later. False = there is none. */
+  keepEarly?: (id: string, value: ParamValue) => boolean;
 };
 
 export type ParamsFeature = {
@@ -55,6 +57,10 @@ export function createParams(ctx: EngineContext, deps: ParamsDeps): ParamsFeatur
     }
     // host post params (`bloom.*`, `tonemap.*`, T407) exist without the stage-3 view
     if (deps.host.post.set(id, value)) return;
+    if (deps.keepEarly?.(id, value)) {
+      ctx.paramState[id] = value as LastGoodParam;
+      return;
+    }
     if (id.startsWith('panic.')) {
       setParamAny(deps.host.panic.set, id.slice('panic.'.length), value);
       return;

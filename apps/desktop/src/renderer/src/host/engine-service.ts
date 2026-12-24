@@ -99,7 +99,12 @@ import {
   type Materials,
   type MaterialsStats,
 } from './material-files';
-import { isMaterialLiveParam, restartMaterials, resumeMaterialValue } from './material-live';
+import {
+  isMaterialLiveParam,
+  keepEarlyMaterialValue,
+  restartMaterials,
+  resumeMaterialValue,
+} from './material-live';
 import { renameFileSlot } from './file-slot-rename';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
@@ -1497,7 +1502,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // P404: Restart = Stop + Play, owned by the editor's Play state (a local restart without one)
   endpoint.onCommand('scene.restart', () => requestPlay('restart', 'command'));
   // param.set, grade.lut, render.resolution (engine-service/params.ts)
-  const { setLut } = createParams(ctx, { host: d.host, sketch: d.sketch });
+  const { setLut } = createParams(ctx, {
+    host: d.host,
+    sketch: d.sketch,
+    keepEarly: (id, v) =>
+      materials !== null && isMaterialLiveParam(id) && keepEarlyMaterialValue(materials, id, v),
+  });
 
   subscribeOutputSurfaces(d.surfaces, (name, canvas) => {
     if (name === 'stage1') attachStage1(canvas);

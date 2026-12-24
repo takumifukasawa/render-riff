@@ -2302,6 +2302,50 @@ describe('engine service session values (P403)', () => {
   });
 });
 
+// M3R2: the live params of the project's files (materials, post passes)
+describe('engine service session values: material.* / post.<id>.* (M3R2)', () => {
+  const snap = (entities: unknown[] = []) =>
+    ({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: { version: 8, entities },
+      runtime: { version: 8, entities: [] },
+    }) as never;
+
+  it('C1: a value set before the material is read (the end of a drag a reload cut) wins over the session', async () => {
+    const disk: Record<string, string> = {
+      'a.material.json': JSON.stringify({ version: 1, id: 'a', values: { roughness: 0.3 } }),
+    };
+    const sketch = {
+      list: async () => Object.keys(disk),
+      load: async (_n: string, file: string) => disk[file],
+      save: async () => {},
+      watchFolder: (_folder: string, on: FolderWatchHandlers) => (on.onFiles([]), () => {}),
+    } as unknown as PreloadApi['sketch'];
+    const load = async () => ({ 'material.a.roughness': 0.9, 'material.a.metallic': 0.8 });
+    const s = setup({ ok: true, sketch, sessionValues: { load, save: async () => {} } as never });
+    s.client.send({ type: 'param.set', id: 'material.a.roughness', value: 0.5 });
+    const mesh = testEntity({ id: 'm1', role: 'mesh', sub: 'cube', data: { material: 'a' } });
+    s.client.send(snap([mesh]));
+    await tick();
+    for (let i = 0; i < 8; i++) {
+      for (const c of s.host.clients) if ((c.order ?? 0) < 0) c.frame({} as never);
+      await tick();
+    }
+    expect(s.host.post.values()).toMatchObject({
+      ...{ 'material.a.roughness': 0.5, 'material.a.metallic': 0.8 },
+    });
+    // a material no mesh uses, and a param it does not have: refused as before
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    s.client.send({ type: 'param.set', id: 'material.b.roughness', value: 0.5 });
+    s.client.send({ type: 'param.set', id: 'material.a.nope', value: 0.5 });
+    await tick();
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+});
+
 // FU3: a session of before the free particles were lanes knows their Throttle by its old id only
 describe('engine service session values: vfx.free-particles.* (FU3)', () => {
   const T = 'vfx.free-particles.throttle';
