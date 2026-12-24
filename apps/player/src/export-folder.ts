@@ -74,6 +74,13 @@ export function parsePlayerManifest(
   };
 }
 
+/**
+ * The exported folder, relative to the page: the page's own. The dev server's page may name another
+ * (`?export=<folder>/`); a published one may not: the scripts of that folder would run in it.
+ */
+export const exportBase = (query: URLSearchParams, dev: boolean): string =>
+  (dev ? query.get('export') : null) ?? './';
+
 /** The URL of a folder-relative path (each segment encoded) under `base` (ends with `/`). */
 export function folderUrl(base: string, path: string): string {
   return `${base}${path.split('/').map(encodeURIComponent).join('/')}`;
