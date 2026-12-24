@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { guardedHandle, guardedOn, registerSenderRole } from './ipc-guard';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { guardedHandle, guardedOn, registerSenderRole, trustedOrigins } from './ipc-guard';
+
+const electron = vi.hoisted(() => ({ app: { isPackaged: false } }));
+vi.mock('electron', () => electron);
 
 const PAGE = 'http://localhost:5173/?role=editor';
 
@@ -64,5 +67,25 @@ describe('guardedOn (AI01)', () => {
     listener!({ sender: {}, senderFrame: { url: PAGE } }, 2);
     listener!({ sender: editor, senderFrame: { url: 'https://evil.example/' } }, 3);
     expect(got).toEqual([['editor', 1]]);
+  });
+});
+
+describe('a packaged app ignores ELECTRON_RENDERER_URL (MS1)', () => {
+  afterEach(() => {
+    electron.app.isPackaged = false;
+  });
+
+  it('a page of that origin is no page of the app; the built one is', () => {
+    process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173';
+    const editor = {};
+    registerSenderRole(editor, 'editor');
+    const { ipc, call } = harness();
+    guardedHandle(ipc, 'sketch:load', () => 'ok');
+    const built = trustedOrigins().rendererFileUrl;
+    expect(call('sketch:load', editor)).toBe('ok');
+    electron.app.isPackaged = true;
+    expect(trustedOrigins().devUrl).toBeUndefined();
+    expect(() => call('sketch:load', editor)).toThrow(/untrusted sender/);
+    expect(call('sketch:load', editor, `${built}?role=editor`)).toBe('ok');
   });
 });

@@ -9,6 +9,7 @@ import { registerSenderRole } from './ipc-guard';
 /** SC04 / RC02 C-AZ-4, CC3: `scripts:module-config` is output-only; read failures are logged. */
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
     on: () => {},

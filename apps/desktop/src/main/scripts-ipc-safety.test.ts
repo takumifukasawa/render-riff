@@ -16,6 +16,7 @@ const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
 const listeners = new Map<string, (e: unknown, ...a: unknown[]) => void>();
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
     on: (ch: string, fn: (e: unknown, ...a: unknown[]) => void) => listeners.set(ch, fn),

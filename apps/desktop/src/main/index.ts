@@ -20,6 +20,7 @@ import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
 import { guardedOn, registerSenderRole } from './ipc-guard';
+import { rendererDevUrl } from './renderer-dev-url';
 import {
   createPortLinker,
   createReloadGuard,
@@ -359,7 +360,7 @@ function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {})
     externalApi?.windowGone(role);
     if (wins[role] === win) wins[role] = null;
   });
-  const url = process.env['ELECTRON_RENDERER_URL'];
+  const url = rendererDevUrl();
   // the editor page makes room for the system buttons of the merged title bar (U11)
   const titlebar = output ? 'none' : editorFrame.kind;
   // UI01: RENDER_RIFF_KIT_GALLERY=1 (unpackaged only) shows the kit gallery in the editor window
@@ -585,7 +586,7 @@ void app.whenReady().then(async () => {
   }
   installMenu();
   recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
-  installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
+  installMidiPermission(session.defaultSession, rendererDevUrl());
   capture = setupCapture();
   // decision 0042: the project's modules decide the iPhone utility, the panels and Window > Panels
   onModuleGateChange(moduleGate, (inactive) => {
