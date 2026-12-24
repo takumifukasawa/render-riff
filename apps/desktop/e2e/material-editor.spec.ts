@@ -1,6 +1,6 @@
 // M3c: a material file edited in the Inspector, over the real port (doc.call / doc.changed), on real
 // WebGPU: the file chosen in the Project panel, one drag that moves two meshes at once and is saved
-// on the release, and Mod+Z in the Inspector. What a row shows, Esc, a timeline's hold, the states and
+// on the release, and Mod+Z in the Inspector; a hex typed in a colour field (M3e2). What a row shows, Esc, a timeline's hold, the states and
 // the routing of the keys are in renderer/src/material-editor/material-editor.test.tsx.
 // RENDER_RIFF_SHOTS=<folder>: also a picture of the screen.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -21,7 +21,7 @@ const WASH = `/* rr-material
 {"doc": "A flat colour.",
  "params": {
   "level": {"type": "float", "default": 1, "min": 0, "max": 1, "doc": "Brightness.", "unit": "x"},
-  "tint": {"type": "vec3", "default": [1, 1, 1], "doc": "Albedo.", "min": 0, "max": 1},
+  "tint": {"type": "vec3", "default": [1, 1, 1], "doc": "Albedo.", "min": 0, "max": 1, "ui": "color"},
   "steps": {"type": "int", "default": 4, "min": 1, "max": 8, "doc": "Not drawn."},
   "flip": {"type": "bool", "default": false, "doc": "Not drawn."}}}
 */
@@ -153,6 +153,19 @@ test('M3c: a drag on a material moves every mesh of it, is saved once, and undon
     await expect.poll(saved).toEqual({ level: 0.5, roughness: 0.4 });
     await drawnWith(0.5);
     await expect(level).toHaveAttribute('aria-valuenow', '0.5');
+    expect(await client.result('material.get', { name: 'wash' })).toMatchObject({ canUndo: false });
+
+    // M3e2: a hex in the field of a param marked `"ui": "color"`: the file gets the linear value
+    const hex = editor.getByTestId('material-param-tint-hex');
+    await hex.fill('#808080');
+    await hex.press('Enter');
+    await expect.poll(() => (saved()['tint'] as number[] | undefined)?.length).toBe(3);
+    for (const v of saved()['tint'] as number[]) expect(v).toBeCloseTo(0.21586, 4);
+    await drawnWith(0.5 * 0.21586);
+    // one undo step
+    await client.result('material.undo', { name: 'wash' });
+    await expect.poll(saved).toEqual({ level: 0.5, roughness: 0.4 });
+    await expect(hex).toHaveValue(/ffffff/i);
     expect(await client.result('material.get', { name: 'wash' })).toMatchObject({ canUndo: false });
   } finally {
     client.socket.destroy();
