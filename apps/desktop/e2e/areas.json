@@ -209,6 +209,17 @@
       ]
     },
     {
+      "name": "scene files (save, conflict)",
+      "paths": [
+        "apps/desktop/src/main/scene-{ipc,save,file}.ts",
+        "apps/desktop/src/main/quit-hold.ts",
+        "apps/desktop/src/shared/scene-save.ts",
+        "apps/desktop/src/renderer/src/scene/scene-{autosave,boot,conflict,notice,replace}.ts",
+        "apps/desktop/src/renderer/src/header/SceneNoticeStrip.tsx"
+      ],
+      "specs": ["scene-outside-change.spec.ts", "scene-doc.spec.ts", "scene-open.spec.ts"]
+    },
+    {
       "name": "scene ops / packages/scene",
       "paths": [
         "packages/scene/**",

@@ -3,20 +3,23 @@
  * autosave to `scenes/<name>.scene.json` through main (scene-autosave.ts; flushed on pagehide)
  * and the patches to the output window (scene-sync.ts, on every link). One per editor page.
  */
-import { DEFAULT_SCENE_NAME, emptyScene } from '@render-riff/scene';
+import { DEFAULT_SCENE_NAME, emptyScene, sceneFileName } from '@render-riff/scene';
 import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
 import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
+import { ipcErrorText } from '../projects/switch-flow';
 import { newSeqBase } from 'app-mcp-bridge/contract';
 import {
   createSceneAutosave,
   disposeSceneAutosave,
   flushSceneAutosave,
+  leaveSceneAutosave,
   sceneAutosaveFailed,
   type SceneAutosave,
 } from './scene-autosave';
 import { bindProjectDataRepair, repairProjectData } from '../scripts/project-data-repair';
-import { showSceneError } from './scene-notice';
+import { resolveSceneConflict } from './scene-conflict';
+import { getSceneNotices, showSceneError } from './scene-notice';
 import {
   cancelEditorScene,
   clearRuntimeEditorScene,
@@ -47,6 +50,7 @@ export type EditorSceneRuntime = {
 
 let current: EditorSceneRuntime | null = null;
 let sceneApi: SceneApi | undefined;
+let stopPlay: () => void = () => {};
 let booting: Promise<EditorSceneRuntime | null> | null = null;
 const readyListeners = new Set<() => void>();
 
@@ -100,13 +104,39 @@ export function onEditorSceneReady(cb: () => void): () => void {
   return () => void readyListeners.delete(cb);
 }
 
+const log = (level: ConsoleEntry['level'], message: string): void =>
+  appendConsoleLog(getConsoleLog(), { level, source: 'file', message });
+
 /** The autosave of a freshly loaded scene (null when this load must not be saved over). */
 function autosaveFor(store: EditorScene, loaded: SceneLoadResult): SceneAutosave | null {
   const api = sceneApi;
   const autosave =
     api && autosavesScene(loaded)
-      ? createSceneAutosave(store, { save: (n, s) => api.save(n, s) })
+      ? createSceneAutosave(store, {
+          save: (n, s, mode) => api.save(n, s, mode),
+          // SV1: as the timelines do (timeline/docs.ts)
+          onError: (e, retryMs) =>
+            log(
+              'error',
+              `Could not save ${sceneFileName(loaded.name)}: ${ipcErrorText(e instanceof Error ? e.message : String(e))}; ${retryMs === null ? 'the next save retries' : `retrying in ${retryMs / 1000} s`}`,
+            ),
+          onConflict: () => void askAbout(),
+          onKept: (path, mode) =>
+            log(
+              'warn',
+              mode === 'leave'
+                ? `The scene file changed outside the app and was left as it is; your scene is in ${path}`
+                : `The outside version of the scene file is in ${path}`,
+            ),
+        })
       : null;
+  const askAbout = async () => {
+    if (api && autosave)
+      await resolveSceneConflict(
+        { notices: getSceneNotices(), load: (n) => api.load(n), stopPlay: () => stopPlay(), log },
+        autosave,
+      );
+  };
   if (autosave && resavesOnBoot(loaded)) {
     autosave.pending = true;
     void flushSceneAutosave(autosave);
@@ -134,7 +164,16 @@ export async function flushEditorScene(): Promise<boolean> {
   const a = current?.autosave;
   if (!a) return true;
   await flushSceneAutosave(a);
-  return !sceneAutosaveFailed(a);
+  return !sceneAutosaveFailed(a) && !a.conflict;
+}
+
+/**
+ * SV1: the same before the page lets go of the scene (another scene or project, quit). While the
+ * file is one that was changed outside, the scene is kept in a copy next to it (true then).
+ */
+export async function leaveEditorScene(): Promise<boolean> {
+  const a = current?.autosave;
+  return a ? leaveSceneAutosave(a) : true;
 }
 
 /**
@@ -149,10 +188,10 @@ function retireAutosave(rt: EditorSceneRuntime): void {
   rt.autosave = null; // the reset below must not arm the old one
   if (!old) return;
   const name = old.store.name;
-  const last = old.pending ? flushSceneAutosave(old) : null;
+  const last = old.pending || old.conflict ? leaveSceneAutosave(old) : null;
   disposeSceneAutosave(old);
-  void last?.then(() => {
-    if (!sceneAutosaveFailed(old)) return;
+  void last?.then((kept) => {
+    if (kept) return;
     const message = `the last edits of scene ${name} could not be saved (see the Console)`;
     appendConsoleLog(getConsoleLog(), { level: 'error', source: 'file', message });
     showSceneError(message);
@@ -205,12 +244,15 @@ export function bootEditorScene(deps: {
    */
   prepare?: (store: EditorScene) => void;
   name?: string;
+  /** SV1: end Play (a Reload of the scene file while it runs). */
+  stopPlay?: () => void;
   /** TB3: the page's timeline documents (default: `getTimelineDocs()` once the scene loaded). */
   timelineDocs?: TimelineDocs | null;
 }): Promise<EditorSceneRuntime | null> {
   if (booting) return booting;
   booting = (async () => {
     sceneApi = deps.api;
+    stopPlay = deps.stopPlay ?? stopPlay;
     const name = await bootSceneName(deps.api, deps.name);
     let loaded: SceneLoadResult;
     try {
@@ -237,11 +279,11 @@ export function bootEditorScene(deps: {
     bindProjectDataRepair(store);
     deps.onLink((up) => (up ? linkSceneSync(sync) : unlinkSceneSync(sync)));
     // PB03: the autosave of whichever scene is open when the page goes away
-    if (deps.api)
-      window.addEventListener('pagehide', () => {
-        const a = current?.autosave;
-        if (a) void flushSceneAutosave(a);
-      });
+    // SV1: and when main asks before it quits (the windows are still open then)
+    if (deps.api) {
+      window.addEventListener('pagehide', () => void leaveEditorScene());
+      deps.api.onFlush(leaveEditorScene);
+    }
     current = { store, autosave, sync, timelineSync, loaded };
     repairProjectData(store);
     for (const cb of [...readyListeners]) cb();

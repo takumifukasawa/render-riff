@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   askSceneIn,
+  chooseSceneIn,
   clearSceneError,
   createSceneNotices,
   dismissSceneNotice,
@@ -45,5 +46,40 @@ describe('scene notice (PF02 F3)', () => {
     expect(n.current).toMatchObject({ message: 'second' });
     dismissSceneNotice(n);
     expect(await newer).toBe(false);
+  });
+});
+
+describe('a choice (SV1)', () => {
+  const choices = [
+    { value: 'reload', label: 'Reload' },
+    { value: 'mine', label: 'Keep mine' },
+  ] as const;
+
+  it('stays until one is chosen: no dismiss, no error over it, back after a question', async () => {
+    const n = createSceneNotices();
+    showSceneErrorIn(n, 'old');
+    const c = chooseSceneIn(n, 'changed', choices);
+    dismissSceneNotice(n);
+    showSceneErrorIn(n, 'other');
+    expect(n.current).toBe(n.choice);
+    const asked = askSceneIn(n, 'Switch?', 'Switch');
+    expect(n.current?.kind).toBe('ask');
+    dismissSceneNotice(n);
+    expect(await asked).toBe(false);
+    expect(n.current?.kind).toBe('choose');
+    n.choice!.answer('mine');
+    expect(await c.answer).toBe('mine');
+    expect(n.current).toBeNull();
+  });
+
+  it('asked during a question waits for it; withdrawn = null', async () => {
+    const n = createSceneNotices();
+    void askSceneIn(n, 'Switch?', 'Switch');
+    const c = chooseSceneIn(n, 'changed', choices);
+    expect(n.current?.kind).toBe('ask');
+    c.withdraw();
+    expect(await c.answer).toBeNull();
+    dismissSceneNotice(n);
+    expect(n.current).toBeNull();
   });
 });

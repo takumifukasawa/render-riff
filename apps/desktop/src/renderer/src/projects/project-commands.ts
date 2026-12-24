@@ -22,7 +22,7 @@ import { getPlayController } from '../play/play-boot';
 import { runPlayController } from '../play/play-controller';
 import { isPlaying } from '../play/play-mode';
 import { pageFlowErrors, setFlowError } from './flow-error';
-import { flushEditorScene } from '../scene/scene-boot';
+import { leaveEditorScene } from '../scene/scene-boot';
 import { flushEditorTimelines } from '../timeline/docs-boot';
 import { askScene } from '../scene/scene-notice';
 import { pageProjectDialogs, projectFlowUi } from './project-dialogs';
@@ -42,7 +42,7 @@ export function pageSwitchDeps(unsavedCode: () => readonly string[]): SwitchPrep
     // PF04: the autosave records a failed write (an edit made meanwhile is no failure)
     // TB2: the timeline files are flushed with the scene (both must reach the disk)
     flushScene: async () => {
-      const scene = await flushEditorScene();
+      const scene = await leaveEditorScene();
       return (await flushEditorTimelines()) && scene;
     },
     unsavedCode,

@@ -21,7 +21,7 @@ import {
 } from '@render-riff/scene/src/test-builders';
 import { newProject, serializeProjectFile } from '../shared/project';
 import { renameItem, trashItems, type FileOpsHost } from './project-files';
-import { createSceneSaves, saveScene, type SceneSaves } from './scene-save';
+import { createSceneSaves, loadScene, saveScene, type SceneSaves } from './scene-save';
 import {
   createSketchFiles,
   disposeSketchFiles,
@@ -163,6 +163,33 @@ describe('a save asked during a Rename', () => {
     );
     await saved;
     expect(r).toMatchObject({ ok: true, refs: { failed: [] } });
+    expect(mapsOf('scenes/b.scene.json')).toEqual(['ball.glsl', 'cube.glsl']);
+  });
+
+  it("SV1: the rename's own write of a loaded scene is no outside change; one that was made is", async () => {
+    await loadScene(scenes, 'b', async () => null);
+    const ref = await renameWhile('sdf/sphere.glsl', 'ball.glsl', () =>
+      saveScene(scenes, 'b', scene('sphere.glsl', 'cube.glsl')),
+    );
+    expect(await ref.saved).toEqual({});
+    expect(mapsOf('scenes/b.scene.json')).toEqual(['ball.glsl', 'cube.glsl']);
+    put('scenes/b.scene.json', serializeSceneFile(scene('ball.glsl')));
+    const outside = await renameWhile('sdf/ball.glsl', 'orb.glsl', () =>
+      saveScene(scenes, 'b', scene('ball.glsl', 'cube.glsl')),
+    );
+    expect(await outside.saved).toMatchObject({ conflict: { problem: null } });
+    expect(mapsOf('scenes/b.scene.json')).toEqual(['orb.glsl']);
+  });
+
+  it('SV1: of the open scene, whose file the rename leaves alone: no outside change either', async () => {
+    put('scenes/c.scene.json', serializeSceneFile(scene('sphere.glsl'))); // the one it rewrites
+    host = { ...host, sceneGuard: (fn) => fn(['b']) };
+    await loadScene(scenes, 'b', async () => null);
+    const { r, saved } = await renameWhile('sdf/sphere.glsl', 'ball.glsl', () =>
+      saveScene(scenes, 'b', scene('sphere.glsl', 'cube.glsl')),
+    );
+    expect(r).toMatchObject({ ok: true, refs: { openReferrers: ['b'] } });
+    expect(await saved).toEqual({});
     expect(mapsOf('scenes/b.scene.json')).toEqual(['ball.glsl', 'cube.glsl']);
   });
 

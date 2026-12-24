@@ -28,6 +28,7 @@ import type {
 } from './project-files';
 import type { AudioImportResult, AudioSnapshot } from './audio-files';
 import type { ProjectTreeListing } from './project-tree';
+import type { SceneSaveAnswer, SceneSaveMode } from './scene-save';
 import type { UiLayoutState } from './ui-layout';
 import type { AppMenuModel } from './app-menu';
 import type { BrowseResult, ChooseStart, FolderListing } from './folder-browse';
@@ -450,8 +451,13 @@ export interface SceneLoadResult {
 /** SC01: the authored scene files (`<sketch folder>/scenes/<name>.scene.json`). Editor only. */
 export interface SceneApi {
   load(name: string): Promise<SceneLoadResult>;
-  /** Atomically replace the file (main validates the scene first). */
-  save(name: string, scene: Scene): Promise<void>;
+  /**
+   * Atomically replace the file (main validates the scene first). SV1: not when it was changed
+   * outside the app (`conflict` in the answer; the modes: shared/scene-save.ts).
+   */
+  save(name: string, scene: Scene, mode?: SceneSaveMode): Promise<SceneSaveAnswer>;
+  /** SV1: main asks for the pending edits before it quits; returns stop. */
+  onFlush(flush: () => unknown): () => void;
   /** PB03: the project's scene names (`scenes/<name>.scene.json`), `main` first. */
   list(): Promise<string[]>;
   /** PB03: the scene this project opens on (remembered per project; `problem` = fell back to main). */
