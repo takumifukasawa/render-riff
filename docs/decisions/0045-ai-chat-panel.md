@@ -42,5 +42,5 @@ From the Fable review of the draft and the official docs, 2026-12-24. Check agai
 
 ## Known gap
 
-- Closed (S1c, 2026-12-24, 0021 G): `panic.mode` and `play.standalone` could be written through `remote.preset` and through a timeline track added or changed with `timeline.apply` or a timeline command.
-- Left: the API may play a timeline in which a person put such a track (allowed on purpose), and an AI that writes project files on disk (`remote.json`, timelines, scripts) is not checked.
+- Closed (S1c, 2026-12-24, 0021 G): `panic.mode` and `play.standalone` could be written through `remote.preset`, and `play.standalone` through a timeline track added or changed with `timeline.apply` or a timeline command (while the Stage 3 view is open). A `panic.*` track is never evaluated (RA2), so a timeline could not black out the output.
+- Left: the API may play a timeline in which a person put a `play.standalone` track (allowed on purpose), and an AI that writes project files on disk (`remote.json`, timelines, scripts) is not checked.
