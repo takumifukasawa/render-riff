@@ -145,6 +145,44 @@ describe('C3: the file changes during a drag, then Esc', () => {
   });
 });
 
+describe('MT1: a second drag of the value before the save of the first is done', () => {
+  const twice = async () => {
+    const t = await setup();
+    t.drag('roughness', 0.5);
+    const first = endDocDrag(t.s);
+    t.drag('roughness', 0.7);
+    expect(await first).toBe(true);
+    await later();
+    expect(t.out.files['wash']!.values).toEqual({ roughness: 0.5 });
+    expect(t.out.live[ROUGH]).toBe(0.7); // not the first drag's
+    return t;
+  };
+
+  it('the output keeps the dragged value; released, the file has it and may change it again', async () => {
+    const t = await twice();
+    expect(await endDocDrag(t.s)).toBe(true);
+    expect([t.out.files['wash']!.values, t.out.live[ROUGH]]).toEqual([{ roughness: 0.7 }, 0.7]);
+    expect(t.out.dragged.size).toBe(0);
+    t.file(0.2);
+    expect(t.out.live[ROUGH]).toBe(0.2);
+  });
+
+  it('Esc gives back what the first one saved', async () => {
+    const t = await twice();
+    cancelDocDrag(t.s);
+    expect(t.out.live[ROUGH]).toBe(0.5);
+    expect(t.out.dragged.size).toBe(0);
+  });
+
+  it('the four numbers of a vec4', async () => {
+    const t = await setup();
+    t.drag('tint', [0, 0, 0, 0]);
+    expect(t.out.dragged.size).toBe(4);
+    expect(await endDocDrag(t.s)).toBe(true);
+    expect(t.out.dragged.size).toBe(0);
+  });
+});
+
 it('C6: a refused edit of a vec4 comes back whole with another material selected', async () => {
   const t = await setup();
   t.out.refuse = 'the file changed on disk';

@@ -460,6 +460,22 @@ describe('reschemaParamSet (G1a: a rebuilt VFX lane keeps its ParamSet)', () => 
     expect(getParam(p, 'a')).toBe(5);
   });
 
+  it('MT1: a param being dragged keeps its live value though its default changed', () => {
+    const p = createParamSet(v1);
+    setParamAny(p, 'b', 8);
+    expect(reschemaParamSet(p, v2, (id) => id === 'b' || id === 'new')).toEqual({
+      ...{ carried: ['a', 'b'], reset: [] },
+    });
+    expect({ ...p.vals }).toEqual({ new: 5, a: 1, b: 8 });
+    // under a timeline's hold it is the base that stays
+    holdParam(p, 'b');
+    writeHeldParam(p, 'b', 9);
+    reschemaParamSet(p, v1, (id) => id === 'b');
+    expect(getParam(p, 'b')).toBe(9);
+    releaseParam(p, 'b');
+    expect(getParam(p, 'b')).toBe(8);
+  });
+
   it('a binding by global id follows the set after the reschema', () => {
     const p = createParamSet(v1);
     const r = createParamRegistry();

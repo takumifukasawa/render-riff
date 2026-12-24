@@ -7,7 +7,8 @@
  *
  * Values: declared default < file < live. A param's `default` in its set is the file's value, so an
  * edit of the file writes only the params whose value it changed (`reschemaParamSet`) and a reset
- * goes back to the file. Plain data + functions.
+ * goes back to the file. A param the editor drags keeps its live value then (`dragged`): the edit
+ * may be the save of the drag before. Plain data + functions.
  */
 import {
   coerce,
@@ -28,6 +29,8 @@ export type FileParamSets = {
   /** Moves when an id starts or stops to resolve (a set came, went or got other params). */
   revision: number;
   readonly listeners: Set<() => void>;
+  /** Global ids the editor drags now (command `param.drag`). */
+  readonly dragged: Set<string>;
 };
 
 /** Where they live (the host's `PostParams`). */
@@ -37,7 +40,15 @@ export const createFileParamSets = (): FileParamSets => ({
   sets: new Set(),
   revision: 0,
   listeners: new Set(),
+  dragged: new Set(),
 });
+
+/** The editor begins or ends to drag these params. */
+export function dragFileParams(files: FileParamSets, ids: readonly string[], on: boolean): void {
+  for (const id of ids)
+    if (on) files.dragged.add(id);
+    else files.dragged.delete(id);
+}
 
 /** Register the params of one file. Returns the removal. */
 export function addFileParamSet(h: FileParamHost, set: ParamSet): () => void {
@@ -106,7 +117,7 @@ export function takeFileParams(
 ): { set: ParamSet; added: string[]; lost: string[] } {
   const before = e.params ? paramIds(e.params) : [];
   if (e.params) {
-    reschemaParamSet(e.params, schema);
+    reschemaParamSet(e.params, schema, (id) => h.files.dragged.has(`${schema.id}.${id}`));
     noteFileParamSets(h);
   } else {
     e.params = createParamSet(schema);

@@ -55,7 +55,7 @@ function addDecl(
 ): void {
   const { id } = decl;
   const why = decls.some((d) => d.id === id)
-    ? 'another param of the shader has this live id; rename one'
+    ? clashOf(at, id, slots)
     : declErrors(decl)[0]?.replace(/^param "[^"]*": /, '');
   if (why === undefined) {
     decls.push(decl);
@@ -64,6 +64,23 @@ function addDecl(
   }
   problems.push(`param ${id}: ${why} (it keeps the file's value)`);
   slots.push({ id, ...at, fixed: decl.default });
+}
+
+/**
+ * `foo_x` and a vec4 `foo` ask for one live id: the first declared has it. No other id is made up
+ * for the second one: timelines and MIDI slots save ids, and that one would lead to another param,
+ * or to none, once either is renamed or taken out of the shader.
+ */
+function clashOf(
+  at: Pick<DeclaredParamSlot, 'name' | 'part'>,
+  id: string,
+  slots: readonly DeclaredParamSlot[],
+): string {
+  const say = (s: Pick<DeclaredParamSlot, 'name' | 'part'>) =>
+    s.part === undefined ? `param ${s.name}` : `${VEC4_PARTS[s.part]} of the vec4 ${s.name}`;
+  const owner = slots.find((s) => s.id === id && s.fixed === undefined);
+  const has = owner ? say(owner) : 'another param';
+  return `${say(at)} is not live, ${has} has this live id: rename ${at.name}${owner ? ` or ${owner.name}` : ''}`;
 }
 
 /** MIDI: a float / int with both ends of its range (a channel of a vector is not offered). */
@@ -93,7 +110,13 @@ function declOf(
     case 'vec2':
       return { ...base, ...range, type: 'vec2', default: value as [number, number] };
     case 'vec3':
-      return { ...base, ...range, type: 'vec3', default: value as [number, number, number] };
+      return {
+        ...base,
+        ...range,
+        ...(p.ui !== undefined ? { ui: p.ui } : {}),
+        type: 'vec3',
+        default: value as [number, number, number],
+      };
     case 'int':
       return { ...base, ...range, ...midi, type: 'int', default: value as number };
     default:

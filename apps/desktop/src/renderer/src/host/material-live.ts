@@ -96,6 +96,7 @@ export function materialParamDecls(
     default: v[name],
     min: 0,
     ...(max === undefined ? {} : { max }),
+    ui: 'color',
     description,
   });
   const out: LiveParamDecls = {

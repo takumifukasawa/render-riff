@@ -174,7 +174,7 @@ describe('values against the declaration', () => {
       ],
     });
     expect(r.problems).toEqual([
-      "param box_x: another param of the shader has this live id; rename one (it keeps the file's value)",
+      "param box_x: param box_x is not live, x of the vec4 box has this live id: rename box_x or box (it keeps the file's value)",
       "param _low: invalid id (it keeps the file's value)",
       "param range: min > max (it keeps the file's value)",
     ]);
@@ -184,6 +184,30 @@ describe('values against the declaration', () => {
       { id: 'range', name: 'range', offset: 6, fixed: 3 },
     ]);
     expect(() => defineParams('post.a', r.decls)).not.toThrow();
+  });
+
+  it('MT1: a vec4 after a float with the id of its first number: named, the other three are live', () => {
+    const file: PostFile = { version: 1, id: 'a', shader: 's.glsl', point: 'final' };
+    const params = [param('box_x', 'float', [1], 0), param('box', 'vec4', [0, 0, 0, 0], 1)];
+    const r = postParamDecls(file, { ...DECLARED, params });
+    expect(r.problems).toEqual([
+      "param box_x: x of the vec4 box is not live, param box_x has this live id: rename box or box_x (it keeps the file's value)",
+    ]);
+    expect(r.decls.slice(2).map((d) => d.id)).toEqual(['box_x', 'box_y', 'box_z', 'box_w']);
+    expect(r.slots.filter((s) => s.fixed !== undefined)).toEqual([
+      { id: 'box_x', name: 'box', part: 0, offset: 1, fixed: 0 },
+    ]);
+  });
+
+  it('MT1: a vec3 marked as a colour carries the mark', () => {
+    const file: PostFile = { version: 1, id: 'a', shader: 's.glsl', point: 'final' };
+    const params = [
+      param('glow', 'vec3', [0, 0, 0], 0, { ui: 'color' }),
+      param('dir', 'vec3', [0, 0, 0], 3),
+    ];
+    const [glow, dir] = postParamDecls(file, { ...DECLARED, params }).decls.slice(2);
+    expect(glow).toMatchObject({ id: 'glow', type: 'vec3', ui: 'color' });
+    expect(dir).not.toHaveProperty('ui');
   });
 
   it('G5R S7: a declared default outside its range is named, also when the file has a value', () => {

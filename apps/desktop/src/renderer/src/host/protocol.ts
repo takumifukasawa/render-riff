@@ -189,6 +189,12 @@ export type DocCallResult = {
 export type EngineCommand =
   /** Set a registry param (`<namespace>.<id>`), e.g. the HUD's lane Throttle / on-off. */
   | { type: 'param.set'; id: string; value: ParamValue }
+  /**
+   * A drag in the editor moves these params of project files (`material.*`, `post.*`) from now on /
+   * no more, the save of its release included. Meanwhile a change of the file leaves their live
+   * values alone (it may be the save of the drag before).
+   */
+  | { type: 'param.drag'; ids: readonly string[]; on: boolean }
   /** MIDI learn (T411, the output side owns the MIDI input): slot = learn the next CC, null = cancel. */
   | { type: 'midi.learn'; slot: number | null }
   /** Back to the default (nanoKONTROL2) mapping. */
@@ -534,6 +540,8 @@ export interface DeclaredParam {
   range: { min?: number; max?: number } | null;
   /** Channels of a vector param (vec2 2, vec3 / color 3); 0 = a single value. */
   tuple: number;
+  /** A `vec3` whose shader declares it `"ui": "color"`: linear r g b. */
+  ui?: 'color';
   /** Enum options. */
   options?: string[];
   /** The current value (D2: the value a new key takes when the track has no key yet). */

@@ -57,13 +57,22 @@ export function createMaterialEdit(
    * What each drag moves (its declaration as the drag began) and the live ids it wrote. It can end
    * with another document shown, or on a new link before the first tick: neither is at hand then.
    */
-  const drags = new WeakMap<Readonly<DocDrag>, { field: LiveField; wrote: Set<string> }>();
+  const drags = new Map<Readonly<DocDrag>, { field: LiveField; wrote: Set<string> }>();
   const write = (d: Readonly<DocDrag>, value: DocValue) => {
     const { field, wrote } = drags.get(d)!;
     for (const w of liveWrites(live, d.name, field, value as LiveNumberOrVector, wrote)) {
+      // before the value: a save on its way must not take it back
+      if (!wrote.has(w.id)) client.send({ type: 'param.drag', ids: [w.id], on: true });
       wrote.add(w.id);
       client.send({ type: 'param.set', ...w });
     }
+  };
+  /** The output may take the file's values again, but for what a newer drag of the field moves. */
+  const over = (d: Readonly<DocDrag>) => {
+    const { wrote } = drags.get(d)!;
+    drags.delete(d);
+    const ids = [...wrote].filter((id) => ![...drags.values()].some((x) => x.wrote.has(id)));
+    if (ids.length > 0) client.send({ type: 'param.drag', ids, on: false });
   };
   const settle = (d: Readonly<DocDrag>, value: DocValue) => {
     const { field, wrote } = drags.get(d)!;
@@ -73,10 +82,14 @@ export function createMaterialEdit(
     begin: (d) =>
       void drags.set(d, { field: liveFieldNamed(s.state.copy, d.field), wrote: new Set() }),
     move: (d) => write(d, d.value),
-    end: (d) => settle(d, d.value),
+    end: (d) => {
+      settle(d, d.value);
+      over(d);
+    },
     cancel: (d) => {
       write(d, d.from);
       settle(d, d.from);
+      over(d);
     },
   };
   const s: MaterialEditStore = createDocEditStore(

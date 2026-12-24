@@ -2390,6 +2390,20 @@ describe('engine service session values: material.* / post.<id>.* (M3R2)', () =>
     now.mockRestore();
   });
 
+  it('MT1: `param.drag` marks what the editor drags, until it ends or the editor reloads', async () => {
+    const s = setup();
+    const { dragged } = s.host.post.files;
+    const ids = ['material.a.x', 'post.b.y'];
+    s.client.send({ type: 'param.drag', ids, on: true });
+    await tick();
+    expect([...dragged]).toEqual(ids);
+    s.client.send({ type: 'param.drag', ids: ids.slice(0, 1), on: false });
+    await tick();
+    expect([...dragged]).toEqual(ids.slice(1));
+    connectEditor(s.endpoint);
+    expect(dragged.size).toBe(0);
+  });
+
   it('C1: a value set before the material is read (the end of a drag a reload cut) wins over the session', async () => {
     const disk: Record<string, string> = {
       'a.material.json': JSON.stringify({ version: 1, id: 'a', values: { roughness: 0.3 } }),

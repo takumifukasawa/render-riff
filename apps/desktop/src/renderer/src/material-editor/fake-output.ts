@@ -27,16 +27,21 @@ export function createFakeOutput(files: Record<string, File>, params: ShaderApiP
     sent: [] as { id: string; value: unknown }[],
     live: {} as Record<string, unknown>,
     held: [] as string[],
+    /** What the editor said it drags (`param.drag`). */
+    dragged: new Set<string>(),
     valuesOf: (name: string) => ({ ...defaults, ...files[name]?.values }),
     tick: (): MaterialTick => ({ post: { ...out.live } as MaterialTick['post'], held: out.held }),
-    /** The file changed: its values become the live ones. */
+    /** The file changed: its values become the live ones, but for those being dragged. */
     put(name: string, file: File) {
       files[name] = file;
+      const set = (id: string, v: unknown) => {
+        if (!out.dragged.has(id)) out.live[id] = v;
+      };
       for (const [k, v] of Object.entries(out.valuesOf(name)))
         if (Array.isArray(v) && v.length === 4)
           for (const [i, a] of ['x', 'y', 'z', 'w'].entries())
-            out.live[`material.${name}.${k}_${a}`] = v[i];
-        else out.live[`material.${name}.${k}`] = v;
+            set(`material.${name}.${k}_${a}`, v[i]);
+        else set(`material.${name}.${k}`, v);
       for (const cb of [...changed]) cb({ api: 'material', name });
     },
     remove(name: string) {
@@ -96,6 +101,10 @@ export function createFakeOutput(files: Record<string, File>, params: ShaderApiP
   const client = {
     request: async (_: string, req: DocCallRequest) => structuredClone(call(req)),
     send: (c: EngineCommand) => {
+      if (c.type === 'param.drag')
+        for (const id of c.ids)
+          if (c.on) out.dragged.add(id);
+          else out.dragged.delete(id);
       if (c.type !== 'param.set') return true;
       out.sent.push({ id: c.id, value: c.value });
       out.live[c.id] = c.value;

@@ -63,7 +63,7 @@ export function fieldRange(p: MaterialParam): { min?: number; max?: number } {
  * `"ui": "color"`. The field writes channels from 0 to 1 at scale 1, so a range that begins above or
  * below 0, or ends below 1, keeps the three number fields.
  */
-export const isColourParam = (p: MaterialParam): boolean =>
+export const isColourParam = (p: Pick<MaterialParam, 'ui' | 'min' | 'max'>): boolean =>
   p.ui === 'color' && (p.min ?? 0) === 0 && (p.max ?? 1) >= 1;
 
 /** The colour the field gives, inside the param's range (the field rounds to 6 decimals). */
