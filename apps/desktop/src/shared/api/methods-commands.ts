@@ -6,7 +6,8 @@
  * exist in both windows and the output's pass the request on to the editor).
  *
  * Policy (0021 G): effect `output` is refused (`disabled`), effect `relaunch` too unless the call
- * says `allowRelaunch` (then the answer `{relaunch: true}` comes before the app relaunches).
+ * says `allowRelaunch` (then the answer `{relaunch: true}` comes before the app relaunches). S1c: a
+ * command's timeline edit that changes a track on a live-output param is refused too.
  */
 import type { ApiWindowState } from './methods-core';
 import type { ApiMethodSpec, JsonSchema } from './protocol';
@@ -135,7 +136,7 @@ export const COMMANDS_API_METHODS: readonly ApiMethodSpec[] = [
     // worst case of every command; `apiRefusal` still refuses `output` / `relaunch` per command
     traits: { access: 'write', undo: 'none', effects: ['live', 'file'], dynamic: true },
     summary:
-      'Run a command by id with args (validated against its schema); returns its result. Effect output is refused; relaunch needs allowRelaunch.',
+      'Run a command by id with args (validated against its schema); returns its result. Effect output is refused; relaunch needs allowRelaunch. A timeline edit (undo / redo too) that changes a param track on panic.mode / play.standalone is refused with disabled (decision 0021 G).',
     params: {
       type: 'object',
       required: ['id'],

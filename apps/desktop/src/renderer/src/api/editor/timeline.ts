@@ -42,6 +42,7 @@ import {
   type TimelineDocFile,
   type TimelineDocs,
 } from '../../timeline/docs';
+import { outputRefusal, outputTracksChanged } from '../output-params';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 
 export type EditorTimelineSources = () => TimelineDocs | null;
@@ -314,6 +315,9 @@ function applyChecked(
   // here, before it applies, not by every autosave after it
   const pre = applyDocOps(f.history!.doc, ops);
   if (pre.ok) {
+    // S1c (0021 G): the tracks on live-output params stay as they were
+    if (outputTracksChanged(f.history!.doc, pre.doc, docs!.deps.canonicalParam))
+      throw refuse(outputRefusal(`timeline "${name}", a track on a live-output param`));
     const bytes = timelineFileBytesNearLimit(pre.doc);
     if (bytes !== null && bytes > MAX_TIMELINE_FILE_BYTES) {
       const mb = (n: number) => String(Math.round((n / (1024 * 1024)) * 10) / 10);
