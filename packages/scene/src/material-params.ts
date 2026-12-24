@@ -72,6 +72,29 @@ export function nearestParamNumber(p: MaterialParam, v: number): number {
 export const clampFinite = (v: number, lo: number, hi: number): number =>
   !Number.isFinite(v) ? v : v < lo ? lo : v > hi ? hi : v;
 
+/**
+ * F4R: `d` as it is used, and what is wrong with it: a default outside its range becomes the nearest
+ * value, a range with `min` above `max` is no range. `d` itself when nothing is wrong. (Post passes
+ * say the same of theirs: features `postParamDecls`.)
+ */
+export function soundDeclaration(d: MaterialDeclaration): {
+  declaration: MaterialDeclaration;
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const params = d.params.map((p) => {
+    if (p.min !== null && p.max !== null && p.min > p.max) {
+      problems.push(`param ${p.name}: min ${p.min} is above max ${p.max} (the range is not used)`);
+      return { ...p, min: null, max: null };
+    }
+    const why = materialParamProblem(p, materialParamDefault(p));
+    if (why === null) return p;
+    problems.push(`param ${p.name}: declared default: ${why} (the nearest value is used)`);
+    return { ...p, default: p.default.map((v) => nearestParamNumber(p, v)) };
+  });
+  return { declaration: problems.length === 0 ? d : { ...d, params }, problems };
+}
+
 /** The declared default of `p`. */
 export const materialParamDefault = (p: MaterialParam): MaterialParamValue =>
   p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default;

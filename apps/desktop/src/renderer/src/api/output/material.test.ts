@@ -318,3 +318,68 @@ describe('material.apply / check / undo / redo (M2d)', () => {
     expect(r.error).toMatchObject({ code: 'invalid' });
   });
 });
+
+describe('F4R: values and declarations out of range', () => {
+  const ODD = `/* rr-material
+{"params": {
+  "w": {"type": "float", "default": 5, "doc": "", "min": 0, "max": 1},
+  "x": {"type": "float", "default": 5, "doc": "", "min": 2, "max": 1}
+}}
+*/
+Surface surface(Surface s, float w, float x) { return s; }
+`;
+  const PROBLEMS = [
+    'param w: declared default: out of range [0, 1] (the nearest value is used)',
+    'param x: min 2 is above max 1 (the range is not used)',
+  ];
+
+  it.each([['drawn', [mesh('m', 'a')]] as const, ['unused', []] as const])(
+    'a declaration that contradicts itself is a warning (%s)',
+    async (_name, entities) => {
+      const t = setup({ 'a.material.json': file('a', { shader: 'a.glsl' }), 'a.glsl': ODD }, [
+        ...entities,
+      ]);
+      for (let i = 0; i < 10; i++) {
+        t.project();
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      const got = await t.call('get', { name: 'a' });
+      expect(got).toMatchObject({ status: 'ok', values: { w: 1, x: 5 } });
+      expect(got.params).toMatchObject([
+        { name: 'w', default: 1, min: 0, max: 1 },
+        { name: 'x', default: 5 },
+      ]);
+      expect((got['params'] as unknown[])[1]).not.toHaveProperty('min');
+      for (const p of PROBLEMS) expect(String(got['problems'])).toContain(p);
+      const ops = [set(['values'], { x: 7 })];
+      expect(await t.call('check', { name: 'a', ops })).toMatchObject({
+        ok: true,
+        warnings: PROBLEMS,
+      });
+    },
+  );
+
+  it('a colour outside 0..1 is refused; a file that has one loads without it', async () => {
+    const t = setup(
+      { 'a.material.json': file('a', { values: { color: [2, -1, 0], roughness: 0.2 } }) },
+      [mesh('m', 'a')],
+    );
+    const reason = 'values.color: out of range [0, 1] (each channel)';
+    for (let i = 0; i < 10; i++) {
+      t.project();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const got = await t.call('get', { name: 'a' });
+    expect(got).toMatchObject({
+      status: 'ok',
+      state: 'ready',
+      values: { color: [0.8, 0.8, 0.8], roughness: 0.2 },
+    });
+    expect(String(got['problems'])).toContain(reason);
+    const check = (color: number[]) =>
+      t.call('check', { name: 'a', ops: [set(['values', 'color'], color)] });
+    expect(await check([1, 0, 0.5])).toMatchObject({ ok: true });
+    const fresh = await t.raw('create', { name: 'b', values: { color: [0, 0, 1.5] } });
+    expect(fresh.error!.message).toContain(reason);
+  });
+});

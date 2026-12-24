@@ -31,6 +31,7 @@ import {
   MAX_MATERIAL_FILES,
   parseMaterialFile,
   resolveMaterialValues,
+  soundDeclaration,
   type DroppedMeshParam,
   type MaterialDeclaration,
   type MaterialFile,
@@ -113,7 +114,7 @@ type MaterialEntry = {
   /** The version `now` was made from. */
   nowOf: MaterialFile | null;
   problem: string | null;
-  /** The values of `now`'s version its shader does not take. */
+  /** The values of `now`'s version its shader does not take, and what is wrong with its params. */
   ignored: string[];
   /** The problems last sent (joined), '' = none. */
   shown: string;
@@ -126,7 +127,9 @@ type MaterialEntry = {
 type ShaderParams = {
   live: number | null;
   declaration: MaterialDeclaration | null;
-  readonly compiled: Map<number, MaterialDeclaration>;
+  /** What is wrong with it (`soundDeclaration`). */
+  problems: readonly string[];
+  readonly compiled: Map<number, ReturnType<typeof soundDeclaration>>;
   /** The text of the latest compile (its diagnostics' positions). */
   text: string;
   /** What its diagnostics say now. */
@@ -177,7 +180,8 @@ export function createMaterials(d: MaterialsDeps): Materials {
       if (file) paramsOf(params, file).text = req.code;
       const res = await d.compile(req);
       const declaration = res.result?.material;
-      if (file && declaration) paramsOf(params, file).compiled.set(req.revision, declaration);
+      if (file && declaration)
+        paramsOf(params, file).compiled.set(req.revision, soundDeclaration(declaration));
       return res;
     },
     onDiagnostics: (id, list) => {
@@ -226,7 +230,14 @@ function paramsOf(params: Map<string, ShaderParams>, file: string): ShaderParams
   if (!p)
     params.set(
       file,
-      (p = { live: null, declaration: null, compiled: new Map(), text: '', shown: [] }),
+      (p = {
+        live: null,
+        declaration: null,
+        problems: [],
+        compiled: new Map(),
+        text: '',
+        shown: [],
+      }),
     );
   return p;
 }
@@ -519,7 +530,9 @@ export function frameMaterials(self: Materials): void {
     const p = paramsOf(self.params, s.file);
     if (p.live === rev) continue;
     p.live = rev;
-    p.declaration = p.compiled.get(rev) ?? null;
+    const sound = p.compiled.get(rev);
+    p.declaration = sound?.declaration ?? null;
+    p.problems = sound?.problems ?? [];
     for (const r of p.compiled.keys()) if (r <= rev) p.compiled.delete(r);
     self.dirty = true;
   }
@@ -619,7 +632,10 @@ function updateNow(self: Materials, e: MaterialEntry): boolean {
   const values = resolveMaterialValues(e.live.values ?? {}, declaration, dropped);
   e.now = { shader: shader ?? null, values, declaration };
   e.nowOf = e.live;
-  e.ignored = dropped.map((x) => `values.${x.id}: ${x.reason} (this value is ignored)`);
+  e.ignored = [
+    ...dropped.map((x) => `values.${x.id}: ${x.reason} (this value is ignored)`),
+    ...((shader !== undefined && self.params.get(shader)?.problems) || []),
+  ];
   return true;
 }
 

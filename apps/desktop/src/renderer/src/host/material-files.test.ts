@@ -292,6 +292,24 @@ describe('material files (M2b)', () => {
     expect(t.of('a').values?.user?.get('width')).toBe(0.5);
   });
 
+  it('F4R: a declared default outside its range is a warning of the material, the nearest value is used', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl' }),
+      's.glsl': '// params: width=99',
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.messages('materials/a.material.json')).toEqual([
+      'param width: declared default: out of range [0, 10] (the nearest value is used)',
+    ]);
+    expect(t.of('a').values?.user?.get('width')).toBe(10);
+    expect(t.of('a').declaration?.params[0]!.default).toEqual([10]);
+    expect(stateMaterial(t.m, 'a')).toMatchObject({ state: 'ready', errors: [] });
+    t.change('s.glsl', STRIPES);
+    await t.settle();
+    expect(t.messages('materials/a.material.json')).toEqual([]);
+  });
+
   it('a GLSL edit that does not compile keeps pipeline and params; the diagnostic has range and line', async () => {
     const t = setup({ 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES });
     syncMaterials(t.m, ['a']);

@@ -31,6 +31,15 @@ export declare function materialParamProblem(p: MaterialParam, value: unknown): 
 export declare function nearestParamNumber(p: MaterialParam, v: number): number;
 /** NaN and the infinities stay what they are: no param takes them. */
 export declare const clampFinite: (v: number, lo: number, hi: number) => number;
+/**
+ * F4R: `d` as it is used, and what is wrong with it: a default outside its range becomes the nearest
+ * value, a range with `min` above `max` is no range. `d` itself when nothing is wrong. (Post passes
+ * say the same of theirs: features `postParamDecls`.)
+ */
+export declare function soundDeclaration(d: MaterialDeclaration): {
+  declaration: MaterialDeclaration;
+  problems: string[];
+};
 /** The declared default of `p`. */
 export declare const materialParamDefault: (p: MaterialParam) => MaterialParamValue;
 /** The declared default of every param. */
