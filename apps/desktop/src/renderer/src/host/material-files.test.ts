@@ -109,6 +109,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     },
     functionFiles: async () => ({}),
     save: async () => {},
+    replace: async () => ({ ok: true }),
     onExternalChange: () => () => {},
     watchFolder: (folder, on) => {
       expect(folder).toBe('materials');

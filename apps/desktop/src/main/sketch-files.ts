@@ -1,7 +1,18 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  link,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
+import type { SketchReplaceResult } from '../shared/preload-api';
 import { assertRealInside, projectPath } from './project-root';
 
 export const SKETCH_FILE = 'acceleration.glsl';
@@ -188,6 +199,54 @@ export function saveSketchFiles(
   text: string,
   file: string = SKETCH_FILE,
 ): Promise<void> {
+  return enqueueWrite(self, name, file, text, async () => {
+    await writeAtomicSketchFiles(self, name, file, text);
+  });
+}
+
+/**
+ * G5P4: write `text` only if the file still is `expected` (its whole text; null = there must be no
+ * such file). Else nothing is written and the answer has the text the file has now. The comparison
+ * runs in the file's write queue, right before the atomic rename; a new file is linked into place,
+ * so one that appeared meanwhile is never overwritten.
+ */
+export async function replaceSketchFiles(
+  self: SketchFiles,
+  name: string,
+  file: string,
+  text: string,
+  expected: string | null,
+): Promise<SketchReplaceResult> {
+  let current: string | null = null;
+  const read = () =>
+    readCapped(self.root, fileSketchFiles(self, name, file), file).catch(
+      (e: NodeJS.ErrnoException) => {
+        if (e.code === 'ENOENT') return null;
+        throw e;
+      },
+    );
+  const written = await enqueueWrite(self, name, file, text, async () => {
+    current = await read();
+    if (current !== expected) return false;
+    if (await writeAtomicSketchFiles(self, name, file, text, expected === null)) return true;
+    current = await read();
+    return false;
+  });
+  if (written) return { ok: true };
+  // the check of the outside edit may have been skipped while this call was in the queue
+  const entry = self.watchers.get(keySketchFiles(self, name, file));
+  if (entry) scheduleCheckSketchFiles(self, entry, name, file);
+  return { ok: false, current };
+}
+
+/** Run `write` after the file's earlier writes; one that answers false wrote nothing. */
+function enqueueWrite<R extends boolean | void>(
+  self: SketchFiles,
+  name: string,
+  file: string,
+  text: string,
+  write: () => Promise<R>,
+): Promise<R> {
   let key: string;
   try {
     key = keySketchFiles(self, name, file);
@@ -199,15 +258,18 @@ export function saveSketchFiles(
   const run = prev
     .catch(() => undefined)
     .then(async () => {
-      await writeAtomicSketchFiles(self, name, file, text);
+      const done = await write();
+      if (done === false) return done;
       // Only after the rename: the watcher echo of this write is then recognised.
       self.lastKnown.set(key, text);
       for (const f of self.written) f(name, file, text);
+      return done;
     });
-  self.writeQueue.set(key, run);
-  void run.then(
-    () => clearQueueSketchFiles(self, key, run),
-    () => clearQueueSketchFiles(self, key, run),
+  const queued = run.then(() => undefined);
+  self.writeQueue.set(key, queued);
+  void queued.then(
+    () => clearQueueSketchFiles(self, key, queued),
+    () => clearQueueSketchFiles(self, key, queued),
   );
   return run;
 }
@@ -216,12 +278,14 @@ function clearQueueSketchFiles(self: SketchFiles, key: string, run: Promise<void
   if (self.writeQueue.get(key) === run) self.writeQueue.delete(key);
 }
 
+/** `exclusive`: only as a new file; false = there is one already. */
 async function writeAtomicSketchFiles(
   self: SketchFiles,
   name: string,
   file: string,
   text: string,
-): Promise<void> {
+  exclusive = false,
+): Promise<boolean> {
   const dir = dirSketchFiles(self, name);
   await assertRealInside(self.root, dir); // RV01: before mkdir follows a linked parent
   await mkdir(dir, { recursive: true });
@@ -230,9 +294,14 @@ async function writeAtomicSketchFiles(
   const tmp = `${target}.${process.pid}.${++self.tmpSeq}.tmp`;
   try {
     await writeFile(tmp, text, 'utf8');
-    await rename(tmp, target);
+    if (exclusive) {
+      await link(tmp, target); // fails when `target` exists
+      await rm(tmp, { force: true });
+    } else await rename(tmp, target);
+    return true;
   } catch (e) {
     await rm(tmp, { force: true });
+    if (exclusive && (e as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw e;
   }
 }

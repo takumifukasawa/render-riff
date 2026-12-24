@@ -79,6 +79,9 @@ export type FolderWatchHandlers = {
   onError?(message: string): void;
 };
 
+/** Answer of `SketchApi.replace`: `current` = the text the file has now (null: no such file). */
+export type SketchReplaceResult = { ok: true } | { ok: false; current: string | null };
+
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
   /**
@@ -95,6 +98,16 @@ export interface SketchApi {
   /** G1c: the file names in `<project>/<name>/` (sketch files only, sorted; [] when absent). */
   list(name: string): Promise<string[]>;
   save(name: string, text: string, file?: string): Promise<void>;
+  /**
+   * G5P4: write `text` only if the file still has the text `expected` (null: only if there is no
+   * such file). Else nothing is written and `current` is what the file has now (null: gone).
+   */
+  replace(
+    name: string,
+    file: string,
+    text: string,
+    expected: string | null,
+  ): Promise<SketchReplaceResult>;
   /**
    * Fires when a loaded file changes on disk outside this app (`file` is absent for the default
    * `acceleration.glsl`), except in a folder this window watches (`watchFolder`). Returns an unsubscribe function.

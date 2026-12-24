@@ -289,3 +289,15 @@ function declOf(
       return { ...base, ...range, ...midi, type: 'float', default: value as number };
   }
 }
+
+/**
+ * The text of a post file: the keys in the order of `KEYS`, `values` as they are, 2 spaces, a
+ * newline at the end. Reading it back gives `file`.
+ */
+export function serializePostFile(file: PostFile): string {
+  const from = file as unknown as Record<string, unknown>;
+  const out = Object.fromEntries(
+    KEYS.filter((k) => from[k] !== undefined).map((k) => [k, from[k]]),
+  );
+  return `${JSON.stringify(out, null, 2)}\n`;
+}

@@ -15,6 +15,7 @@ import { EXPORT_API_METHODS } from './methods-export';
 import { GRAPH_API_METHODS } from './methods-graph';
 import { MODULES_API_METHODS } from './methods-modules';
 import { PARAMS_API_METHODS } from './methods-params';
+import { POST_API_METHODS } from './methods-post';
 import { PROJECT_API_METHODS } from './methods-project';
 import type { ApiMethodSpec } from './protocol';
 import { REMOTE_API_METHODS } from './methods-remote';
@@ -32,6 +33,7 @@ export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
   TIMELINE_API_METHODS,
   GRAPH_API_METHODS,
   VFX_API_METHODS,
+  POST_API_METHODS,
   EXPORT_API_METHODS,
   MODULES_API_METHODS,
   PARAMS_API_METHODS,

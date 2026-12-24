@@ -4,6 +4,8 @@ export const CHANNELS = {
   compileRestart: 'compiler:restart',
   sketchLoad: 'sketch:load',
   sketchSave: 'sketch:save',
+  /** G5P4: write a sketch file only if it still has the text the caller read. */
+  sketchReplace: 'sketch:replace',
   /** PB07: both windows, the project's function file map (project.json). */
   sketchFunctionFiles: 'sketch:function-files',
   sketchExternalChange: 'sketch:external-change',

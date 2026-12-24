@@ -40,14 +40,9 @@ import {
   type VfxDocs,
 } from '../../stage3/vfx/vfx-docs';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { bad, isRecord, nameOf, parseDocOps, parseLabel } from './doc-params';
 
 export type OutputVfxSources = () => VfxDocs | null;
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
-const bad = (message: string, path: (string | number)[]) =>
-  createApiError('invalid', message, { path });
 
 function docsOf(src: OutputVfxSources): VfxDocs {
   const d = src();
@@ -55,38 +50,8 @@ function docsOf(src: OutputVfxSources): VfxDocs {
   return d;
 }
 
-function nameOf(p: unknown): string {
-  const name = isRecord(p) ? p['name'] : undefined;
-  if (typeof name !== 'string' || name === '') throw bad('expected {name}', ['name']);
-  return name;
-}
-
 /** The ops of a `vfx.apply` / `vfx.check` call; throws `invalid` + `data.path`. */
-export function parseVfxOps(raw: unknown): DocOp[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw bad('ops must be a non-empty array', ['ops']);
-  if (raw.length > VFX_APPLY_MAX_OPS)
-    throw bad(`at most ${VFX_APPLY_MAX_OPS} ops per call (got ${raw.length})`, ['ops']);
-  return raw.map((o: unknown, i): DocOp => {
-    if (!isRecord(o)) throw bad('an op must be an object {op, path, ...}', ['ops', i]);
-    const kind = o['op'];
-    if (kind !== 'set' && kind !== 'insert' && kind !== 'remove' && kind !== 'test')
-      throw bad('op must be "set", "insert", "remove" or "test"', ['ops', i, 'op']);
-    const path = o['path'];
-    if (
-      !Array.isArray(path) ||
-      path.length === 0 ||
-      !path.every((k) => typeof k === 'string' || (Number.isInteger(k) && (k as number) >= 0))
-    )
-      throw bad('path must be a non-empty list of ids (strings) and indices (integers >= 0)', [
-        'ops',
-        i,
-        'path',
-      ]);
-    if (kind !== 'remove' && kind !== 'test' && !('value' in o))
-      throw bad(`${kind} needs a value`, ['ops', i, 'value']);
-    return o as unknown as DocOp;
-  });
-}
+export const parseVfxOps = (raw: unknown): DocOp[] => parseDocOps(raw, VFX_APPLY_MAX_OPS);
 
 async function known(docs: VfxDocs, name: string): Promise<void> {
   await loadVfxDocs(docs);
@@ -190,16 +155,9 @@ export async function vfxApply(docs: VfxDocs, params: unknown): Promise<VfxApply
   const name = nameOf(params);
   const p = params as Record<string, unknown>;
   const ops = parseVfxOps(p['ops']);
-  const label = p['label'];
-  if (
-    label !== undefined &&
-    (typeof label !== 'string' || label.trim() === '' || label.length > VFX_APPLY_MAX_LABEL)
-  )
-    throw bad(`label must be a non-empty string of at most ${VFX_APPLY_MAX_LABEL} characters`, [
-      'label',
-    ]);
+  const label = parseLabel(p['label'], VFX_APPLY_MAX_LABEL);
   await known(docs, name);
-  return applyVfxOps(docs, name, ops, typeof label === 'string' ? label : undefined);
+  return applyVfxOps(docs, name, ops, label);
 }
 
 export async function vfxCheck(docs: VfxDocs, params: unknown): Promise<VfxCheckResult> {

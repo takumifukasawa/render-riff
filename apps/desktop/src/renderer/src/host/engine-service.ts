@@ -212,6 +212,7 @@ import {
   savePostPassValue,
   statsPostPasses,
   watchPostPasses,
+  type PostPasses,
   type PostPassesStats,
 } from './post-passes';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
@@ -453,6 +454,8 @@ export interface EngineService {
   materials(): MaterialsStats | null;
   /** G5P3: the passes of `post/` (null: no compiler). */
   postPasses(): PostPassesStats | null;
+  /** G5P4: the same passes themselves (the `post.*` API tells them what it saved). */
+  postPassesHandle(): PostPasses | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
   /** F5-3b: the iPhone remote's state (null: no remote wired). */
@@ -1931,5 +1934,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
     materials: () => (materials ? statsMaterials(materials) : null),
     postPasses: () => (postPasses ? statsPostPasses(postPasses) : null),
+    postPassesHandle: () => postPasses,
   };
 }

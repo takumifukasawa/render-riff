@@ -131,6 +131,7 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
     },
     functionFiles: async () => ({}),
     save: async () => {},
+    replace: async () => ({ ok: true }),
     onExternalChange: () => () => {},
     watchFolder: (folder, on) => {
       expect(folder).toBe('post');
