@@ -59,16 +59,20 @@ export const APP_PASS_WGSL: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * The user GLSL functions (editor function ids) a pass runs: the post slots, the scene meshes'
- * `surface()`, the SDF maps the scene uses, the VFX lanes' custom module files (G2a-2), the
- * field, the stage-1 particles. `lanes` / `sdfMaps` are the current function ids of those families.
+ * `surface()` and the material files they use (M2b), the SDF maps the scene uses, the VFX lanes' custom module files (G2a-2), the
+ * field, the stage-1 particles. `lanes` / `sdfMaps` / `materials` are the current function ids of those families.
  */
 export function passUserFunctions(
   name: string,
-  live: { lanes?: readonly string[]; sdfMaps?: readonly string[] } = {},
+  live: {
+    lanes?: readonly string[];
+    sdfMaps?: readonly string[];
+    materials?: readonly string[];
+  } = {},
 ): string[] {
   if (name === 'gradeUser') return [POST_GRADE_FUNCTION_ID];
   if (name.startsWith('fullPass')) return [POST_FULLPASS_FUNCTION_ID];
-  if (name === 'scene-meshes') return [SCENE_SURFACE_FUNCTION_ID];
+  if (name === 'scene-meshes') return [SCENE_SURFACE_FUNCTION_ID, ...(live.materials ?? [])];
   if (name === 'sdf-objects') return [...(live.sdfMaps ?? [])];
   if (name === 'vfx-lanes' || name === 'vfx-lanes-lit') return [...(live.lanes ?? [])];
   if (name === 'field') return [FIELD_FUNCTION_ID];

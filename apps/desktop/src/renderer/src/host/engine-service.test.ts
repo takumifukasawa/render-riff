@@ -1436,6 +1436,67 @@ describe('engine service last-good restore (R401)', () => {
     expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']);
   });
 
+  it('M2b: a scene mesh loads its material file, then its shader under the marker; an outside edit compiles', async () => {
+    const disk: Record<string, string> = {
+      'a.material.json': JSON.stringify({ version: 1, id: 'a', shader: 's.glsl' }),
+      's.glsl': 'one',
+    };
+    let changed: (c: { name: string; file?: string; text: string }) => void = () => {};
+    const api = {
+      list: async () => Object.keys(disk),
+      load: async (_n: string, file: string) => disk[file],
+      save: async () => {},
+      onExternalChange: (cb: typeof changed) => {
+        changed = cb;
+        return () => {};
+      },
+    } as unknown as PreloadApi['sketch'];
+    const mesh = testEntity({
+      id: 'm1',
+      name: 'Mesh',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { material: 'a' },
+      components: [],
+    });
+    const scene = { name: 'main', scene: { version: 8 as const, entities: [mesh] } as never };
+    const start = (doc: Partial<LastGood>) => {
+      const lg = deferredLastGood({ version: 1, sources: {}, params: {}, scene, ...doc });
+      const s = setup({ ok: true, lastGood: lg.api, sketch: api });
+      lg.release();
+      ready(s);
+      return { lg, s };
+    };
+    const frames = async (s: ReturnType<typeof setup>) => {
+      for (let i = 0; i < 6; i++) {
+        frame(s);
+        await tick();
+      }
+    };
+    const { lg, s } = start({});
+    await s.service.restored;
+    await frames(s);
+    const sent = () => s.compile.mock.calls.map(([r]) => [r.sketchPath, r.fragmentId, r.code]);
+    expect(sent()).toEqual([['materials/s.glsl', 'material.s', 'one']]);
+    expect(lg.saved.some((x) => x.restoring && x.sources['material.s'] === 'one')).toBe(true);
+    changed({ name: 'materials', file: 's.glsl', text: 'two' });
+    changed({ name: 'vfx', file: 's.glsl', text: 'not a material' });
+    await frames(s);
+    expect(sent().slice(1)).toEqual([['materials/s.glsl', 'material.s', 'two']]);
+    expect(s.service.materials()?.materials).toEqual([{ id: 'a', state: 'ok', shader: 's.glsl' }]);
+
+    // the start after a crash: skipped until its file changes
+    const again = start({ sources: { 'material.s': 'one' }, restoring: true });
+    await again.s.service.restored;
+    await frames(again.s);
+    expect(again.s.compile).not.toHaveBeenCalled();
+    changed({ name: 'materials', file: 's.glsl', text: 'fixed' });
+    await frames(again.s);
+    expect(again.s.compile).toHaveBeenCalledTimes(1);
+  });
+
   it('a restore that never ran (engine not ready in time) does not block the SDF auto-load', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {

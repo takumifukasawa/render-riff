@@ -138,6 +138,7 @@
         "scene-gizmos-g402.spec.ts",
         "scene-refused.spec.ts",
         "spot-light.spec.ts",
+        "materials.spec.ts",
         "narrow.spec.ts",
         "project-dnd.spec.ts",
         "scripts.spec.ts",
@@ -203,6 +204,7 @@
         "scripts.spec.ts",
         "sdf.spec.ts",
         "spot-light.spec.ts",
+        "materials.spec.ts",
         "stage3.spec.ts"
       ]
     },
@@ -226,6 +228,7 @@
         "inspector.spec.ts",
         "lighting.spec.ts",
         "spot-light.spec.ts",
+        "materials.spec.ts",
         "p401.spec.ts",
         "sdf.spec.ts",
         "shadow.spec.ts",
@@ -303,12 +306,13 @@
       "paths": [
         "packages/render-graph/src/standard/{lighting,lights,ambient,brdf,sdf,shadow,shadow-fit}.ts",
         "apps/desktop/src/renderer/src/stage3/scene/{lighting-params,scene-lights,sdf-objects,sdf-params,shadow-params}.ts",
-        "apps/desktop/src/renderer/src/host/sdf-maps.ts",
+        "apps/desktop/src/renderer/src/host/{sdf-maps,file-slots,material-files}.ts",
         "apps/desktop/src/renderer/src/host/gbuffer-probe.ts"
       ],
       "specs": [
         "lighting.spec.ts",
         "spot-light.spec.ts",
+        "materials.spec.ts",
         "shadow.spec.ts",
         "sdf.spec.ts",
         "scene-refused.spec.ts",
@@ -340,6 +344,7 @@
         "grade.spec.ts",
         "lighting.spec.ts",
         "spot-light.spec.ts",
+        "materials.spec.ts",
         "shadow.spec.ts",
         "sdf.spec.ts",
         "helpers.spec.ts",

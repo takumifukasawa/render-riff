@@ -1,8 +1,8 @@
 /**
  * Scene mesh pass (SC02 instancing, T414 G-buffer): draws every `mesh` entity (kind `cube` /
  * `sphere` / `plane`, M1a) of the scene the output window renders (the scene mirror, SC01) in one
- * instanced draw per shape (gpu-pass `mesh-shapes.ts`: one vertex buffer, instances sorted by shape,
- * `firstInstance`), slot `opaque`, into the stage-3 views' G-buffer (gpu-pass `gbuffer.ts`: `scene` = emissive,
+ * instanced draw per shape and material pipeline (gpu-pass `mesh-shapes.ts`: one vertex buffer,
+ * instances sorted by shape, then pipeline, `firstInstance`; the shadow map: one per shape), slot `opaque`, into the stage-3 views' G-buffer (gpu-pass `gbuffer.ts`: `scene` = emissive,
  * albedo + shading id, oct normal + roughness + metallic, velocity) with depth `less` + write.
  * The full-screen deferred lighting (render-graph `standard/lighting.ts`) lights it later, so
  * the colour of a mesh pixel = emissive + lights + ambient. Game view and scene view
@@ -16,10 +16,13 @@
  * metallic, 16 user floats; mesh-instances.ts packs it) in a read-only storage buffer, group 2
  * binding 0. The vertex stage hands the instance index on as `flat u32` (location 6), the built-in
  * fragment (`MESH_FRAGMENT_WGSL`) reads its record. This is the contract of the shader-compiler's
- * `fragmentMaterial` template (material.rs) too. The `surface()` live-coding slot (T414, template
+ * `fragmentMaterial` template (material.rs) too: M2b, a mesh whose material names a GLSL file is drawn
+ * with that file's pipeline (`materials`, host/material-files.ts), with the built-in one until it
+ * compiled once and during the panic bypass (the record keeps the values). The `surface()` live-coding slot (T414, template
  * `fragmentSurface`, decision 0011 #8) replaces only the fragment stage: its pipeline is built by
  * `buildSurfacePipeline` (same vertex module, layout and targets) through the user-fragment
- * revision protocol and handed in as `surface()`; it is used unless `bypassUser()` (panic
+ * revision protocol and handed in as `surface()`; it draws the meshes whose material has no GLSL
+ * file, unless `bypassUser()` (panic
  * bypass skips user code: the built-in material draws, with the entity's values). That template
  * does not read the record: only the colour (`vColor`) reaches it, roughness / metallic / emissive
  * start from its defaults (it goes away in M2c). Velocity = camera motion only
@@ -39,6 +42,7 @@ import {
   drawMeshShapes,
   GBUFFER_WGSL,
   gbufferColorTargets,
+  MESH_SHAPES,
   MESH_VERTEX_BYTES,
   meshShapeVertices,
   timelineClockOf,
@@ -58,6 +62,7 @@ import {
   type MeshInstances,
   type MeshSceneSource,
 } from './mesh-instances';
+import type { MeshMaterialSource } from './mesh-material-source';
 
 export const MESH_PASS = 'scene-meshes';
 
@@ -235,11 +240,21 @@ export function buildSurfacePipeline(
   return device.createRenderPipelineAsync(meshPipelineDescriptor(device, fragment, 'surface slot'));
 }
 
+/** M2b: a material file's pipeline builder (template `fragmentMaterial`): the same layout. */
+export function buildMaterialPipeline(
+  device: GPUDevice,
+  fragment: GPUShaderModule,
+): Promise<GPURenderPipeline> {
+  return device.createRenderPipelineAsync(meshPipelineDescriptor(device, fragment, 'material'));
+}
+
 export interface MeshPassOptions {
   /** The scene to draw (the output's scene mirror); null = nothing. Read once per frame. */
   scene: () => MeshSceneSource | null;
   /** The applied `surface()` pipeline on `device` (null = the built-in material). */
   surface?: (device: GPUDevice) => GPURenderPipeline | null;
+  /** M2b: the material files; absent = every mesh has the built-in material. */
+  materials?: MeshMaterialSource | undefined;
   /** Panic bypass: user code is skipped (the built-in material draws). */
   bypassUser?: () => boolean;
 }
@@ -255,6 +270,9 @@ export interface MeshPassStats {
   capacity: number;
   /** The last draw used the user's `surface()` pipeline. */
   userSurface: boolean;
+  /** Draw calls of the last view, and the pipeline changes between them (first one included). */
+  draws: number;
+  pipelines: number;
 }
 
 export type MeshPass = Pass & {
@@ -279,6 +297,8 @@ export type MeshPass = Pass & {
   bind: GPUBindGroup | null;
   bindCamera: GPUBuffer | null;
   userSurface: boolean;
+  draws: number;
+  pipelines: number;
   /** T415: depth-only pipeline + the light camera's bind group. */
   shadowPipeline: { format: GPUTextureFormat; pipeline: GPURenderPipeline } | null;
   shadowBind: { camera: GPUBuffer; group: GPUBindGroup } | null;
@@ -311,6 +331,8 @@ export function createMeshPass(o: MeshPassOptions): MeshPass {
     bind: null,
     bindCamera: null,
     userSurface: false,
+    draws: 0,
+    pipelines: 0,
     shadowPipeline: null,
     shadowBind: null,
     shadowDraws: 0,
@@ -330,6 +352,8 @@ export function statsMeshPass(self: MeshPass): MeshPassStats {
     uploads: self.uploads,
     capacity: self.capacity,
     userSurface: self.userSurface,
+    draws: self.draws,
+    pipelines: self.pipelines,
   };
 }
 
@@ -386,7 +410,7 @@ export function prepareMeshPass(self: MeshPass, ctx: FrameContext): void {
     params: [],
   });
   device.queue.writeBuffer(self.frameBuf!, 0, self.frameData);
-  syncMeshInstances(self.instances, self.o.scene());
+  syncMeshInstances(self.instances, self.o.scene(), self.o.materials);
   uploadMeshPass(self, device);
 }
 
@@ -439,16 +463,36 @@ export function encodeMeshPass(
   const n = Math.min(self.instances.count, self.capacity);
   if (n === 0 || !self.pipeline || !self.bind || !self.inst || !self.verts || !self.frameBind)
     return;
-  const user = self.o.bypassUser?.() ? null : (self.o.surface?.(ctx.device) ?? null);
-  self.userSurface = user !== null;
+  const bypass = self.o.bypassUser?.() ?? false;
+  const surface = bypass ? null : (self.o.surface?.(ctx.device) ?? null);
+  self.userSurface = surface !== null;
   const rp = beginGBufferPass(encoder, targets, 'scene meshes');
-  rp.setPipeline(user ?? self.pipeline);
   rp.setBindGroup(0, self.bind);
   rp.setBindGroup(1, self.frameBind);
   rp.setBindGroup(2, self.materialBind);
   rp.setVertexBuffer(0, self.verts);
   rp.setVertexBuffer(1, self.inst);
-  drawMeshShapes(rp, self.instances.ranges, self.capacity);
+  let bound: GPURenderPipeline | null = null;
+  self.draws = 0;
+  self.pipelines = 0;
+  for (const d of self.instances.draws) {
+    if (d.first >= self.capacity) continue;
+    const own =
+      d.shader === null
+        ? surface
+        : bypass
+          ? null
+          : (self.o.materials?.pipeline(d.shader, ctx.device) ?? null);
+    const pipeline = own ?? self.pipeline;
+    if (pipeline !== bound) {
+      rp.setPipeline(pipeline);
+      bound = pipeline;
+      self.pipelines++;
+    }
+    const s = MESH_SHAPES[d.shape];
+    rp.draw(s.count, Math.min(d.count, self.capacity - d.first), s.first, d.first);
+    self.draws++;
+  }
   rp.end();
 }
 

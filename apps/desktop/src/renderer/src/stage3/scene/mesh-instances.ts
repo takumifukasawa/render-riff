@@ -1,7 +1,8 @@
 /**
  * Mesh instances of the rendered scene (SC02): every entity with a `mesh` component, in both
  * layers (authored scene + runtime), sorted by shape (M1a: `cube` / `sphere` / `plane`, gpu-pass
- * `mesh-shapes.ts`) for one instanced draw per shape (`ranges`). Pure (no GPU): the mesh pass
+ * `mesh-shapes.ts`), then by the GLSL file of its material (M2b), for one instanced draw per shape
+ * (`ranges`: shadow, wire, mask) or per shape and pipeline (`draws`). Pure (no GPU): the mesh pass
  * (mesh-pass.ts) uploads `data[0 .. count * MESH_INSTANCE_FLOATS]` and
  * `materials[0 .. count * MESH_MATERIAL_FLOATS]`.
  *
@@ -9,12 +10,12 @@
  * `@render-riff/scene` `worldMatrices`), then the colour (linear rgb + 1). `mesh.color` is
  * sRGB-authored (a colour picker value) and linearised here for the linear HDR scene target.
  * M1b: and one material record (112 B, `MESH_MATERIAL_FLOATS` f32: the shader's `MeshMaterial`) at
- * the same index: colour, emissive (linear), roughness / metallic, 16 floats for user params (0
- * until M2b). The values are `resolveMeshMaterial`'s; an entity value that does not fit is not
+ * the same index: colour, emissive (linear), roughness / metallic, 16 floats for the params
+ * its material's shader declares (M2b). The values are `resolveMeshMaterial`'s; an entity value that does not fit is not
  * used, and the Console says so once per entity, param and reason (again only after it fitted).
  *
- * Rebuilt only when the scene mirror's `revision` changes (`syncMeshInstances`); the array is
- * reused and grows by doubling, so a frame without a scene change allocates nothing.
+ * Rebuilt only when the scene mirror's or the materials' `revision` changes (`syncMeshInstances`);
+ * the array is reused and grows by doubling, so a frame without a scene change allocates nothing.
  * The mesh component has no `{ param }` values, so there is no param resolution here.
  */
 import {
@@ -28,12 +29,21 @@ import {
 import {
   componentEnabled,
   findByPrimary,
+  meshMaterialId,
+  packMaterialParams,
   resolveMeshMaterial,
   worldMatrices,
   type DroppedMeshParam,
+  type Entity,
+  type MeshData,
   type MeshMaterialValues,
   type Scene,
 } from '@render-riff/scene';
+import {
+  BUILTIN_MATERIAL,
+  type MeshMaterial,
+  type MeshMaterialSource,
+} from './mesh-material-source';
 
 /** f32 per instance: mat4 (16) + colour rgba (4). */
 export const MESH_INSTANCE_FLOATS = 20;
@@ -52,6 +62,9 @@ export interface MeshSceneSource {
   revision: number;
 }
 
+/** The instances of one shape whose material has the GLSL file `shader` (null = none). */
+export type MeshDraw = MeshShapeRange & { shader: string | null };
+
 export type MeshInstances = {
   /** Packed instances (only the first `count` are valid). */
   data: Float32Array<ArrayBuffer>;
@@ -60,8 +73,12 @@ export type MeshInstances = {
   count: number;
   /** The instances of each shape in use, in `MESH_SHAPE_IDS` order (contiguous from 0). */
   ranges: MeshShapeRange[];
+  /** `ranges` split by the material's shader (no shader first, then by file name). */
+  draws: MeshDraw[];
   /** Revision the data was built from (-1: never built). */
   revision: number;
+  /** The materials' revision the data was built from. */
+  materialRevision: number;
   /** Times the data was rebuilt (tests: no rebuild without a change). */
   rebuilds: number;
   /** Bumped on every rebuild (the GPU side compares it to re-upload). */
@@ -80,7 +97,9 @@ export function createMeshInstances(
     materials: new Float32Array(Math.max(1, capacity) * MESH_MATERIAL_FLOATS),
     count: 0,
     ranges: [],
+    draws: [],
     revision: -1,
+    materialRevision: 0,
     rebuilds: 0,
     version: 0,
     warned: new Set(),
@@ -88,46 +107,57 @@ export function createMeshInstances(
   };
 }
 
-type MeshLayer = {
-  meshes: ReturnType<typeof findByPrimary<'mesh'>>;
-  world: ReturnType<typeof worldMatrices>;
+type MeshItem = {
+  entity: Entity;
+  data: MeshData;
+  world: ArrayLike<number>;
+  shape: number;
+  material: MeshMaterial;
 };
 
-function layerOf(scene: Scene): MeshLayer | null {
+/** The meshes of one layer that are drawn, in entity order. */
+function collectLayer(
+  scene: Scene,
+  materials: MeshMaterialSource | undefined,
+  out: MeshItem[],
+): void {
   const meshes = findByPrimary(scene, 'mesh');
-  return meshes.length === 0 ? null : { meshes, world: worldMatrices(scene) };
-}
-
-/**
- * One layer's instances of `shape`, packed at `at` (grows `m.data` when needed). Returns the next
- * index.
- */
-function packLayer(
-  m: MeshInstances,
-  layer: MeshLayer,
-  shape: MeshShapeId,
-  at: number,
-  warned: Set<string>,
-): number {
-  const { meshes, world } = layer;
-  let i = at;
+  if (meshes.length === 0) return;
+  const world = worldMatrices(scene);
   for (const { entity, data } of meshes) {
-    if (meshShapeOf(data.kind) !== shape) continue;
     if (!componentEnabled(data)) continue; // V604: a Mesh switched off is not drawn
     const w = world.get(entity.id);
     if (!w) continue; // in a parent cycle (refused by validation; never drawn)
-    ensureCapacity(m, i + 1);
-    const o = i * MESH_INSTANCE_FLOATS;
-    m.data.set(w, o);
-    dropped.length = 0;
-    const v = resolveMeshMaterial(data, null, dropped);
-    writeMaterial(m.materials, i * MESH_MATERIAL_FLOATS, v);
-    // the vertex colour (`vColor`) = the record's colour
-    for (let k = 0; k < 4; k++) m.data[o + 16 + k] = m.materials[i * MESH_MATERIAL_FLOATS + k]!;
-    if (dropped.length > 0) warnDropped(m, entity.id, warned);
-    i++;
+    out.push({
+      entity,
+      data,
+      world: w,
+      shape: MESH_SHAPE_IDS.indexOf(meshShapeOf(data.kind)),
+      material: materials ? materials.of(meshMaterialId(data)) : BUILTIN_MATERIAL,
+    });
   }
-  return i;
+}
+
+/** Shape, then shader ('' = none, first); the sort is stable, so entity order stays inside. */
+function byDraw(a: MeshItem, b: MeshItem): number {
+  if (a.shape !== b.shape) return a.shape - b.shape;
+  const x = a.material.shader ?? '';
+  const y = b.material.shader ?? '';
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function packItem(m: MeshInstances, item: MeshItem, i: number, warned: Set<string>): void {
+  const { entity, data, material } = item;
+  const o = i * MESH_INSTANCE_FLOATS;
+  const mo = i * MESH_MATERIAL_FLOATS;
+  m.data.set(item.world, o);
+  dropped.length = 0;
+  const v = resolveMeshMaterial(data, material.values, dropped, material.declaration);
+  writeMaterial(m.materials, mo, v);
+  packMaterialParams(material.declaration ?? null, v.user, m.materials, mo + USER_OFFSET);
+  // the vertex colour (`vColor`) = the record's colour
+  for (let k = 0; k < 4; k++) m.data[o + 16 + k] = m.materials[mo + k]!;
+  if (dropped.length > 0) warnDropped(m, entity.id, warned);
 }
 
 /** The entity values the last `resolveMeshMaterial` skipped (reused: packing allocates no list). */
@@ -155,8 +185,11 @@ function writeMaterial(out: Float32Array, o: number, v: MeshMaterialValues): voi
   out[o + 7] = 0;
   out[o + 8] = v.roughness;
   out[o + 9] = v.metallic;
-  // the rest (rm.zw, user) stays 0: nothing writes it before M2b
+  // rm.zw stays 0; the user floats are packed by `packMaterialParams`
 }
+
+/** The user floats inside a record (after colour, emissive, rm). */
+const USER_OFFSET = 12;
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -174,36 +207,60 @@ function grown(a: Float32Array<ArrayBuffer>, need: number): Float32Array<ArrayBu
   return next;
 }
 
-/** Repack all instances from `src`: by shape, then both layers (authored first). */
-export function packMeshInstances(m: MeshInstances, src: MeshSceneSource): void {
-  const layers = [layerOf(src.scene), layerOf(src.runtime)];
+/** Repack all instances from `src`: by shape, then shader, then both layers (authored first). */
+export function packMeshInstances(
+  m: MeshInstances,
+  src: MeshSceneSource,
+  materials?: MeshMaterialSource,
+): void {
+  const items: MeshItem[] = [];
+  collectLayer(src.scene, materials, items);
+  collectLayer(src.runtime, materials, items);
+  items.sort(byDraw);
+  ensureCapacity(m, items.length);
   const warned = new Set<string>();
   m.ranges = [];
-  let n = 0;
-  for (const shape of MESH_SHAPE_IDS) {
-    const first = n;
-    for (const layer of layers) if (layer) n = packLayer(m, layer, shape, n, warned);
-    if (n > first) m.ranges.push({ shape, first, count: n - first });
-  }
-  m.count = n;
+  m.draws = [];
+  let range: MeshShapeRange | undefined;
+  let draw: MeshDraw | undefined;
+  items.forEach((item, i) => {
+    packItem(m, item, i, warned);
+    const shape: MeshShapeId = MESH_SHAPE_IDS[item.shape]!;
+    const { shader } = item.material;
+    if (range?.shape !== shape) {
+      m.ranges.push((range = { shape, first: i, count: 0 }));
+      draw = undefined;
+    }
+    if (draw?.shader !== shader) m.draws.push((draw = { shape, first: i, count: 0, shader }));
+    range.count++;
+    draw.count++;
+  });
+  m.count = items.length;
   m.warned = warned;
   m.revision = src.revision;
+  m.materialRevision = materials?.revision() ?? 0;
   m.rebuilds++;
   m.version++;
 }
 
-/** Repack when the source changed since the last build. True = rebuilt. */
-export function syncMeshInstances(m: MeshInstances, src: MeshSceneSource | null): boolean {
+/** Repack when the source or the materials changed since the last build. True = rebuilt. */
+export function syncMeshInstances(
+  m: MeshInstances,
+  src: MeshSceneSource | null,
+  materials?: MeshMaterialSource,
+): boolean {
   if (!src) {
     if (m.count === 0 && m.revision === -2) return false;
     m.count = 0;
     m.ranges = [];
+    m.draws = [];
     m.revision = -2; // "no source": rebuilt once when one appears
     m.version++;
     return true;
   }
-  if (src.revision === m.revision) return false;
-  packMeshInstances(m, src);
+  if (src.revision === m.revision && (materials?.revision() ?? 0) === m.materialRevision)
+    return false;
+  packMeshInstances(m, src, materials);
   return true;
 }
 

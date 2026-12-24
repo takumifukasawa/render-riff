@@ -93,7 +93,7 @@ const FILE: SlotFile = SlotFile {
     entry: "surface",
     fixed: &[("Surface", "s")],
     first_inout: true,
-    unique_args: false,
+    unique_args: true,
     instead: SURFACE_INSTEAD,
 };
 

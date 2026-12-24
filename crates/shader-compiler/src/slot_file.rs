@@ -46,7 +46,7 @@ pub(crate) struct SlotFile {
     /// The first fixed argument may be `inout`.
     pub first_inout: bool,
     /// Refuse a param with the name of a fixed argument: naga accepts the invalid GLSL and the
-    /// body silently reads the later one. (Material files do not check it yet.)
+    /// body silently reads the later one.
     pub unique_args: bool,
     /// What to use in place of a forbidden call ([`lint_slot`]).
     pub instead: &'static str,

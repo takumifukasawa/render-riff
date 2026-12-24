@@ -11,7 +11,7 @@ import {
 export const MAX_CODE_BYTES = 256 * 1024;
 const MAX_NAME_LEN = 256;
 const SKETCH_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json)$/;
+const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json|material\.json)$/;
 
 export function utf8Length(s: string): number {
   return new TextEncoder().encode(s).length;
@@ -31,7 +31,7 @@ export function assertSketchName(name: unknown): asserts name is string {
   }
 }
 
-/** Optional sketch file name (`<name>.glsl`, a `.cube` LUT (T409) or a `vfx/<id>.vfx.json` effect (G0d)); undefined = the default `acceleration.glsl`. */
+/** Optional sketch file name (`<name>.glsl`, a `.cube` LUT (T409) or a `vfx/<id>.vfx.json` effect (G0d) or a `materials/<id>.material.json` (M2b)); undefined = the default `acceleration.glsl`. */
 export function assertSketchFile(file: unknown): asserts file is string | undefined {
   if (file !== undefined && (typeof file !== 'string' || !SKETCH_FILE_RE.test(file))) {
     throw new Error('invalid sketch file');

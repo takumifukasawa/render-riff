@@ -222,6 +222,11 @@ fn signature_errors_have_the_file_line_and_the_expected_signature() {
         let loc = c.compile.diagnostics[0].location.clone().unwrap();
         assert_eq!(&src[loc.bytes], format!("Surface surface(Surface s{args})"));
     }
+    // a param named like the slot's own argument would hide the Surface
+    let s_param = "\"s\": {\"type\": \"float\", \"default\": 1, \"doc\": \"\"}";
+    let (line, m) = error(&with_params(s_param, ", float s"));
+    assert_eq!(line, 5);
+    assert!(m.contains("two arguments named `s`"), "{m}");
     let (line, m) = error("void surface(Surface s) {}\n");
     assert_eq!(line, 1);
     assert!(m.contains("found `void surface(Surface s)`"), "{m}");
