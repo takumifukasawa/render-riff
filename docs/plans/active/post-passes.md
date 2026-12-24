@@ -1,6 +1,6 @@
 # G5 ユーザーのポストパス（`post/*.post.json`）
 
-状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2、P3a、P3、P4 は済み、P7 を実装中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
+状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2、P3a、P3、P4、P7 は済み（最初のバージョンの実装はそろった）。全体の検査と最終レビュー中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
 
 目的: プロジェクトの `post/` に GLSL と JSON を置くだけで、自作のポストパスを決まった 3 か所に足せるようにする。値は MIDI、timeline、API から動かす。
 
@@ -209,3 +209,6 @@ P6（移行）はほかのタスクから独立しているので、後で決め
   - 新しいファイルは hard link で置く。hard link の無いディスク（exFAT など）では `post.create` が失敗する見込み（未確認）。
   - MCP の実プロセスを通した確認はしていない。
   - 文書の層は `api/output/folder-docs.ts` にあり、M2d が使う。`vfx-docs.ts` は載せ替えていない。
+- 2026-12-24: P7 を取り込んだ（`7efe3a34`、検査 pass=21 fail=0 skipped=4、CHANGELOG だけ競合を解いた。マージ後の型検査と関係する vitest も通過）。書き出した player を Chrome で開き、アプリと同じ色になることを e2e で確かめた。`enabled: false` のパスも書き出す。
+  - `.post.json` が 16 個を超えると書き出しを止める。どの 16 個が動くかは追加された順で決まり、player がアプリと違うパスを動かしうるため。
+  - 残り: コンパイルに失敗したシェーダーは、ファイルを消しても書き出しを止め続ける見込み（コードを読んだだけで未確認。マテリアルと SDF も同じ）。最終レビューの修正で直す。
