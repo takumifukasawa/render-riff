@@ -55,9 +55,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 ## 未確定事項（人間の判断待ち）
 
-- harness 2.16.0 / 2.17.0 で選ぶもの（急がない）:
-  - `docs/roles/orchestrator.md` は自動で更新されない。新しい雛形は「実装役は 1 体ずつ」「目視は最後の承認にまとめる」「最終レビューの前に既定ブランチを取り込んで全検査」に変わった。写すかを決める。
-  - 検査を通さずに終わろうとしたら差し戻す Stop hook を使うか（`.harness/checks.sh` の先頭に `STOP_CHECK=always`。今は無効）。普段の `--since auto` が数分で終わることが条件で、`stage4` では既定ブランチとの差が大きいので先に時間を測る。
+- harness の統括の雛形への更新（必須）と Stop hook の時期は決定済み（ユーザーから一任、2026-12-24）。tech-debt の 2026-12-24 の項目を見る。
 
 - VFX の数値の行で、ダブルクリック / Backspace / Delete で effect の値に戻す操作を入れるか（vernia-ui 0.4.0 の NumberField の `defaultValue` を使う。2026-12-23 に提案、返事待ち）。
 

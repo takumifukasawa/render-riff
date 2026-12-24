@@ -15,6 +15,11 @@ Entries below use one heading per item (date + title).
 ## 2026-12-24 A rename while the shader compiler is down leaves the function without a source (read only, not reproduced)
 - `apps/desktop/src/renderer/src/host/file-slot-rename.ts` `renameFileSlot`: when the apply of the moved text ends in `host-error`, the new id stays in `userApplied`, so the renamed file is not read, and `applied` has no text for it. That SDF map, material or post pass does not run until it is applied or saved again. SDF maps did the same before F4R.
 
+## 2026-12-24 The orchestrator role doc is behind the harness template (2.16.0 / 2.17.0)
+- `docs/roles/orchestrator.md` is a seed file, so `harness update` never changes it. The new template says: one implementer at a time, the look checks collected into the last approval, the default branch merged in before the final review's full check. This project still runs up to two implementers at once (backlog-sweep.md).
+- Must be done (user, 2026-12-24; the time is left to the orchestrator). When: after the running slices (F4 M3) are merged, so the rules do not change under another session. Compare with the template and decide each difference.
+- The Stop hook (`STOP_CHECK=always` in `.harness/checks.sh`) stays off until `stage4` is merged into `main`; then measure `harness check --since auto` first.
+
 ## 2026-12-24 vfx-api.spec "G1c": `vfx.sample` showed no living particle with a value, seen once (cause not proven)
 - `harness check --full` on cfc09b92 (load 31 to 35, another project's e2e running): pass=24 fail=1. The table answered `ok`, but none of its rows was `alive` with a value (`seen.length` 0). The spec passed alone right after. The rows of the failed run were not recorded.
 - Possible cause: the table reads up to 32 fixed slots (`packages/vfx/src/probe.ts`), and the particles alive at that step can all be in other slots. The API text allows dead and empty rows ("call again", `reselect`); the test reads once.
