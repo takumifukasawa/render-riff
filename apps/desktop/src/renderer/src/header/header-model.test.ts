@@ -138,6 +138,7 @@ describe('failureChip (V02: GPU / pass failures in the header, both layouts)', (
       panic: 'off',
       postFallback: false,
       failedPasses: [],
+      skippedPasses: [],
       ...o,
     }) as HostStats;
   const restored = { state: 'restored' as const, skipped: [] };

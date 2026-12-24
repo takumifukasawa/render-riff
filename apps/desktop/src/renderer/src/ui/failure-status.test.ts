@@ -8,6 +8,7 @@ const base = (o: Partial<HostStats> = {}): HostStats =>
     panic: 'off',
     postFallback: false,
     failedPasses: [],
+    skippedPasses: [],
     ...o,
   }) as HostStats;
 
@@ -38,6 +39,13 @@ describe('failureStatus', () => {
   it('names the disabled passes', () => {
     expect(failureStatus(base({ failedPasses: ['bloom'] }))).toBe(
       'pass disabled: bloom (fallback blit)',
+    );
+  });
+  it('G5P7: a user post pass is only skipped, no fallback stands in', () => {
+    const post = { failedPasses: ['post:scan'], skippedPasses: ['post:scan'] };
+    expect(failureStatus(base(post))).toBe('post pass failed: post:scan (skipped, the others run)');
+    expect(failureStatus(base({ ...post, failedPasses: ['bloom', 'post:scan'] }))).toBe(
+      'pass disabled: bloom (fallback blit); post pass failed: post:scan (skipped, the others run)',
     );
   });
   it('R401: says when the last-good restore was skipped by the crash-loop breaker', () => {

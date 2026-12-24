@@ -328,3 +328,44 @@ describe('legend', () => {
     expect(m.legend.join(' ')).toMatch(/not memory reuse/);
   });
 });
+
+describe('the passes of post/ (G5P7)', () => {
+  const post = (state: 'on' | 'off' | 'waiting' | 'failed', reason?: string): Partial<P> => ({
+    queue: 'post',
+    enabled: state === 'on',
+    post: { point: 'final', priority: 10, state, ...(reason ? { reason } : {}) },
+  });
+  const rows = () => {
+    const j = base();
+    j.passes.push(
+      pass('post:on', post('on')),
+      pass('post:off', post('off')),
+      pass('post:wait', post('waiting', 'waits for its shader post/w.glsl')),
+      pass('post:bad', post('failed', 'its shader post/b.glsl did not compile')),
+      pass('post:threw', { ...post('on'), failed: true }),
+    );
+    j.views = [view('game', ['geometry', 'post:on'])];
+    return buildGraphViewModel(j, { timings: timings([['game/post:on', 0.07]]) }).rows;
+  };
+  const row = (name: string) => rows().find((r) => r.name === name)!;
+
+  it('have a point, a priority and the GPU time; other passes have no place', () => {
+    expect(row('post:on')).toMatchObject({ place: 'final, priority 10', status: null });
+    expect(row('post:on').views[0]).toMatchObject({ state: 'ran', gpuMs: 0.07 });
+    expect(row('geometry').place).toBeNull();
+  });
+
+  it('off, waiting for a shader and failed are told apart, with the reason in the view cell', () => {
+    expect(
+      ['off', 'wait', 'bad', 'threw'].map((n) => {
+        const r = row(`post:${n}`);
+        return [r.status, r.statusReason, r.views[0]!.reason];
+      }),
+    ).toEqual([
+      ['off', null, 'pass is off'],
+      ['waiting', ...Array(2).fill('waits for its shader post/w.glsl')],
+      ['failed', ...Array(2).fill('its shader post/b.glsl did not compile')],
+      ['failed', null, 'pass failed'],
+    ]);
+  });
+});

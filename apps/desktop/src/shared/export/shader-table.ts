@@ -7,7 +7,7 @@
  *
  * Key: `<kind>/<id>/<sha256 of code>`.
  * - `slot`: a template compile (stage-1 `acceleration`, `fieldUpdate`, `grade`, `fragmentPass`,
- *   SDF `map`, `material.<name>`); id = the fragment id.
+ *   SDF `map`, `material.<name>`, `post.<name>`); id = the fragment id.
  * - `vfxModule`: a custom VFX module file (`vfxModule:<stack entry id>`); id = the stack entry id.
  * - `vfxExpr`: a param expression (G2b, compile id `xp_<module>_<param>`, sent as a module).
  *   A custom module whose stack entry id starts with `xp_` is read as an expression too (the
@@ -17,6 +17,7 @@ import type {
   Diagnostic,
   MapEntry,
   MaterialDeclaration,
+  PostDeclaration,
   VfxModuleDiagnostic,
   VfxModuleResult,
 } from '@render-riff/shader-compiler-wasm/types';
@@ -48,7 +49,8 @@ export async function shaderKey(req: { fragmentId: string; code: string }): Prom
 
 /**
  * One compiled shader. `vfxModule` (module / expression kinds) carries the declaration and args;
- * `material` (`material.<name>`, M2e) the file's params with their offsets (absent in older exports).
+ * `material` (`material.<name>`, M2e) and `post` (`post.<name>`, G5P7: also what it reads) the file's
+ * params with their offsets (absent in older exports).
  */
 export type ShaderTableEntry = {
   kind: ShaderKind;
@@ -60,6 +62,7 @@ export type ShaderTableEntry = {
   map: readonly MapEntry[];
   vfxModule?: VfxModuleResult;
   material?: MaterialDeclaration;
+  post?: PostDeclaration;
 };
 
 /**

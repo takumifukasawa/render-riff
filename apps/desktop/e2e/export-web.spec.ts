@@ -32,6 +32,9 @@
 // 8. M2e: material files: two GLSL files, a declared param set in the file and by an entity, and a
 //    `default` without a shader show the colours of the app in Chrome, from the first frame after
 //    the start screen.
+// 9. G5P7: post passes: two at different points (one reads `prev`), values from the file, one that is
+//    off: the colours of the app and of the arithmetic in Chrome; an edit of a pass's shader that
+//    was applied and not saved stops the export.
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -54,6 +57,7 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { SceneGetResult } from '../src/shared/api/methods-document';
+import type { GraphGetResult } from '../src/shared/api/methods-graph';
 import type { VfxApplyApiResult } from '../src/shared/api/methods-vfx';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
@@ -764,6 +768,80 @@ async function coloursAt(
   );
 }
 
+type Uv = { u: number; v: number };
+
+/** The colour (0..1, as encoded) of the output's game view around each point. */
+const appColours = (page: Page, at: readonly Uv[]): Promise<Rgb[]> =>
+  page.evaluate(async (at) => {
+    const { graph } = window.__renderRiffTest!;
+    const size = graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
+    const bgra = navigator.gpu.getPreferredCanvasFormat().startsWith('bgra');
+    const out: number[][] = [];
+    for (const { u, v } of at) {
+      const x = Math.round(u * size.width) - 2;
+      const y = Math.round(v * size.height) - 2;
+      const s = await graph.sample('game', 'encoded', { x, y, width: 5, height: 5 });
+      const [a, b, c] = s.mean;
+      out.push(bgra ? [c, b, a] : [a, b, c]);
+    }
+    return out as Rgb[];
+  }, at);
+
+/**
+ * The colours of the exported `site` in Chrome right after the start screen (`settled`: as soon as
+ * they pass it, 10 s at most). No console error, no line on the page, no 404. `late`: requests that
+ * are answered after 1.5 s.
+ */
+async function playerColours(
+  browser: Browser,
+  site: string,
+  at: readonly Uv[],
+  o: { late: string; settled?: (c: readonly Rgb[]) => boolean },
+): Promise<Rgb[]> {
+  const server = await serve(site);
+  try {
+    const player = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const decoder = await browser.newPage();
+    const errors: string[] = [];
+    player.on('console', (m) => {
+      if (m.type() === 'error' || m.text().includes('is not in the export'))
+        errors.push(m.text().slice(0, 300));
+    });
+    player.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`.slice(0, 300)));
+    await player.route(o.late, async (r) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await r.continue();
+    });
+    await player.goto(server.url);
+    const start = player.locator('.rr-player-start');
+    await start.waitFor({ timeout: 30_000 });
+    await start.click();
+    await start.waitFor({ state: 'detached', timeout: 30_000 });
+    const look = async () => coloursAt(decoder, await player.locator('canvas').screenshot(), at);
+    let seen = await look();
+    for (const t0 = Date.now(); o.settled && !o.settled(seen) && Date.now() - t0 < 10_000;)
+      seen = await look();
+    await player.screenshot({ path: test.info().outputPath('player.png') });
+    const lines = await player.evaluate(() =>
+      [...document.querySelectorAll('.rr-player-lines div, .rr-player-fatal')].map(
+        (d) => d.textContent ?? '',
+      ),
+    );
+    expect(lines).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(server.notFound).toEqual([]);
+    return seen;
+  } finally {
+    await server.close();
+  }
+}
+
+/** Every channel within 0.04. */
+function expectNear(seen: readonly Rgb[], want: readonly Rgb[], text: string): void {
+  for (const [i, c] of seen.entries())
+    for (const k of [0, 1, 2]) expect(Math.abs(c[k]! - want[i]![k]!), text).toBeLessThan(0.04);
+}
+
 test('M2e: material files have the same colours in Chrome as in the app', async () => {
   test.setTimeout(300_000);
   const work = mkdtempSync(join(tmpdir(), 'rr-e2e-export-mat-'));
@@ -844,21 +922,7 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
         }),
       cubes.map((c) => place(c.x)),
     );
-    const inApp = () =>
-      page.evaluate(async (at) => {
-        const { graph } = window.__renderRiffTest!;
-        const size = graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
-        const bgra = navigator.gpu.getPreferredCanvasFormat().startsWith('bgra');
-        const out: number[][] = [];
-        for (const { u, v } of at) {
-          const x = Math.round(u * size.width) - 2;
-          const y = Math.round(v * size.height) - 2;
-          const s = await graph.sample('game', 'encoded', { x, y, width: 5, height: 5 });
-          const [a, b, c] = s.mean;
-          out.push(bgra ? [c, b, a] : [a, b, c]);
-        }
-        return out as [number, number, number][];
-      }, at);
+    const inApp = () => appColours(page, at);
     /** The strongest and the weakest channel. */
     const hue = (c: Rgb) =>
       `${'rgb'[c.indexOf(Math.max(...c))]!}${'rgb'[c.indexOf(Math.min(...c))]!}`;
@@ -882,44 +946,142 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
       'materials/tint.glsl',
     ]);
 
-    const server = await serve(site);
-    try {
-      const player = await browser.newPage({ viewport: { width: 960, height: 540 } });
-      const decoder = await browser.newPage();
-      const errors: string[] = [];
-      player.on('console', (m) => {
-        if (m.type() === 'error' || m.text().includes('is not in the export'))
-          errors.push(m.text().slice(0, 300));
+    // the GLSL arrives late: the start screen waits for it
+    const seen = await playerColours(browser, site, at, { late: '**/materials/tint.glsl' });
+    const text = `app ${JSON.stringify(app4)} player ${JSON.stringify(seen)}`;
+    console.log(`[m2e] ${text}`);
+    expectNear(seen, app4, text);
+  } finally {
+    await browser.close();
+    client.socket.destroy();
+    await app.close();
+    rmSync(apiDir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+/** G5P7: two colours side by side, from the pass's params. */
+const PAINT = `/* rr-post
+{"doc": "Two colours.",
+ "params": {
+   "left":  {"type": "vec3", "default": [0, 0, 0], "doc": "Linear RGB of the left half."},
+   "right": {"type": "vec3", "default": [0.2, 0.1, 0.6], "doc": "Linear RGB of the right half."}}}
+*/
+vec3 post(vec3 color, vec2 uv, vec3 left, vec3 right) {
+    return uv.x < 0.5 ? left : right;
+}
+`;
+/** Red rises to 1 from the picture's: only a pass that sees its last frame gets there. */
+const RISE = `/* rr-post
+{"doc": "Red rises to 1.", "reads": ["prev"]}
+*/
+vec3 post(vec3 color, vec2 uv) {
+    return vec3(min(rrPrevLod(uv, 0.0).r + 0.02, 1.0), color.gb);
+}
+`;
+const BLACK = 'vec3 post(vec3 color, vec2 uv) { return vec3(0.0); }\n';
+
+test('G5P7: post passes have the same colours in Chrome as in the app; an unsaved shader stops the export', async () => {
+  test.setTimeout(300_000);
+  const work = mkdtempSync(join(tmpdir(), 'rr-e2e-export-post-'));
+  const playerDir = join(work, 'player');
+  const site = join(work, 'site');
+  const browser = await launchChrome();
+  if (typeof browser === 'string') {
+    rmSync(work, { recursive: true, force: true });
+    test.skip(true, browser);
+    return;
+  }
+  buildPlayer(playerDir);
+  const sketchRoot = seedSketchRoot(join(work, 'project'));
+  mkdirSync(join(sketchRoot, 'post'), { recursive: true });
+  const write = (file: string, text: string) => writeFileSync(join(sketchRoot, 'post', file), text);
+  const pass = (id: string, rest: object) =>
+    write(`${id}.post.json`, JSON.stringify({ version: 1, id, shader: `${id}.glsl`, ...rest }));
+  write('paint.glsl', PAINT);
+  write('rise.glsl', RISE);
+  write('black.glsl', BLACK);
+  pass('paint', { point: 'afterTonemap', values: { left: [0.1, 0.5, 0.2] } });
+  pass('rise', { point: 'final', priority: 2 });
+  pass('black', { point: 'final', priority: 9, enabled: false });
+  const {
+    app,
+    client,
+    dir: apiDir,
+  } = await launchApiApp({ sketchRoot, env: { RENDER_RIFF_PLAYER_DIR: playerDir } });
+  try {
+    const { editor, page } = app.hook;
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    // the view is in the graph from its first frame on
+    await page.waitForFunction(
+      () => window.__renderRiffTest!.graph.json()?.views.some((v) => v.name === 'game'),
+      null,
+      { timeout: 30_000 },
+    );
+    const at = [
+      { u: 0.25, v: 0.5 },
+      { u: 0.75, v: 0.5 },
+    ];
+    const srgb = (x: number) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
+    const want = [
+      [1, 0.5, 0.2],
+      [1, 0.1, 0.6],
+    ].map((c) => c.map(srgb) as Rgb);
+    const near = (seen: readonly Rgb[]) =>
+      seen.every((c, i) => c.every((x, k) => Math.abs(x - want[i]![k]!) < 0.04));
+    await expect.poll(async () => near(await appColours(page, at)), { timeout: 60_000 }).toBe(true);
+    // what the Render Graph panel shows too
+    const graph = await client.result<GraphGetResult>('graph.get', {});
+    const black = graph.passes.find((p) => p.name === 'post:black')!;
+    expect(black.enabled).toBe(false);
+    expect(black.source).toMatchObject({
+      functions: ['post.black'],
+      files: ['post/black.post.json'],
+    });
+
+    // applied, not saved: the file is not what the output runs
+    const apply = async (text: string) => {
+      const r = await client.result<{ result: { status: string } }>('commands.run', {
+        id: 'editor.apply',
+        args: { function: 'post.paint', text },
       });
-      player.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`.slice(0, 300)));
-      // the GLSL arrives late: the start screen waits for it
-      await player.route('**/materials/tint.glsl', async (r) => {
-        await new Promise((done) => setTimeout(done, 1500));
-        await r.continue();
-      });
-      await player.goto(server.url);
-      const start = player.locator('.rr-player-start');
-      await start.waitFor({ timeout: 30_000 });
-      await start.click();
-      await start.waitFor({ state: 'detached', timeout: 30_000 });
-      const shot = await player.locator('canvas').screenshot();
-      const seen = await coloursAt(decoder, shot, at);
-      await player.screenshot({ path: test.info().outputPath('materials.png') });
-      const text = `app ${JSON.stringify(app4)} player ${JSON.stringify(seen)}`;
-      console.log(`[m2e] ${text}`);
-      for (const [i, c] of seen.entries())
-        for (const k of [0, 1, 2]) expect(Math.abs(c[k]! - app4[i]![k]!), text).toBeLessThan(0.04);
-      const lines = await player.evaluate(() =>
-        [...document.querySelectorAll('.rr-player-lines div, .rr-player-fatal')].map(
-          (d) => d.textContent ?? '',
-        ),
-      );
-      expect(lines).toEqual([]);
-      expect(errors).toEqual([]);
-      expect(server.notFound).toEqual([]);
-    } finally {
-      await server.close();
-    }
+      expect(r.result.status).toBe('applied');
+    };
+    await apply(PAINT.replace('? left : right', '? right : left'));
+    const stopped = await client.result<Report>('export.run', { dir: site });
+    expect(stopped.ok).toBe(false);
+    expect(stopped.problems['shaders']).toEqual([
+      { element: 'function post.paint', message: expect.stringContaining('post/paint.glsl') },
+    ]);
+    expect(existsSync(site)).toBe(false);
+    await apply(PAINT);
+
+    const report = await client.result<Report>('export.run', { dir: site });
+    expect(report.ok, JSON.stringify(report.problems)).toBe(true);
+    await expect.poll(async () => near(await appColours(page, at))).toBe(true);
+    const inApp = await appColours(page, at);
+    const manifest = JSON.parse(readFileSync(join(site, 'export.json'), 'utf8')) as ExportJson;
+    const exported = manifest.files.filter((f) => /^post\/(?!grade|fullpass)/.test(f.path));
+    expect(exported.map((f) => f.path)).toEqual([
+      'post/black.glsl',
+      'post/black.post.json',
+      'post/paint.glsl',
+      'post/paint.post.json',
+      'post/rise.glsl',
+      'post/rise.post.json',
+    ]);
+
+    const seen = await playerColours(browser, site, at, {
+      late: '**/post/paint.glsl',
+      settled: near,
+    });
+    const text = `app ${JSON.stringify(inApp)} player ${JSON.stringify(seen)}`;
+    console.log(`[g5p7] ${text}`);
+    expectNear(seen, want, text);
+    expectNear(seen, inApp, text);
   } finally {
     await browser.close();
     client.socket.destroy();

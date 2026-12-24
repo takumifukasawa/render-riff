@@ -334,6 +334,7 @@ export function hudFixture(failed: string): EngineHud {
       panic: 'off',
       postFallback: false,
       failedPasses: failed ? [failed] : [],
+      skippedPasses: [],
       viewFrames: {},
       timings: {} as never,
       time: 0,

@@ -44,6 +44,8 @@ export interface PassSource {
   wgsl?: readonly string[];
   /** Editable user functions the pass runs (ids of the editor's function registry). */
   functions?: readonly string[];
+  /** The project files that define the pass (`post/<id>.post.json`). */
+  files?: readonly string[];
 }
 
 export interface CaptureRequest {

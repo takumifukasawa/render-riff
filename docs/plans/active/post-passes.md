@@ -1,6 +1,6 @@
 # G5 ユーザーのポストパス（`post/*.post.json`）
 
-状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2、P3a、P3 は済み、P4 を実装中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
+状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2、P3a、P3、P4、P7 は済み（最初のバージョンの実装はそろった）。全体の検査と最終レビュー中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
 
 目的: プロジェクトの `post/` に GLSL と JSON を置くだけで、自作のポストパスを決まった 3 か所に足せるようにする。値は MIDI、timeline、API から動かす。
 
@@ -202,3 +202,13 @@ P6（移行）はほかのタスクから独立しているので、後で決め
   - GPU 時間（1080p、frame span、4 回の中央値、load average 11〜17）: 単純なパスが 1 つ約 0.07 ms、`prev` を読むパスが約 0.19 ms。8 パスと 4 パスの差から求めた値で、1 パスだけの差は計測の揺れ（約 0.4 ms）に埋もれる。
   - Stage 3 の後ろで描かれ続ける Stage 1 の view は、view 全体で 1〜2 ms かかる（ポストだけの値ではない）。今は止めていない。止めるかは未決定。
 - 2026-12-24: P4 を始めた。P7 は M2e の後。P7 で要るもの: `compile-record.ts` の `functionFileOf` と `passUserFunctions` が `post.<名前>` を知らないので、書き出し前の「未適用」の検査がこのシェーダーを見ていない。
+- 2026-12-24: P7 を始めた（起点 `4c85bc49`。M2e のマージ後）。
+- 2026-12-24: P4 を取り込んだ（`de94781d`、検査 pass=21 fail=0 skipped=4。M2b-3 と合わせた状態で型検査と関係する vitest も通過）。`post.list` / `get` / `create` / `apply` / `undo` / `redo` / `check` / `blocks`。
+  - 書く直前にファイルを読み直し、読んだときの内容と違えば `busy`（`data.reason: "conflict"`）で断る（IPC `sketch:replace`）。
+  - Rename で追従するもの: ファイルの中の `id`、`shader`、MIDI の割り当て、timeline の track。追従しないもの: iPhone remote のレイアウトとプリセット、script の中の文字列。live の値はファイルの値に戻る。
+  - 新しいファイルは hard link で置く。hard link の無いディスク（exFAT など）では `post.create` が失敗する見込み（未確認）。
+  - MCP の実プロセスを通した確認はしていない。
+  - 文書の層は `api/output/folder-docs.ts` にあり、M2d が使う。`vfx-docs.ts` は載せ替えていない。
+- 2026-12-24: P7 を取り込んだ（`7efe3a34`、検査 pass=21 fail=0 skipped=4、CHANGELOG だけ競合を解いた。マージ後の型検査と関係する vitest も通過）。書き出した player を Chrome で開き、アプリと同じ色になることを e2e で確かめた。`enabled: false` のパスも書き出す。
+  - `.post.json` が 16 個を超えると書き出しを止める。どの 16 個が動くかは追加された順で決まり、player がアプリと違うパスを動かしうるため。
+  - 残り: コンパイルに失敗したシェーダーは、ファイルを消しても書き出しを止め続ける見込み（コードを読んだだけで未確認。マテリアルと SDF も同じ）。最終レビューの修正で直す。

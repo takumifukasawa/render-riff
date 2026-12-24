@@ -249,6 +249,23 @@ describe('not-applied functions (F6-3)', () => {
     ]);
   });
 
+  it('G5P7: a post shader applied but not saved is reported with its file, a pass that is off too', async () => {
+    const applied = new Map([
+      ['post.scan', 'edited'],
+      ['post.flat', 'saved'],
+      ['post.grade', 'saved'],
+    ]);
+    const read = async (_dir: string, file: string) => {
+      if (file === 'acceleration.glsl') throw new Error('ENOENT');
+      return 'saved';
+    };
+    const problems = await notAppliedProblems(applied, read, {});
+    expect(problems).toEqual([
+      expect.objectContaining({ functionId: 'post.scan', file: 'post/scan.glsl' }),
+    ]);
+    expect(problems[0]!.message).toContain('post/scan.glsl');
+  });
+
   it('follows the project function file map', async () => {
     const applied = new Map([
       ['free-particles.acceleration', 'applied text'],

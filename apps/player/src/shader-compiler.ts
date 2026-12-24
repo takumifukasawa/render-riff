@@ -59,6 +59,7 @@ export function createTableCompiler(
           assembledGlsl: '',
           fragments: [],
           ...(entry.material ? { material: entry.material } : {}),
+          ...(entry.post ? { post: entry.post } : {}),
         },
         hostError: null,
         timing: NO_TIMING,

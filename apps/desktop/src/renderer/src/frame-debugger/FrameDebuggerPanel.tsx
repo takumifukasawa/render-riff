@@ -26,6 +26,7 @@ import {
   formatValue,
   groupByQueue,
   passChannels,
+  passLabel,
   pixelOf,
   renderChannel,
   resourceText,
@@ -79,7 +80,7 @@ function PassList(p: {
               tip={countersText(pass)}
             >
               <span className="min-w-0 flex-1 truncate">
-                {pass.name}
+                {passLabel(pass.name)}
                 {pass.error ? ' (failed)' : ''}
               </span>
               <span className="text-vj-xs shrink-0 font-mono">
@@ -270,7 +271,7 @@ function Details(p: { pass: CapturePass | null }) {
       data-testid="frame-debugger-details"
       data-pass={pass.name}
     >
-      <h3 className="px-2 py-1 font-semibold">{pass.name}</h3>
+      <h3 className="px-2 py-1 font-semibold">{passLabel(pass.name)}</h3>
       {row('Queue', pass.queue)}
       {row('GPU time', `${ms(pass.gpuMs)} (avg)`)}
       {row('CPU encode', ms(pass.cpuMs))}
@@ -328,6 +329,16 @@ function Details(p: { pass: CapturePass | null }) {
           'none set (a copy-only or empty pass)'
         ),
       )}
+      {pass.source?.files?.length
+        ? row(
+            'File',
+            pass.source.files.map((f) => (
+              <span key={f} className="block font-mono" data-testid="frame-debugger-file">
+                {f}
+              </span>
+            )),
+          )
+        : null}
       {row(
         'Shader',
         pass.source ? (

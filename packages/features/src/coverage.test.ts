@@ -57,6 +57,8 @@ describe('feature coverage (C8)', () => {
     expect(CORE_COMPONENT_TYPES).toContain('mesh');
     // the material file a mesh names is a feature of its own (scene-fit.ts)
     expect(isFeatureId('mesh.material')).toBe(true);
+    // the files of `post/` belong to the project, no component names them
+    expect(isFeatureId('post.userPass')).toBe(true);
   });
 
   it('fails for an unmapped VFX module type (a user effect needs no feature of its own)', () => {
