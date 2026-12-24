@@ -9,6 +9,11 @@ import {
 
 /** Max shader / sketch text accepted over IPC, in UTF-8 bytes. */
 export const MAX_CODE_BYTES = 256 * 1024;
+/**
+ * Most files of one watched folder that are followed (a bound on memory, far above what a scene
+ * uses: `materials/` 17 + 17, `post/` 34). Files over it are named once in the log and not reported.
+ */
+export const MAX_FOLDER_FILES = 256;
 const MAX_NAME_LEN = 256;
 const SKETCH_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json|material\.json|post\.json)$/;
