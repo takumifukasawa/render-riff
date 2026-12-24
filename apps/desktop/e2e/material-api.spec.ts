@@ -3,7 +3,8 @@
 // it on a mesh, material.apply changes a value, material.undo takes it back, material.check gives the
 // line of a broken GLSL and leaves the picture and the files. The Inspector offers a file the app wrote
 // at once. Then the material file and its GLSL are renamed in the Project panel: the mesh keeps its
-// look, and a rename to `default` asks first. The methods' answers are in
+// look, and a rename to `default` asks first. M2F: a material not used before and both renames never show
+// the built-in look, not for one frame (`recordMesh` notes every frame). The methods' answers are in
 // renderer/src/api/output/material.test.ts, the rename's rules in main/project-files-rename.test.ts.
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -132,6 +133,29 @@ test('M2d: a material is created, put on a mesh and changed over the API; its re
     await chooseOption(editor, 'inspector-mesh-material', 'wash');
     await expect.poll(albedo, { timeout: 15_000 }).toEqual([0, 1, 0]);
 
+    // M2F: every frame from the choice of a material nothing used until it is there
+    const record = () => page.evaluate((w) => window.__renderRiffStage3!.recordMesh(w), at);
+    /** The looks since `record`, in order: the shader and the tint that drew the mesh. */
+    const recorded = async () => {
+      const looks = await page.evaluate(() => window.__renderRiffStage3!.recordedMesh());
+      expect(looks.reduce((n, l) => n + l.frames, 0)).toBeGreaterThan(3);
+      return looks.map((l) => [l.shader, l.user.slice(0, 3)]);
+    };
+    await client.result('material.create', {
+      name: 'fresh',
+      glsl: TINT.replace('One colour', 'Another'),
+      values: { tint: [1, 0, 1] },
+    });
+    await record();
+    await chooseOption(editor, 'inspector-mesh-material', 'fresh');
+    await expect.poll(albedo, { timeout: 15_000 }).toEqual([1, 0, 1]);
+    expect(await recorded()).toEqual([
+      ['wash.glsl', [0, 1, 0]],
+      ['fresh.glsl', [1, 0, 1]],
+    ]);
+    await chooseOption(editor, 'inspector-mesh-material', 'wash');
+    await expect.poll(albedo, { timeout: 15_000 }).toEqual([0, 1, 0]);
+
     // rename the material, then its GLSL file
     await activateTab(editor, 'Project');
     const panel = editor.locator('[data-slot="project-panel"]');
@@ -146,9 +170,15 @@ test('M2d: a material is created, put on a mesh and changed over the API; its re
       await input.press('Enter');
     };
     const status = panel.locator('[data-slot="project-op-status"]');
+    await record();
     await rename('wash.material.json', 'veil.material.json');
     await expect(status).toContainText('2 references updated', { timeout: 15_000 });
     await expect(status).toContainText('materials/veil.material.json');
+    await expect
+      .poll(() => get('veil'), { timeout: 15_000 })
+      .toMatchObject({ state: 'ready', meshes: [{ id: 'box' }] });
+    expect(await recorded()).toEqual([['wash.glsl', [0, 1, 0]]]);
+    await record();
     await rename('wash.glsl', 'veil.glsl');
     await expect(status).toContainText('1 reference updated (materials/veil.material.json)', {
       timeout: 15_000,
@@ -160,7 +190,19 @@ test('M2d: a material is created, put on a mesh and changed over the API; its re
     await expect
       .poll(() => get('veil'), { timeout: 15_000 })
       .toMatchObject({ state: 'ready', problems: [], meshes: [{ id: 'box', name: 'Box' }] });
+    // `ready` may still be about the old shader: until the mesh is drawn with the new one
+    const drawnWith = () =>
+      page.evaluate(
+        () =>
+          window.__renderRiffTest!.materials!.stats()!.materials.find((x) => x.id === 'veil')!
+            .shader,
+      );
+    await expect.poll(drawnWith, { timeout: 15_000 }).toBe('veil.glsl');
     expect(await albedo()).toEqual([0, 1, 0]);
+    expect(await recorded()).toEqual([
+      ['wash.glsl', [0, 1, 0]],
+      ['veil.glsl', [0, 1, 0]],
+    ]);
     // it is still edited under its new name
     await client.result('material.apply', {
       name: 'veil',

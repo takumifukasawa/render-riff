@@ -16,6 +16,7 @@
  *     gameCamera()         the game view's camera-to-world of its last frame (SC02)
  *     meshes()             SC02 scene mesh pass stats (instances, rebuilds, uploads, capacity)
  *     meshBounds()         SA04 the world box of the mesh instances as packed (null = none)
+ *     recordMesh(world) / recordedMesh()   M2F the looks of the mesh there, frame by frame
  *     systems()            SC02 systems the rendered scene turns on (free particles, capture, grid count)
  *     lights()             T414 the lighting pass's light list (count, rebuilds, packed floats)
  *     setLighting(v)       T414 `lighting.*` params (enabled / direct / ambient)
@@ -42,6 +43,7 @@ import {
   canvasRectStage3View,
   sceneStage3View,
 } from './view/stage3-view';
+import { recordMeshLook, type MeshLookFrames } from './mesh-look-probe';
 import { statsMeshPass, type MeshPassStats } from './scene/mesh-pass';
 import { meshInstanceBounds, type MeshBounds } from './scene/mesh-instances';
 import {
@@ -108,6 +110,10 @@ export interface Stage3TestHook {
   meshes(): MeshPassStats;
   /** SA04: the world box of the mesh instances as the pass packed them (the effective scene). */
   meshBounds(): MeshBounds | null;
+  /** M2F: note what the mesh at `world` is drawn with in every frame (not with `sampleColors`). */
+  recordMesh(world: [number, number, number]): void;
+  /** The looks since `recordMesh`, in order; ends it. */
+  recordedMesh(): MeshLookFrames[];
   systems(): { particles: boolean; capture: boolean; grids: number; revision: number };
   lights(): { count: number; rebuilds: number; data: number[] };
   setLighting(v: { enabled?: boolean; direct?: number; ambient?: number }): void;
@@ -169,6 +175,7 @@ export function installStage3TestHook(
   canvas: HTMLCanvasElement,
   free: Stage3TestFree,
 ): () => void {
+  let endRecord: (() => MeshLookFrames[]) | null = null;
   const hook: Stage3TestHook = {
     state: () => {
       const m = cubeModelStage3View(view);
@@ -273,6 +280,12 @@ export function installStage3TestHook(
     gameCamera: () => (view.lastCam ? Array.from(view.lastCam.invView) : null),
     meshes: () => statsMeshPass(view.meshPass),
     meshBounds: () => meshInstanceBounds(view.meshPass.instances),
+    recordMesh: (w) => void (endRecord = recordMeshLook(view, w)),
+    recordedMesh: () => {
+      const looks = endRecord?.() ?? [];
+      endRecord = null;
+      return looks;
+    },
     lights: () => ({
       count: view.lights.list.count,
       rebuilds: view.lights.rebuilds,
