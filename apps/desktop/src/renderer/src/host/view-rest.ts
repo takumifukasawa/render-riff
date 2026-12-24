@@ -1,8 +1,9 @@
 /**
  * S1H: views that rest (`HostView.resting`): the stage-1 view while the stage-3 view covers it. A
  * resting view stays registered but is not executed and its canvas texture is not asked for. Its
- * targets and per-view histories are freed (`releaseGraphView`), so nothing of the picture before
- * the rest can come back: its first frame afterwards starts like a new view's.
+ * targets and the histories passes keep per view (the full pass's feedback, the post passes' `prev`)
+ * are freed (`releaseGraphView` -> `GraphPass.releaseView`), so nothing of the picture before the
+ * rest can come back: its first frame afterwards starts like a new view's.
  *
  * A resting view is drawn all the same on a frame no other view draws (the stage-3 view has no
  * WebGPU context, say): every host frame ends in a submit, on which applies and the after-frame
