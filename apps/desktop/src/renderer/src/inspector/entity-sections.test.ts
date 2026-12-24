@@ -66,6 +66,7 @@ describe('component section registry', () => {
     const mesh = findComponentSection(getComponentSections(), 'mesh');
     expect(mesh?.rows.map((x) => x.key)).toEqual([
       'mesh-enabled', // V604: Mesh off = not drawn
+      'mesh-material',
       'mesh-color',
       'mesh-roughness', // M1b: the built-in material's values
       'mesh-metallic',

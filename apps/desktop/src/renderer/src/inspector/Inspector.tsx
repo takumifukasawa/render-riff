@@ -31,6 +31,7 @@ import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene'
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections, type EntityRowCtx } from './EntityRows';
 import { appSceneRegistry } from '../scene/app-registry';
+import { useMaterialsReport } from '../scene/editor-materials';
 import { useMidiTargetsView } from '../midi/use-midi-targets';
 import { MIDI_SLOTS } from '../midi/mapping';
 import { PostVolumeShortcut } from './PostProcessRows';
@@ -311,6 +312,7 @@ function InspectorSection(p: {
 function EntityEntityRow(p: { section: SectionSpec; rowKey: string; label: string; ctx: Ctx }) {
   const overrides = useEngineEvent('script.overrides');
   const values = useEngineEvent('script.values');
+  useMaterialsReport(); // M2b-3: a mesh row and its marker show the material's values
   const ctx = p.section.entity
     ? entityCtx(p.ctx.scene, p.section.entity.id, overrides, values, p.ctx.record ?? null)
     : null;
@@ -395,10 +397,12 @@ export function Inspector({ look, selection: own }: InspectorProps) {
   // SB03: the project's component types come with `scripts.state` (editor-boot.ts registers them)
   const scripts = useEngineEvent('scripts.state');
   const { targets } = useMidiTargetsView();
-  const sections = useMemo(
-    () => inspectorSections(selection, entitySectionsOf(scene, overrides, scripts), targets),
-    [selection, scene, overrides, scripts, targets],
-  );
+  // M2b-3: a mesh has a row per param its material declares (the registry answers from the report)
+  const materials = useMaterialsReport();
+  const sections = useMemo(() => {
+    void materials;
+    return inspectorSections(selection, entitySectionsOf(scene, overrides, scripts), targets);
+  }, [selection, scene, overrides, scripts, targets, materials]);
   const record = useRecordView(selection);
   const ctx: Ctx = { look, scene, record };
   return (

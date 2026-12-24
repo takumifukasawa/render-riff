@@ -52,6 +52,7 @@ import {
   isMissingRole,
   missingLabel,
   PROJECT_COMPONENT_OWNER,
+  primaryData,
   roleOf,
   type ComponentTypeEntry,
   type Entity,
@@ -61,6 +62,7 @@ import {
 import type { CustomRowSpec, SectionSpec } from './inspector-model';
 import { componentFieldKeys } from '../scripts/script-overrides';
 import { roleSub, roleTypeId } from '../scene/role-def';
+import { meshParamNames, meshParamRowKey } from './mesh-values';
 
 export type EntityRowDef<R> = {
   key: string;
@@ -348,6 +350,12 @@ export function entitySectionSpecs<R>(
         ...actorDef.rows
           .filter((r) => !r.subs || (sub !== undefined && r.subs.includes(sub)))
           .map((r) => row(r.key, r.label, r.keywords)),
+        // M2b-3: the params the mesh's material declares
+        ...(type === 'mesh'
+          ? meshParamNames(primaryData(entity) ?? {}, registry).map((name) =>
+              row(meshParamRowKey(name), name, ['material', 'param']),
+            )
+          : []),
         ...removePrimary,
       ],
       entity: { ...roleBind, ...(sectionType ? { sectionType } : {}) },

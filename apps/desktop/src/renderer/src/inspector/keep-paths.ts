@@ -15,6 +15,7 @@ import {
 import { recordableField } from '../timeline/record';
 import { COMPONENT_ENABLED_ROW, SUMMARY_ROW, type EntitySectionBinding } from './entity-sections';
 import { paramKey } from './inspector-model';
+import { meshParamOfRow } from './mesh-values';
 import { POST_VOLUME_DECLS } from './PostProcessRows';
 
 const TRANSFORM_ROWS: Readonly<Record<string, ScenePath>> = {
@@ -89,7 +90,7 @@ export function keepPathOfRow(
     const p = POST_KEYS.get(key);
     return p ? [...base, ...p] : null;
   }
-  const param = MESH_PARAM_ROWS[key];
+  const param = MESH_PARAM_ROWS[key] ?? meshParamOfRow(key);
   if (param) return [...base, 'params', param];
   const k = dataKeyOf(b, key);
   return k ? [...base, k] : null;
