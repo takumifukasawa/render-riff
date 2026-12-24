@@ -11,6 +11,9 @@
 // (passed as roots: vitest related always selects a test file given as a root). A new test that
 // scans the source tree goes into STRUCTURAL_TESTS; RX1: vitest-related.test.mjs fails for a test
 // under {apps,packages,tools}/*/src that `scansSourceTree` matches and the list lacks.
+// S2c: the external API's mechanics come from the npm package `app-mcp-bridge` (decision 0047). A new
+// version changes only a manifest or the lock file, which no test imports: that adds the
+// two app files that every API or MCP test reaches, and the focus rule test, which reads the package.
 // CLI: node scripts/vitest-related.mjs <changed file>...   (runs `vitest related --run --passWithNoTests`)
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
@@ -18,6 +21,18 @@ import { fileURLToPath } from 'node:url';
 
 export const COMPILER_ENTRY = 'packages/shader-compiler-wasm/src/index.ts';
 const COMPILER_PREFIXES = ['crates/shader-compiler', 'packages/shader-compiler-wasm/dist/'];
+
+/** The files that say which version of `app-mcp-bridge` is installed. */
+export const API_PACKAGE_MANIFESTS = [
+  'package-lock.json',
+  'apps/desktop/package.json',
+  'tools/rr-mcp/package.json',
+];
+export const API_PACKAGE_ROOTS = [
+  'apps/desktop/src/main/api/app-identity.ts',
+  'apps/desktop/src/shared/api/protocol.ts',
+  'tools/rr-mcp/src/no-launch.test.ts',
+];
 
 const R = 'apps/desktop/src/renderer/src';
 /** Tests that scan the source tree with `fs` (whole-tree structure checks). */
@@ -35,10 +50,9 @@ export const STRUCTURAL_TESTS = [
   `${R}/scene/extensions.test.ts`,
   'apps/desktop/src/shared/build-flags.test.ts',
   'packages/features/src/coverage.test.ts',
-  // the focus rule (AGENTS.md): no Electron launch / spawn in the MCP server, scanned with readdirSync
+  // the focus rule (AGENTS.md): no Electron launch / spawn in the MCP server and in the installed
+  // package app-mcp-bridge, scanned with readdirSync
   'tools/rr-mcp/src/no-launch.test.ts',
-  // S1b: reads the reusable API files (main, renderer, shared, tools/rr-mcp) by path
-  'apps/desktop/src/main/api/boundary.test.ts',
   // RR5: reads protocol.ts / preload-api.ts / channels.ts and e2e/areas.json (must stay type-only)
   'scripts/e2e-select.test.mjs',
   // TS08: the channels contract reads every main / preload source file
@@ -68,6 +82,7 @@ export function relatedRoots(files) {
     if (!out.includes(f)) out.push(f);
   };
   if (files.some((f) => COMPILER_PREFIXES.some((p) => f.startsWith(p)))) add(COMPILER_ENTRY);
+  if (files.some((f) => API_PACKAGE_MANIFESTS.includes(f))) API_PACKAGE_ROOTS.forEach(add);
   // build output (packages/*/dist) is not source: the structural tests never read it
   const source = (f) => STRUCTURAL_PREFIXES.some((p) => f.startsWith(p)) && !f.includes('/dist/');
   if (files.some(source)) STRUCTURAL_TESTS.forEach(add);

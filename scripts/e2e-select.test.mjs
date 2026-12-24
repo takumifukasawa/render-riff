@@ -718,6 +718,14 @@ describe('the real map (apps/desktop/e2e/areas.json)', () => {
     }
   });
 
+  it('a new version of app-mcp-bridge selects the API specs (S2c)', () => {
+    const api = real.areas.find((a) => a.name === 'MCP / API').specs;
+    expect(api).toContain('api-bridge.spec.ts');
+    // where the version is written: the lock file and the app's manifest select every spec
+    for (const f of ['package-lock.json', 'apps/desktop/package.json', 'tools/rr-mcp/package.json'])
+      expect(pick([f]).specs, f).toEqual(expect.arrayContaining(api));
+  });
+
   it('composition points select their core set, not every spec', () => {
     const main = pick(['apps/desktop/src/main/index.ts']);
     expect(main.all).toBe(false);
