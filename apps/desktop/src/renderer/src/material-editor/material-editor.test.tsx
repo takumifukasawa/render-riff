@@ -47,6 +47,7 @@ const PARAMS: ShaderApiParam[] = [
   { name: 'tint', type: 'vec4', default: [1, 1, 1, 1], doc: '' },
   { name: 'flip', type: 'bool', default: false, doc: '' },
   { name: 'glow', type: 'vec3', default: [2, 0, 0], min: 0, max: 4, ui: 'color', doc: 'Glow.' },
+  { name: 'steps', type: 'int', default: 2, min: 1.4, max: 3.5, doc: '' },
   { name: 'shift', type: 'vec3', default: [0, 0, 0], min: -1, max: 1, ui: 'color', doc: '' },
 ];
 const REPORT: MaterialsReport = { files: ['wash.glsl'], materials: [], project: ['wash', 'veil'] };
@@ -130,7 +131,7 @@ describe('what the screen shows', () => {
     expect(rows.map((r) => r.getAttribute('data-row'))).toEqual(
       [
         ...['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'],
-        ...['width', 'tint', 'flip', 'glow', 'shift', 'old'],
+        ...['width', 'tint', 'flip', 'glow', 'steps', 'shift', 'old'],
       ].map((n) => `material-${n}`),
     );
     expect(now('material-roughness')).toBe(0.3);
@@ -204,6 +205,17 @@ describe('edits', () => {
     render('veil');
     act(() => el('material-param-flip').click());
     await settle();
+  it('S3: an int whose range has fractional ends stops at the whole numbers inside it', async () => {
+    const dragged = async (to: number) => {
+      drag('material-param-steps', to);
+      fire('material-param-steps', pointer('pointerup', to));
+      await settle();
+      return fake.out.files['wash']!.values!['steps'];
+    };
+    expect(await dragged(-4000)).toBe(3);
+    expect(await dragged(4000)).toBe(2);
+  });
+
     expect(fake.out.files['veil']!.values).toEqual({ flip: true });
   });
 

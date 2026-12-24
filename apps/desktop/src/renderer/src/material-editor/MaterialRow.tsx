@@ -6,6 +6,7 @@
  * A value a timeline holds cannot be edited.
  */
 import { useRef, type ReactNode } from 'react';
+import { nearestParamNumber } from '@render-riff/scene';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import {
   applyDocEdit,
@@ -18,7 +19,13 @@ import {
 } from '../doc-edit/store';
 import { Readout, Row, Toggle } from '../inspector/controls';
 import { Axes, Axis, colorCss } from '../inspector/EntityRows';
-import { EMISSIVE_SCALE, fitColour, isColourParam, meshParamTip } from '../inspector/mesh-values';
+import {
+  EMISSIVE_SCALE,
+  fieldRange,
+  fitColour,
+  isColourParam,
+  meshParamTip,
+} from '../inspector/mesh-values';
 import { DropdownMenu, NumberField, Tooltip } from '../kit';
 import { ColorInput } from '../vfx-stack/ColorParam';
 import { colorView, type Rgb } from '../vfx-stack/color-model';
@@ -59,7 +66,6 @@ type NumberSpec = {
   min?: number;
   max?: number;
   unit?: string;
-  int?: boolean;
   step: number;
   precision: number;
 };
@@ -70,11 +76,10 @@ function specOf(row: MaterialRow): NumberSpec {
     return { min: 0, max, step: 0.005 * max, precision: 3 };
   }
   const p = row.param!;
-  const min = p.min ?? undefined;
-  const max = p.max ?? undefined;
+  const { min, max } = fieldRange(p);
   const int = p.type === 'int';
   return {
-    ...{ min, max, int, unit: p.unit ?? undefined },
+    ...{ min, max, unit: p.unit ?? undefined },
     ...numberFieldSpec({ type: int ? 'int' : 'float', min, max }),
   };
 }
@@ -83,13 +88,14 @@ function specOf(row: MaterialRow): NumberSpec {
 function NumberPart(
   p: FieldProps & { value: number; label: string; id: string; wrap: (v: number) => DocValue },
 ) {
-  const { int, unit, ...spec } = specOf(p.row);
+  const { unit, ...spec } = specOf(p.row);
   const edit = rowEdit(p.store, p.row, p.view);
   const wrapAtStart = useRef(p.wrap);
-  const fit = (v: number) => {
-    const x = Math.min(spec.max ?? Infinity, Math.max(spec.min ?? -Infinity, v));
-    return int ? Math.round(x) : x;
-  };
+  const { param } = p.row;
+  const fit = (v: number) =>
+    param
+      ? nearestParamNumber(param, v)
+      : Math.min(spec.max ?? Infinity, Math.max(spec.min ?? -Infinity, v));
   return (
     <NumberField
       {...spec}
