@@ -199,8 +199,6 @@ export interface Stage3RuntimeDeps {
   sceneOverrides?: () => FramePatch | null;
   /** TBR2 (0031 D16): the selection's effective values (sent with each tab frame). */
   sceneEffective?: () => EffectiveValues | null;
-  /** T414: the applied `surface()` pipeline on a device (null = built-in material). */
-  surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** M2b: the project's material files. */
   materials?: MeshMaterialSource | undefined;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
@@ -378,7 +376,6 @@ function buildStage3Runtime(
     sceneInputs: d.sceneInputs,
     sceneOverrides: d.sceneOverrides,
     sceneEffective: d.sceneEffective,
-    surface: d.surface,
     materials: d.materials,
     sdfPipeline: d.sdfPipeline,
     // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit

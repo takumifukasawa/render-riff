@@ -395,13 +395,7 @@ describe('mesh pass on a fake device (SC02)', () => {
   it('uploads the instances only when the scene revision changes; one instanced draw', () => {
     const f = fake();
     let src: Mirror | null = mirror(scene(cube('a'), cube('b', [2, 0, 0])), emptyScene(), 1);
-    let user: GPURenderPipeline | null = null;
-    let bypass = false;
-    const pass = createMeshPass({
-      scene: () => src,
-      surface: () => user,
-      bypassUser: () => bypass,
-    });
+    const pass = createMeshPass({ scene: () => src });
     const targets = {
       color: {},
       depth: {},
@@ -420,19 +414,9 @@ describe('mesh pass on a fake device (SC02)', () => {
       rebuilds: 1,
       uploads: 1,
       capacity: 16,
-      userSurface: false,
       draws: 1,
       pipelines: 1,
     });
-    // T414: an applied surface() pipeline draws; the panic bypass falls back to the built-in
-    user = {} as GPURenderPipeline;
-    encodeMeshPass(pass, f.encoder, targets, f.ctx);
-    expect(statsMeshPass(pass).userSurface).toBe(true);
-    bypass = true;
-    encodeMeshPass(pass, f.encoder, targets, f.ctx);
-    expect(statsMeshPass(pass).userSurface).toBe(false);
-    bypass = false;
-    user = null;
     // without a G-buffer the pass refuses to draw (a deferred writer never drops it silently)
     expect(() =>
       encodeMeshPass(pass, f.encoder, { color: {}, depth: {} } as unknown as FrameTargets, f.ctx),
@@ -482,7 +466,6 @@ describe('mesh pass on a fake device (SC02)', () => {
   it('M2b: one draw per shape and shader; the shadow map one per shape; bypass = built-in only', () => {
     const f = fake();
     const pipe = { 'a.glsl': { name: 'a' }, 'b.glsl': { name: 'b' } } as Record<string, unknown>;
-    const surface = { name: 'surface' } as unknown as GPURenderPipeline;
     let bypass = false;
     const materials = fakeMaterials({
       a: { shader: 'a.glsl', values: null, declaration: null },
@@ -503,7 +486,6 @@ describe('mesh pass on a fake device (SC02)', () => {
     );
     const pass = createMeshPass({
       scene: () => src,
-      surface: () => surface,
       materials,
       bypassUser: () => bypass,
     });
@@ -523,7 +505,7 @@ describe('mesh pass on a fake device (SC02)', () => {
       [s.count, 1, s.first, 5],
     ]);
     expect(f.pipelines.splice(0)).toEqual([
-      surface, // no shader: the surface() slot until M2c
+      pass.pipeline, // no shader: the built-in material
       pipe['a.glsl'],
       pipe['b.glsl'],
       pass.pipeline, // never compiled: the built-in look

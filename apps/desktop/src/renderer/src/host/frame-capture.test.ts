@@ -28,11 +28,10 @@ describe('frame capture (D401, output side)', () => {
   });
 
   it('names the user functions a pass runs (Code tab links)', () => {
-    expect(passUserFunctions('scene-meshes')).toEqual(['scene.surface']);
+    expect(passUserFunctions('scene-meshes')).toEqual([]);
     expect(passUserFunctions('gradeUser')).toEqual(['post.grade']);
     expect(passUserFunctions('fullPass.post')).toEqual(['post.fullpass']);
     expect(passUserFunctions('scene-meshes', { materials: ['material.a'] })).toEqual([
-      'scene.surface',
       'material.a',
     ]);
     expect(passUserFunctions('sdf-objects', { sdfMaps: ['sdf.sphere'] })).toEqual(['sdf.sphere']);
@@ -41,12 +40,14 @@ describe('frame capture (D401, output side)', () => {
     expect(passUserFunctions('field')).toEqual(['field.fieldUpdate']);
     expect(passUserFunctions('field-debug')).toEqual([]);
     expect(passUserFunctions('bloom')).toEqual([]);
-    expect(appPassSource('scene-meshes', (p) => passUserFunctions(p))).toEqual({
+    expect(
+      appPassSource('scene-meshes', (p) => passUserFunctions(p, { materials: ['material.a'] })),
+    ).toEqual({
       wgsl: [
         'apps/desktop/src/renderer/src/stage3/scene/mesh-pass.ts',
         'packages/gpu-pass/src/gbuffer.ts',
       ],
-      functions: ['scene.surface'],
+      functions: ['material.a'],
     });
     expect(appPassSource('bloom')).toBeUndefined();
   });

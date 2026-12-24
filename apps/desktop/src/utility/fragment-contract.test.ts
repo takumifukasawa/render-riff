@@ -9,7 +9,6 @@ import {
   DEFAULT_SURFACE_GLSL,
   SURFACE_DEFAULT_METALLIC,
   SURFACE_DEFAULT_ROUGHNESS,
-  SURFACE_FRAGMENT,
   SURFACE_FRAME_GROUP,
   FRAGMENT_AUDIO,
   FRAGMENT_BIND_GROUP,
@@ -66,7 +65,6 @@ describe('fragment template contract mirror (T409)', () => {
     expect(FRAGMENT_VERTEX_WGSL).toBe(l.vertexWgsl);
     expect(GRADE_FRAGMENT).toBe(l.gradeFragmentId);
     expect(FULL_PASS_FRAGMENT).toBe(l.fullFragmentId);
-    expect(SURFACE_FRAGMENT).toBe(l.surfaceFragmentId);
     expect(SURFACE_FRAME_GROUP).toBe(l.surfaceFrameGroup);
     expect([SURFACE_DEFAULT_ROUGHNESS, SURFACE_DEFAULT_METALLIC]).toEqual([
       l.surfaceDefaultRoughness,

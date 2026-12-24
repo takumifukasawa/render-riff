@@ -3,16 +3,22 @@
 // wraps. A new function kind needs a slot id (and its `slot:<id>` feature) first.
 import { describe, expect, it } from 'vitest';
 import { SLOT_IDS, slotOfFunctionId } from '@render-riff/features';
-import { createAppFunctionRegistry, sdfMapFunction, vfxModuleFunction } from './app-functions';
+import {
+  createAppFunctionRegistry,
+  materialFunction,
+  sdfMapFunction,
+  vfxModuleFunction,
+} from './app-functions';
 import { listFunctionRegistry } from './registry';
 
 describe('app function ids -> catalogue slot ids', () => {
-  it('every registered function (and an SDF map / VFX module function) maps to a slot', () => {
+  it('every registered function (and an SDF map / VFX module / material function) maps to a slot', () => {
     const reg = createAppFunctionRegistry({ defaultText: () => '' });
     const ids = [
       ...listFunctionRegistry(reg).map((f) => f.id),
       sdfMapFunction('sphere.glsl').id,
       vfxModuleFunction('pointcloudUpdate.glsl').id,
+      materialFunction('stripes.glsl').id,
     ];
     const slots = new Set<string>();
     for (const id of ids) {

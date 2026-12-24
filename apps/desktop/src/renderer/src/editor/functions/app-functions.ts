@@ -18,9 +18,6 @@
  *   fragment-shader pass (`sketches/post/grade.glsl`, `fullpass.glsl`), applied on the engine side
  *   through the host's user pipelines (host/user-passes.ts); no stage-3 view needed.
  *
- * - `scene.surface` (T414): the scene meshes' `surface()` material slot
- *   (`sketches/materials/surface.glsl`), applied on the engine side like the post functions.
- *
  * - `sdf.<name>` (T416): one per SDF map file the scene references (`sketches/sdf/<name>.glsl`,
  *   fragment id `map`): registered by the editor when the scene document references the file
  *   (`syncSdfMapFunctions`), applied on the engine side (host/sdf-maps.ts).
@@ -59,7 +56,6 @@ import {
   materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
-  sceneSurfaceFunction,
   sdfMapFunction,
   sdfMapFunctionId,
   vfxModuleFunction,
@@ -74,7 +70,6 @@ export {
   FREE_PARTICLES_FUNCTION_ID,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
-  SCENE_SURFACE_FUNCTION_ID,
   VFX_MODULE_SKETCH,
   fieldFunction,
   freeParticlesFunction,
@@ -83,7 +78,6 @@ export {
   materialFunction,
   postFullPassFunction,
   postGradeFunction,
-  sceneSurfaceFunction,
   sdfMapFileOf,
   sdfMapFunction,
   sdfMapFunctionId,
@@ -241,7 +235,7 @@ export type FollowedFunction = { id: string; label: string; from: string; to: st
 
 /**
  * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable
- * function whose file is it or inside it follows: a field / post / material function keeps
+ * function whose file is it or inside it follows: a field / post function keeps
  * its id and reads / writes the new path; an SDF map, material or VFX module function (its id comes
  * from the file name) becomes the function of the new file, keeping its editor text, unsaved edits and place in the
  * switcher. The Code tab then loads the new file; Save writes it (no refusal, no re-creation
@@ -290,9 +284,9 @@ function registerFixed(registry: FunctionRegistry, fn: EditableFunction): void {
 }
 
 /**
- * The path each fixed function (field / post / material) uses now, `<sketch>/<file>`: what
- * a Rename sends main so it can write the moved ones into the map. The SDF map and VFX module
- * functions (their file is their identity) and the free-particles function (no map) are not in it.
+ * The path each fixed function (field / post) uses now, `<sketch>/<file>`: what
+ * a Rename sends main so it can write the moved ones into the map. The SDF map, material and VFX
+ * module functions (their file is their identity) and the free-particles function (no map) are not in it.
  */
 export function fixedFunctionFiles(registry: FunctionRegistry): FunctionFiles {
   const out: FunctionFiles = {};
@@ -323,7 +317,6 @@ export function createAppFunctionRegistry(free: FreeFunction): FunctionRegistry 
   registerFixed(fresh, fieldFunction(undefined, route));
   registerFixed(fresh, postGradeFunction(route));
   registerFixed(fresh, postFullPassFunction(route));
-  registerFixed(fresh, sceneSurfaceFunction(route));
   return fresh;
 }
 

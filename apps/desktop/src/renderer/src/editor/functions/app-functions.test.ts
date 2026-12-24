@@ -33,7 +33,6 @@ import {
   getFunctionRegistry,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
-  SCENE_SURFACE_FUNCTION_ID,
   syncVfxModuleFunctions,
   vfxModuleFileOf,
   vfxModuleFunction,
@@ -174,15 +173,7 @@ describe('app editable functions', () => {
     const ids = listFunctionRegistry(reg).map((f) => f.id);
     expect(ids.indexOf(FIELD_FUNCTION_ID)).toBeGreaterThan(ids.indexOf(FREE_PARTICLES_FUNCTION_ID));
     // T409: the post chain's two functions follow the field
-    // T414: the scene meshes' surface() slot after the post functions
-    expect(ids.slice(-3)).toEqual([
-      POST_GRADE_FUNCTION_ID,
-      POST_FULLPASS_FUNCTION_ID,
-      SCENE_SURFACE_FUNCTION_ID,
-    ]);
-    expect(functionPath(findFunctionRegistry(reg, SCENE_SURFACE_FUNCTION_ID)!)).toBe(
-      'sketches/materials/surface.glsl',
-    );
+    expect(ids.slice(-2)).toEqual([POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID]);
     const fn = findFunctionRegistry(reg, FIELD_FUNCTION_ID)!;
     expect(functionPath(fn)).toBe('sketches/field/fieldUpdate.glsl');
     expect(fn.defaultText()).toContain('float fieldUpdate(float density');
@@ -233,13 +224,13 @@ describe('app editable functions', () => {
       // the editor's registry (created once) uses the map set before it was built
       setFunctionFiles({
         'post.grade': 'post/look.glsl',
-        'scene.surface': 'materials/skin.glsl',
+        'scene.surface': 'materials/skin.glsl', // M2c: a row of a retired function is ignored
         'post.fullpass': '../escape.glsl',
       });
       const reg = createAppFunctionRegistry({ apply: vi.fn(), defaultText: () => '' });
       const at = (id: string) => functionPath(findFunctionRegistry(reg, id)!);
       expect(at(POST_GRADE_FUNCTION_ID)).toBe('sketches/post/look.glsl');
-      expect(at(SCENE_SURFACE_FUNCTION_ID)).toBe('sketches/materials/skin.glsl');
+      expect(findFunctionRegistry(reg, 'scene.surface')).toBeUndefined();
       expect(at(POST_FULLPASS_FUNCTION_ID)).toBe('sketches/post/fullpass.glsl');
       // a Rename sends main what every fixed function uses now (not the SDF maps / VFX modules /
       // free particles: their file is their identity)

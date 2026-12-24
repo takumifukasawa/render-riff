@@ -63,9 +63,6 @@ export const POST_GRADE_FUNCTION_ID = 'post.grade';
 
 export const POST_FULLPASS_FUNCTION_ID = 'post.fullpass';
 
-/** T414: the scene meshes' `surface()` material slot. */
-export const SCENE_SURFACE_FUNCTION_ID = 'scene.surface';
-
 /** T416: the function id of an SDF map file (`sphere.glsl` -> `sdf.sphere`). */
 export const sdfMapFunctionId = (file: string): string => `sdf.${file.replace(/\.glsl$/, '')}`;
 /** The map file of an `sdf.<name>` function id (null = not one). */
@@ -214,22 +211,6 @@ export function postFullPassFunction(route?: FunctionRoute): EditableFunction {
 }
 
 /**
- * The scene meshes' `surface()` material slot (T414): `sketches/materials/surface.glsl`, fragment
- * id `surface` (template `fragmentSurface`), applied on the engine side (host/user-passes.ts).
- */
-export function sceneSurfaceFunction(route?: FunctionRoute): EditableFunction {
-  return {
-    id: SCENE_SURFACE_FUNCTION_ID,
-    label: 'Scene · surface',
-    group: 'Scene',
-    sketch: 'materials',
-    file: 'surface.glsl',
-    defaultText: () => DEFAULT_SURFACE_GLSL,
-    apply: route ? (text) => route(SCENE_SURFACE_FUNCTION_ID, text) : QUEUED,
-  };
-}
-
-/**
  * An SDF object's `map(p)` file (T416): `sketches/sdf/<file>`, fragment id `map` (template
  * `fragmentSdf`), applied on the engine side (host/sdf-maps.ts). New files start from
  * `DEFAULT_SDF_MAP_GLSL` (a sphere).
@@ -267,7 +248,7 @@ export function materialFunction(file: string, route?: FunctionRoute): EditableF
 
 /**
  * PB07 (Q130): the project's function file map (`settings.functionFiles`, read by main). A fixed
- * function (field / post / material) listed here uses that file instead of its built-in
+ * function (field / post) listed here uses that file instead of its built-in
  * path. Set once per window before the functions are built (the editor's boot, the stage-3
  * loaders); a function without an entry keeps its default, so an older project is unchanged.
  */

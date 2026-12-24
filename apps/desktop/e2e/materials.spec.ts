@@ -5,7 +5,10 @@
 // - an edited value reaches the picture and builds no pipeline;
 // - a broken GLSL edit keeps the picture and reports the file's line; the fix goes live;
 // - panic bypass draws the built-in look with the values; a missing `default` says nothing.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+// M2c: a project with an edited `scene.surface` file opens with `default.material.json` and the look
+// that slot gave; its GLSL is edited in the Code tab (Apply = the picture, Save = the file) and a
+// restart shows the saved text.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -15,6 +18,7 @@ import type { SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
+import { activateTab, toLayout } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -167,5 +171,154 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
   } finally {
     await app.close();
     rmSync(sketchRoot, { recursive: true, force: true });
+  }
+});
+
+// every value the slot started from shows in the G-buffer: colour, 0.5, 0, no emission, the normal
+const OLD_SURFACE = `// my look
+Surface surface(Surface s) {
+    s.albedo = s.albedo.zyx;
+    s.roughness = s.roughness * 0.5;
+    s.metallic = s.metallic + 0.25;
+    s.emissive = s.emissive + vec3(0.0, 3.0, 0.0);
+    return s;
+}
+`;
+
+test('M2c: an edited scene.surface file is the default material after the open; Code tab edit, Save, restart', async () => {
+  test.setTimeout(300_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rr-m2c-'));
+  const userData = join(dir, 'user');
+  const sketchRoot = seedSketchRoot(join(dir, 'project'));
+  const file = (p: string) => join(sketchRoot, p);
+  // the slot's file as `functionFiles` named it: outside materials/
+  mkdirSync(file('looks'), { recursive: true });
+  writeFileSync(file('looks/skin.glsl'), OLD_SURFACE);
+  const settings = { functionFiles: { 'scene.surface': 'looks/skin.glsl' } };
+  writeFileSync(
+    file('project.json'),
+    JSON.stringify({ kind: 'render-riff.project', version: 1, project: { name: 'old', settings } }),
+  );
+  const FN = 'material.skin';
+
+  /** Launch, open the stage-3 view and put a coloured cube without a material before the camera. */
+  const start = async () => {
+    const app = await launchApp({ userData, sketchRoot });
+    const { editor, page } = app.hook;
+    await expect
+      .poll(async () => page.evaluate(() => window.__renderRiffTest!.scene?.state()?.source), {
+        timeout: 30_000,
+      })
+      .toBe('editor');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const m = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
+    const at = [0, 1, 2].map((i) => m[12 + i]! - 3 * m[8 + i]!) as Vec3;
+    const cube = testEntity({
+      id: 'old-cube',
+      name: 'old-cube',
+      parent: null,
+      transform: { t: at, r: rot(), s: [0.8, 0.8, 0.8] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [1, 0.6, 0.2] },
+      components: [],
+    });
+    const has = await editor.evaluate(() =>
+      window.__renderRiffTest!.scene!.state()!.scene.entities.some((e) => e.id === 'old-cube'),
+    );
+    if (!has)
+      await editor.evaluate((o) => window.__renderRiffTest!.scene!.apply!(o), [
+        { op: 'add', entities: [cube] },
+      ] as SceneOp[]);
+    const sample = (name: string) =>
+      page.evaluate(
+        async ([name, w]) => {
+          const t = window.__renderRiffTest!;
+          const p = window.__renderRiffStage3!.project(w, 'game')!;
+          const size = t.graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
+          const x = Math.round(p.u * size.width) - 2;
+          const y = Math.round(p.v * size.height) - 2;
+          return (await t.graph.sample('game', name, { x, y, width: 5, height: 5 })).mean;
+        },
+        [name, at] as const,
+      );
+    const round = (v: number[]) => v.map((x) => Math.round(x * 100) / 100);
+    return {
+      app,
+      editor,
+      albedo: async () => round((await sample('gbuffer.albedo')).slice(0, 3)),
+      roughMetal: async () => round((await sample('gbuffer.normal')).slice(2)),
+      scene: () => sample('scene'),
+    };
+  };
+
+  let run = await start();
+  try {
+    // the look of the old slot
+    await expect.poll(run.albedo, { timeout: 30_000 }).toEqual([0.2, 0.6, 1]);
+    expect(await run.roughMetal()).toEqual([0.25, 0.25]);
+    expect((await run.scene())[1]).toBeGreaterThan(2.9);
+    expect(JSON.parse(readFileSync(file('materials/default.material.json'), 'utf8'))).toEqual({
+      version: 1,
+      id: 'default',
+      shader: 'skin.glsl',
+    });
+    expect(readFileSync(file('materials/skin.glsl'), 'utf8')).toBe(OLD_SURFACE);
+    expect(readFileSync(file('looks/skin.glsl'), 'utf8')).toBe(OLD_SURFACE);
+    expect(readFileSync(file('project.json'), 'utf8')).not.toContain('scene.surface');
+    const { editor } = run;
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Console');
+    await expect(
+      editor.getByText(/looks\/skin\.glsl was copied to materials\/skin\.glsl/).first(),
+    ).toBeVisible();
+
+    // the Code tab: the file opens, Apply changes the picture and not the file
+    await activateTab(editor, 'Code');
+    await editor.evaluate((id) => window.__renderRiffTest!.functions!.select(id), FN);
+    const code = editor.locator('.cm-content');
+    await expect(code).toContainText('// my look');
+    const put = async (text: string) => {
+      await code.locator('.cm-line').first().click();
+      await editor.keyboard.press('ControlOrMeta+a');
+      await editor.keyboard.insertText(text);
+    };
+    const edited = OLD_SURFACE.replace('s.albedo.zyx', 'vec3(0.0, 0.0, 1.0)');
+    await put(edited);
+    await editor.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(run.albedo, { timeout: 15_000 }).toEqual([0, 0, 1]);
+    expect(readFileSync(file('materials/skin.glsl'), 'utf8')).toBe(OLD_SURFACE);
+    // an error: on its line, the last good picture stays
+    await put(edited.replace('s.metallic + 0.25', 'nope'));
+    await editor.keyboard.press('ControlOrMeta+Enter');
+    const diagnostics = () =>
+      editor.evaluate((id) => window.__renderRiffTest!.functions!.diagnostics(id), FN);
+    await expect.poll(async () => (await diagnostics())[0]?.message).toMatch(/nope/);
+    await expect(editor.getByTestId('error-strip')).toContainText('materials/skin.glsl:5');
+    expect(await run.albedo()).toEqual([0, 0, 1]);
+    // Save writes the file, and what it writes is what runs
+    const saved = edited.replace('vec3(0.0, 0.0, 1.0)', 'vec3(1.0, 0.0, 0.0)');
+    await put(saved);
+    await editor.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => readFileSync(file('materials/skin.glsl'), 'utf8')).toBe(saved);
+    await expect.poll(run.albedo, { timeout: 15_000 }).toEqual([1, 0, 0]);
+    expect(await diagnostics()).toEqual([]);
+    await run.app.close();
+
+    // the next start: the saved text runs, nothing is unsaved, nothing is migrated again
+    const before = readFileSync(file('project.json'), 'utf8');
+    run = await start();
+    await expect.poll(run.albedo, { timeout: 30_000 }).toEqual([1, 0, 0]);
+    expect(await run.editor.evaluate(() => window.__renderRiffTest!.functions!.dirty())).toEqual(
+      [],
+    );
+    expect(readFileSync(file('project.json'), 'utf8')).toBe(before);
+    expect(existsSync(file('materials/skin-2.glsl'))).toBe(false);
+  } finally {
+    await run.app.close().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
   }
 });

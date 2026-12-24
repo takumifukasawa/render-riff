@@ -1,7 +1,7 @@
 import { DEFAULT_SDF_MAP_GLSL, DEFAULT_SURFACE_GLSL } from '@render-riff/features';
 import {
   SDF_MAP_FRAGMENT_ID,
-  SURFACE_FRAGMENT_ID,
+  MATERIAL_FRAGMENT_PREFIX,
   type CompileRequest,
   type CompileResponse,
 } from '../shared/compiler-protocol';
@@ -61,11 +61,16 @@ export function smokeReason(reason: string): string {
 /**
  * Stage-4 templates compiled after the stage-1 sketch (R413, review 4b F7: T414 / T416 added them
  * and naga wgsl-in): the built-in default texts, so the packaged WASM is proven on every template
- * a fresh scene uses. Logged as `<fragment id>=ok|failed`.
+ * a fresh scene uses. Logged as `<name>=ok|failed`.
  */
-const STAGE4_TEMPLATES: ReadonlyArray<{ fragmentId: string; code: string }> = [
-  { fragmentId: SURFACE_FRAGMENT_ID, code: DEFAULT_SURFACE_GLSL },
-  { fragmentId: SDF_MAP_FRAGMENT_ID, code: DEFAULT_SDF_MAP_GLSL },
+const STAGE4_TEMPLATES: ReadonlyArray<{ name: string; fragmentId: string; code: string }> = [
+  // M2c: a material's surface() (template `fragmentMaterial`)
+  {
+    name: 'surface',
+    fragmentId: `${MATERIAL_FRAGMENT_PREFIX}default`,
+    code: DEFAULT_SURFACE_GLSL,
+  },
+  { name: 'map', fragmentId: SDF_MAP_FRAGMENT_ID, code: DEFAULT_SDF_MAP_GLSL },
 ];
 
 const compiled = (res: CompileResponse): boolean =>
@@ -86,11 +91,11 @@ export async function runSmoke(deps: SmokeDeps): Promise<number> {
   let ok = compiled(res);
   const templates: string[] = [];
   let revision = 1;
-  for (const t of STAGE4_TEMPLATES) {
+  for (const { name, ...t } of STAGE4_TEMPLATES) {
     const r = await deps.compile({ sketchPath: 'smoke.riff', ...t, revision: ++revision });
     const good = compiled(r);
     ok &&= good;
-    templates.push(`${t.fragmentId}=${good ? 'ok' : 'failed'}`);
+    templates.push(`${name}=${good ? 'ok' : 'failed'}`);
   }
   if (deps.checkSampleProject) {
     const problem = await deps.checkSampleProject().catch((e: unknown) => String(e));

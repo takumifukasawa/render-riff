@@ -11,7 +11,7 @@
  * Camera buffer (at the render size) and hands the graph the view's camera inputs.
  *
  * Registered here: `stage3-clear`, `gbuffer-clear`, `m2-cube`, `scene-meshes` (SC02: the scene's
- * mesh entities; T414: G-buffer writer with the `surface()` slot) (opaque), `background`
+ * mesh entities; T414: G-buffer writer) (opaque), `background`
  * (background; T414: writes the unlit id), `lighting` (T414: full-screen deferred lighting from
  * the scene's `light` entities, queue `lighting`), `check-overlays` (overlay). The opaque and
  * background passes get the view's G-buffer (`stage3Pass` `gbuffer`). T415: `shadow-map` (queue
@@ -273,8 +273,6 @@ export interface Stage3ViewOptions {
   sceneOverrides?: () => FramePatch | null;
   /** TBR2 (0031 D16): the selection's effective values (the Scene view tab frames carry them). */
   sceneEffective?: () => EffectiveValues | null;
-  /** T414: the applied `surface()` pipeline on a device (null / absent = built-in material). */
-  surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** M2b: the project's material files (absent = the built-in material for every mesh). */
   materials?: MeshMaterialSource | undefined;
   /** T414: a light intensity given as `{ param }` (absent / undefined = 1). */
@@ -451,7 +449,6 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     cubePass: createCubePass(),
     meshPass: createMeshPass({
       scene: () => o.scene?.() ?? null,
-      surface: (d) => o.surface?.(d) ?? null,
       materials: o.materials,
       // panic bypass skips user code: the built-in material draws (decision 0011 #15)
       bypassUser: () => o.host.panic.mode() === 'bypass',
