@@ -5,6 +5,11 @@
 
 Entries below use one heading per item (date + title).
 
+## 2026-12-24 A material no mesh uses is not told that its missing GLSL file now exists (M3b, M3c)
+- A material file that no mesh of the open scene uses names a GLSL file that does not exist. When the app itself writes that file, `doc.changed` is not sent, so the material screen keeps the old problem until the material is selected again. An outside write is told (folder watch), and so is a material in use (`material.files`).
+- Cause: the folder watch leaves out the app's own writes, and nothing else announces them (`api/output/doc-call.ts`).
+- To repay: let the app's own writes in `materials/` and `post/` reach `followFolderFile`.
+
 ## 2026-12-24 Post passes, MIDI and the resting stage-1 view: small open items (G5, VX, S1H)
 - Creating a file through the API uses a hard link (`main/sketch-files.ts`, `main/timeline-files.ts` `writeAtomic`), so it presumably fails on disks without them (exFAT). Not tried.
 - `graph.get` returns point and priority of a post pass and the shader files of a pass, but the method's result schema and summary (`shared/api/methods-graph.ts`) do not describe them, so an AI client does not learn about them.
