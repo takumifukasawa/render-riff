@@ -115,6 +115,7 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
   const params = createPostParams();
   const log: [string, string][] = [];
   const diags = new Map<string, readonly EditorDiagnostic[]>();
+  const shaders: string[][] = [];
   const applied = new Map<string, string>();
   const user = new Set<string>();
   const goneIds: string[] = [];
@@ -147,6 +148,7 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
       diags.set(id, list);
       for (const x of list) log.push([id, x.message]);
     },
+    onShaders: (files) => void shaders.push([...files]),
     sketch,
     ready: async () => {},
     hasSource: (id) => user.has(id),
@@ -183,6 +185,8 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
       disk.delete(file);
       watching.onChange({ folder: 'post', file, kind: 'removed' });
     },
+    diags,
+    shaders,
     messages: (id: string) => (diags.get(id) ?? []).map((x) => x.message),
     /** The passes that are on, in graph order. */
     on: () =>
@@ -296,7 +300,8 @@ describe('post passes (G5P3)', () => {
 
     t.write('s.glsl', `${AMOUNT}\nbroken`);
     await t.settle();
-    expect(t.messages('post.s')).toEqual(['line 2: nope']);
+    expect(t.messages('post.s')).toEqual(['nope']);
+    expect(t.diags.get('post.s')![0]!.position?.line).toBe(2);
     expect(t.on()).toEqual(['a']);
     t.write('s.glsl', AMOUNT);
     await t.settle();
@@ -400,6 +405,18 @@ describe('post passes (G5P3)', () => {
     releaseTimelineParams(port);
     expect(t.value('post.a.amount')).toBe(1);
     expect(warned).toHaveLength(1);
+  });
+
+  it('tells which GLSL files the passes name, once per change', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT, 'other.glsl': AMOUNT });
+    await t.settle();
+    t.write('b.post.json', json('b'));
+    await t.settle();
+    t.write('b.post.json', json('b', { shader: 'other.glsl' }));
+    await t.settle();
+    t.remove('a.post.json');
+    await t.settle();
+    expect(t.shaders).toEqual([['s.glsl'], ['other.glsl', 's.glsl'], ['other.glsl']]);
   });
 
   it('the 17th file: one diagnostic, the others run; it comes in when one goes', async () => {

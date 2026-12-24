@@ -874,6 +874,8 @@ export type EngineEvent =
    * every window that connects. The editor lists a function `material.<name>` for each.
    */
   | { type: 'material.files'; files: string[] }
+  /** G5P3: the same for the GLSL files (names inside `post/`) the post passes name: `post.<name>`. */
+  | { type: 'post.files'; files: string[] }
   /**
    * G3-1b: effect `name` finished a change (apply / undo / redo / create / a file changed outside
    * the app), after its lanes were rebuilt: `vfx.get` already has the new `build`. `rev` = the

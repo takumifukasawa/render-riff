@@ -408,14 +408,17 @@ const isFileSlotId = (id: string): boolean =>
 
 /**
  * The running texts the editor shows (as unsaved drafts where they differ from the file). M2c: a
- * material's is left out unless the editor applied it: the file on disk wins over the restored one.
+ * material's (G5P3: a post pass's) is left out unless the editor applied it: the file on disk wins over the restored one.
  */
 export const editorSources = (
   applied: ReadonlyMap<string, string>,
   userApplied: ReadonlySet<string>,
 ): Record<string, string> =>
   Object.fromEntries(
-    [...applied].filter(([id]) => materialShaderFileOf(id) === null || userApplied.has(id)),
+    [...applied].filter(
+      ([id]) =>
+        (materialShaderFileOf(id) === null && postShaderFileOf(id) === null) || userApplied.has(id),
+    ),
   );
 
 /** Slot meters in the editor: at most this often (ms). */
@@ -710,6 +713,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // G5P3: the passes of the project's `post/` folder (host/post-passes.ts); as with a material's
   // shader, the file on disk wins over the restored last-good text
+  let postShaders: string[] = [];
+  const emitPostShaders = () => endpoint.emit({ type: 'post.files', files: postShaders });
   const postPasses = slotDeps
     ? createPostPasses({
         ...slotDeps,
@@ -718,6 +723,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         onReleased: (id) => {
           ctx.applied.delete(id);
           ctx.userApplied.delete(id);
+        },
+        onShaders: (files) => {
+          postShaders = [...files];
+          emitPostShaders();
         },
         params: d.host.post,
         graph: () => graphRenderHost(d.host),
@@ -1716,6 +1725,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     remoteFeed?.snapshot(); // F5-7
     emitSources();
     emitMaterialShaders();
+    emitPostShaders();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
     if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02

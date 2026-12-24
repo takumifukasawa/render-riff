@@ -12,6 +12,7 @@ import {
   DEFAULT_SURFACE_GLSL,
   DEFAULT_VFX_MODULE_GLSL,
   isPostShaderFile,
+  POST_DIR,
 } from '@render-riff/features';
 import {
   isMaterialShaderFile,
@@ -257,6 +258,30 @@ export function materialFunction(file: string, route?: FunctionRoute): EditableF
     sketch: MATERIALS_DIR,
     file,
     defaultText: () => DEFAULT_SURFACE_GLSL,
+    apply: route ? (text) => route(id, text) : QUEUED,
+  };
+}
+
+const DEFAULT_POST_GLSL = `// post(): one pass of the post chain, named by a <id>.post.json of this folder. \`color\` is the
+// picture so far (linear RGB), \`uv\` is 0..1 from the top left.
+vec3 post(vec3 color, vec2 uv) {
+    return color;
+}
+`;
+
+/**
+ * G5P3: a post pass's GLSL file `sketches/post/<file>` (fragment id = the function id, template
+ * `fragmentPost`), applied on the engine side (host/post-passes.ts).
+ */
+export function postShaderFunction(file: string, route?: FunctionRoute): EditableFunction {
+  const id = postShaderFunctionId(file);
+  return {
+    id,
+    label: `Post · ${file.replace(/\.glsl$/, '')}`,
+    group: 'Post',
+    sketch: POST_DIR,
+    file,
+    defaultText: () => DEFAULT_POST_GLSL,
     apply: route ? (text) => route(id, text) : QUEUED,
   };
 }

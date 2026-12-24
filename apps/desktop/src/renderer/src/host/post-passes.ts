@@ -65,6 +65,7 @@ import {
   type PostPlace,
   type UserPostPassOptions,
 } from '@render-riff/render-graph/standard';
+import { lineColAt } from '../../../shared/line-col';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { postShaderFileOf, postShaderFunctionId } from '../functions/function-table';
 import type { ApplyOutcome } from '../live/apply-controller';
@@ -151,6 +152,8 @@ export type PostPassesDeps = FileSlotsDeps & {
   params: PostParams;
   /** The host's graph (null before the first device). */
   graph: () => RenderGraph | null;
+  /** The GLSL files (names inside `post/`) the passes name changed (sorted). */
+  onShaders?: (files: readonly string[]) => void;
   /** These live params do not exist any more. */
   onParamsGone?: (ids: readonly string[]) => void;
 };
@@ -167,6 +170,8 @@ export type PostPasses = {
   readonly gone: Map<string, boolean>;
   /** Live values of the previous page whose params are not declared yet. */
   readonly saved: Map<string, ParamValue>;
+  /** The GLSL files last told to `onShaders` (joined). */
+  named: string;
   /** The files of the start are known. */
   listed: boolean;
   /** Something `refresh` looks at changed. */
@@ -187,7 +192,7 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     },
     onDiagnostics: (id, list) => {
       const file = postShaderFileOf(id);
-      d.onDiagnostics(id, withLines(list, (file && shaders.get(file)?.text) ?? ''));
+      d.onDiagnostics(id, withPositions(list, (file && shaders.get(file)?.text) ?? ''));
     },
     onReleased: (id) => {
       const file = postShaderFileOf(id);
@@ -206,6 +211,7 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     shaders,
     gone: new Map(),
     saved: new Map(),
+    named: '',
     listed: d.sketch === undefined,
     dirty: false,
   };
@@ -218,17 +224,12 @@ function shaderOf(shaders: Map<string, ShaderParams>, file: string): ShaderParam
   return p;
 }
 
-/** The editor may not hold the compiled text: each GLSL position is written as its line. */
-const withLines = (list: readonly EditorDiagnostic[], text: string): readonly EditorDiagnostic[] =>
-  list.map((x) =>
-    x.range
-      ? {
-          ...x,
-          message: `line ${text.slice(0, x.range.from).split('\n').length}: ${x.message}`,
-          range: null,
-        }
-      : x,
-  );
+/** `list` with the line and column of each range in the compiled `text`. */
+const withPositions = (
+  list: readonly EditorDiagnostic[],
+  text: string,
+): readonly EditorDiagnostic[] =>
+  list.map((x) => (x.range ? { ...x, position: lineColAt(text, x.range.from) } : x));
 
 const filePath = (file: string) => `${POST_DIR}/${file}`;
 const hostDiagnostic = (file: string, message: string): EditorDiagnostic => ({
@@ -386,6 +387,7 @@ export function framePostPasses(self: PostPasses): void {
     self.dirty = false;
     refresh(self);
     syncFileSlots(self.slots, shadersInUse(self));
+    tellShaders(self);
   }
   if (self.entries.size > 0) placePasses(self);
 }
@@ -446,13 +448,26 @@ function reportGoneShaders(self: PostPasses): void {
   }
 }
 
+/** The GLSL files the passes' files name. */
+function namedShaders(self: PostPasses): Set<string> {
+  const named = new Set<string>();
+  for (const e of self.entries.values()) if (e.file) named.add(e.file.shader);
+  return named;
+}
+
+function tellShaders(self: PostPasses): void {
+  const named = [...namedShaders(self)].sort();
+  if (named.join() === self.named) return;
+  self.named = named.join();
+  self.d.onShaders?.(named);
+}
+
 /**
  * Every GLSL file the passes need: those their files name and, while there are slots for them,
  * those still drawn by a pass whose new shader has not compiled yet.
  */
 function shadersInUse(self: PostPasses): Set<string> {
-  const named = new Set<string>();
-  for (const e of self.entries.values()) if (e.file) named.add(e.file.shader);
+  const named = namedShaders(self);
   const all = new Set(named);
   for (const e of self.entries.values()) if (e.live) all.add(e.live.shader);
   return all.size > MAX_POST_SHADERS ? named : all;

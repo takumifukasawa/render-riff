@@ -132,9 +132,21 @@ test('G5P3: post/ files: order, moves without a pipeline, outside edits, the cap
     // a broken GLSL: the picture and one diagnostic with the file's line
     write('flat.glsl', FLAT.replace('return colour', 'return colouur'));
     await expect
-      .poll(async () => (await diagnostics('post.flat')).map((d) => d.message), { timeout: 15_000 })
-      .toEqual([expect.stringMatching(/^line 5: .*colouur/)]);
+      .poll(
+        async () => (await diagnostics('post.flat')).map((d) => [d.message, d.position?.line]),
+        {
+          timeout: 15_000,
+        },
+      )
+      .toEqual([[expect.stringMatching(/colouur/), 5]]);
     expect(await mean('graded')).toEqual([0.25, 0.5, 0.75]);
+    // and the Code tab lists the passes' files
+    expect(
+      (await editor.evaluate(() => window.__renderRiffTest!.functions!.list()))
+        .map((f) => f.id)
+        .filter((id) => id === 'post.flat' || id === 'post.scanlines')
+        .sort(),
+    ).toEqual(['post.flat', 'post.scanlines']);
     write('flat.glsl', FLAT);
     await expect.poll(() => diagnostics('post.flat'), { timeout: 15_000 }).toEqual([]);
 

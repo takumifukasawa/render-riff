@@ -1502,6 +1502,7 @@ describe('engine service last-good restore (R401)', () => {
       ['post.grade', 'g'],
     ]);
     expect(editorSources(applied, new Set())).toEqual({ 'post.grade': 'g' });
+    expect(editorSources(new Map([['post.lines', 'x']]), new Set())).toEqual({}); // G5P3
     expect(editorSources(applied, new Set(['material.s']))).toEqual(Object.fromEntries(applied));
 
     // the start after a crash: skipped until its file changes
