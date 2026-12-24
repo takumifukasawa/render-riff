@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_POSITION } from '../../../shared/title-bar';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tokens = readFileSync(join(here, 'vj-tokens.css'), 'utf8');
@@ -40,5 +41,18 @@ describe('guideline sizes (K1)', () => {
     expect(face).toContain("url('../assets/fonts/Geist-Variable.woff2')");
     expect(fonts).not.toMatch(/url\(['"]?https?:/);
     expect(fonts).not.toMatch(/Inter/);
+  });
+});
+
+describe('editor density (UD1, decision 0013 addendum 2026-12-25)', () => {
+  it('the header is 32 px, the same as the height the macOS buttons are centred in', () => {
+    expect(token('size-header')).toBe(`${TITLE_BAR_HEIGHT}px`);
+    expect(TITLE_BAR_HEIGHT).toBe(32);
+    expect(TRAFFIC_LIGHT_POSITION.y * 2 + 12).toBe(TITLE_BAR_HEIGHT);
+  });
+
+  it('dock tabs are 22 px, section rows 2 px apart', () => {
+    expect(token('size-tab')).toBe('22px');
+    expect(token('gap-row')).toBe('2px');
   });
 });

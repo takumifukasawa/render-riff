@@ -366,6 +366,14 @@ test('two free-particles entities: reasons, live rows with both selected, the ol
     await enable(true);
     await openSlow();
     await expect(field(dust.id, 'out-slowR')).toBeVisible({ timeout: 60_000 });
+    // UD1: the live rows and the open colour's R / G / B rows stand 2 px apart, like any section's
+    const gaps = await editor.getByTestId('inspector-particles-live').evaluate((live) => {
+      const rows = [...live.querySelectorAll('.rr-field')].map((r) => r.getBoundingClientRect());
+      const drawn = rows.filter((r) => r.height > 0);
+      return drawn.slice(1).map((r, i) => Math.round((r.top - drawn[i]!.bottom) * 10) / 10);
+    });
+    expect(gaps.length).toBeGreaterThan(8);
+    expect(new Set(gaps)).toEqual(new Set([2]));
 
     // U1: Particles, then Dust added to the selection: the rows shown follow the live values
     await editor.getByTestId('hierarchy-row-particles').click();

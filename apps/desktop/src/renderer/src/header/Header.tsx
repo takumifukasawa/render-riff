@@ -1,6 +1,6 @@
 // The editor window's header bar (U04, decision 0013): above the dock in both layouts, slimmer in
 // Show. The layout tabs (WS01, Blender's workspace tabs: Production | Show, the active one
-// highlighted), project name (Production), the open scene's name (PF02 F4: both layouts), status chips (text, not colour only), Restart (C403) and
+// highlighted), "project / scene" (Production; Show has the scene only, PF02 F4), status chips (text, not colour only), Restart (C403) and
 // the two latching panics, Safe and Blackout (U08 names). The layout switch and the panics run their named commands
 // (the same as F5 / the panic keys, decision 0013 addendum). Decision 0042: a plugin (iPhone) shows
 // here only when something is wrong, as a chip that opens its panel (command `panel.show`); the
@@ -137,6 +137,7 @@ export type HeaderProps = {
 
 export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const show = layout === 'show';
+  const path = !show && projectName !== '';
   const { status: capture } = useSource();
   const modules = useInactiveModules();
   // decision 0042 §2: only when the link needs a look, and never while the plugin is off
@@ -164,7 +165,7 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const black = panic === 'blackout';
   // UI12 (decision 0017 Q137): the bar never wraps and its height is fixed; the status chips
   // shorten, then go into a More menu (kit ChipRow) when the transport buttons leave too little room
-  // (HDR01: the project / scene names give way first; Play / Standalone / Stop shrink to icons)
+  // (UD1: the project / scene names keep their width; HDR01: Play / Standalone / Stop shrink to icons)
   // (data text: a fixed slot for the disabled pass names; P404: the Play state in text)
   const chips: ChipSpec[] = [
     ...(iphone
@@ -238,9 +239,6 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
       >
         {/* U11: room for the macOS traffic lights (zero elsewhere); only the first row has it */}
         <div className="app-titlebar-spacer" data-testid="header-inset" aria-hidden />
-        <span className="rr-header-title" data-testid="header-title">
-          render-riff
-        </span>
         {/* WS01 (decision 0013 addendum 2026-12-05): the layouts as tabs, always visible, one
             click switches (command layout.set, absolute); F5 / the menu still toggle */}
         <div className="rr-header-layouts" data-size={size}>
@@ -252,7 +250,9 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
             onChange={(name) => void execCommand(getWindowCommands(), LAYOUT_SET_COMMAND, { name })}
           />
         </div>
-        {!show && (
+        {/* UD1: "Sample / main"; screen readers get "Project: Sample", "Scene: main" */}
+        {path && <span className="rr-sr-only">Project: </span>}
+        {path && (
           <Tooltip text={projectName} ifTruncated>
             <span className="rr-header-muted rr-truncate" data-testid="header-project">
               {projectName}
@@ -262,8 +262,12 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
         {/* PF02 F4: which scene is open, in every layout (Show can switch scenes from the palette) */}
         {sceneName !== null && (
           <Tooltip text={`Open scene: ${scenePathOfName(sceneName)}`}>
-            <span className="rr-header-scene rr-truncate" data-testid="header-scene">
-              <span className="rr-header-scene-prefix">{'Scene: '}</span>
+            <span
+              className="rr-header-scene rr-truncate"
+              data-testid="header-scene"
+              data-path={path || undefined}
+            >
+              <span className={path ? 'rr-sr-only' : undefined}>{'Scene: '}</span>
               {sceneName}
             </span>
           </Tooltip>

@@ -12,8 +12,11 @@
 export const TITLE_BAR_KINDS = ['none', 'mac', 'win', 'linux'] as const;
 export type TitleBarKind = (typeof TITLE_BAR_KINDS)[number];
 
-/** One header row, in both layouts: the system buttons are centred in exactly this height. */
-export const TITLE_BAR_HEIGHT = 40;
+/**
+ * One header row, in both layouts: the system buttons are centred in exactly this height (equal to
+ * `--vj-size-header`, vj-tokens.css).
+ */
+export const TITLE_BAR_HEIGHT = 32;
 
 /** macOS traffic lights: three 12 px buttons, 8 px apart, at x = 14 (centred vertically). */
 export const TRAFFIC_LIGHT_POSITION = { x: 14, y: (TITLE_BAR_HEIGHT - 12) / 2 };

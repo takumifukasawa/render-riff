@@ -1,8 +1,0 @@
-/* B (denser): dock tabs at the control height (18 px), header 28 px. */
-:root {
-  --vj-size-tab: var(--vj-size-control);
-  --vj-size-header: 28px;
-}
-.rr-dock {
-  --dv-tabs-and-actions-container-font-size: var(--vj-text-size);
-}

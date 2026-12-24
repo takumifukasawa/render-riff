@@ -29,6 +29,14 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 - **浮く面に背景のぼかしを使わない**（決定 0003）。popover とメニューは不透明の面と影にする。
 - **Electron でオフラインでも動く。** 書体とアイコンはビルドに同梱し、実行時に取りに行かない。
 
+## 間隔と高さの例外
+
+ユーザー 2026-12-25、決定 [0013](../decisions/0013-editor-ui-shell.md) の同日の追記。値は `apps/desktop/src/renderer/src/styles/vj-tokens.css` にある。
+
+- **Section の行どうしは 2 px**（`--vj-gap-row`）。[guidelines/tokens.md](guidelines/tokens.md) の `gaps.control`（9 px）の例外。理由: Inspector は 1 つの entity で最大 34 行あり、高さ 900 px のウィンドウで全部の行を見せる。
+- **Section の行の上下は 4 px**（`--vj-pad-section`）。
+- **ヘッダーは 32 px**（`--vj-size-header`。`apps/desktop/src/shared/title-bar.ts` の `TITLE_BAR_HEIGHT` と同じ値にする）、**ドックのタブは 22 px**（`--vj-size-tab`）。
+
 ## 共通の規則と決定ログの食い違い
 
 - [ui-design-research.md](../plans/active/ui-design-research.md) の 3 章の規則の値（高さ 24 px、角丸 4 px、14 px の見出し、青のアクセント）は 2026-12-15 の preset の選択より前のもの。値は [guidelines/tokens.md](guidelines/tokens.md) が新しい。
