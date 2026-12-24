@@ -93,8 +93,9 @@ export interface MeshData {
   material?: string;
   /**
    * This entity's values of the material's params (absent = the material's). Built-in: `roughness`
-   * and `metallic` 0..1, `emissive` = linear HDR `[r, g, b]` (may be above 1). A value that does
-   * not fit is ignored with a warning in the Console.
+   * and `metallic` 0..1, `emissive` = linear HDR `[r, g, b]` (may be above 1),
+   * `emissiveIntensity` 0..10 = times `emissive`. A value that does not fit is ignored with a
+   * warning in the Console.
    */
   params?: MeshParamOverrides;
 }

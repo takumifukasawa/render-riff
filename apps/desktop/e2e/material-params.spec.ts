@@ -1,6 +1,7 @@
 // M3a: the live params of a material (`material.<id>.<param>`) on the real GPU, read in the G-buffer:
 // - a MIDI slot moves the roughness of every mesh that has none of its own, builds no pipeline and
-//   does not change what the editor knows of the file;
+//   does not change what the editor knows of the file; one on `emissiveIntensity` (M3d) makes them
+//   glow;
 // - a param track drives it in Play, Stop gives the value back;
 // - a reload of the output keeps the live value, Restart goes back to the file.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     version: 1,
     id: 'live',
     shader: 'shine.glsl',
-    values: { roughness: 0.2 },
+    values: { roughness: 0.2, emissive: [0, 0.2, 0] },
   });
   writeFileSync(file, text);
   writeFileSync(join(sketchRoot, 'materials/shine.glsl'), GLSL);
@@ -46,7 +47,9 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
         name: 'm3a',
         settings: {
           surfaceMigrated: true,
-          midi: { targets: { '0': 'material.live.roughness' } },
+          midi: {
+            targets: { '0': 'material.live.roughness', '1': 'material.live.emissiveIntensity' },
+          },
         },
       },
     }),
@@ -108,23 +111,31 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     await client.result('scene.apply', {
       ops: [{ op: 'add', entities: [cube('shared'), cube('own', { roughness: 0.7 }), director] }],
     });
+    /** The pixels at the middle of both cubes. */
+    const sample = (texture: string) =>
+      page.evaluate(
+        async ({ at, texture }) => {
+          const out: number[][] = [];
+          for (const w of [at.shared, at.own]) {
+            const t = window.__renderRiffTest!;
+            const p = window.__renderRiffStage3?.project(w, 'game');
+            const size = t.graph.json()?.views.find((v) => v.name === 'game')?.renderSize;
+            if (!p || !size) return null;
+            const x = Math.round(p.u * size.width) - 2;
+            const y = Math.round(p.v * size.height) - 2;
+            const rect = { x, y, width: 5, height: 5 };
+            const { mean } = await t.graph.sample('game', texture, rect);
+            out.push(mean);
+          }
+          return out;
+        },
+        { at, texture },
+      );
     /** Roughness and metallic of both cubes. */
-    const look = () =>
-      page.evaluate(async (at) => {
-        const out: number[][] = [];
-        for (const w of [at.shared, at.own]) {
-          const t = window.__renderRiffTest!;
-          const p = window.__renderRiffStage3?.project(w, 'game');
-          const size = t.graph.json()?.views.find((v) => v.name === 'game')?.renderSize;
-          if (!p || !size) return null;
-          const x = Math.round(p.u * size.width) - 2;
-          const y = Math.round(p.v * size.height) - 2;
-          const rect = { x, y, width: 5, height: 5 };
-          const { mean } = await t.graph.sample('game', 'gbuffer.normal', rect);
-          out.push(mean.slice(2).map((v) => Math.round(v * 10) / 10));
-        }
-        return out;
-      }, at);
+    const look = async () =>
+      (await sample('gbuffer.normal'))?.map((m) => m.slice(2).map((v) => Math.round(v * 10) / 10));
+    /** Green of the shared cube before the tonemap: its light + emissive 0.2 x the intensity. */
+    const green = async () => (await sample('scene'))?.[0]?.[1] ?? NaN;
     const shows = (shared: number[], own: number[]) =>
       expect.poll(look, { timeout: 30_000 }).toEqual([shared, own]);
     const builds = () => page.evaluate(() => window.__renderRiffTest!.materials!.stats()!.builds);
@@ -148,6 +159,13 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     await shows([1, 0], [0.7, 0]);
     await knob('5');
     await shows([0.4, 0], [0.7, 0]);
+    // M3d: `t` = CC 17 at 127 (intensity 10), then at 0 (dark)
+    const before = await green();
+    await knob('t');
+    await expect.poll(green, { timeout: 30_000 }).toBeCloseTo(before + 1.8, 1);
+    await knob('t');
+    await expect.poll(green, { timeout: 30_000 }).toBeCloseTo(before - 0.2, 1);
+    expect(readFileSync(file, 'utf8')).toBe(text);
     expect(await builds()).toBe(1);
     expect(await client.result('material.get', { name: 'live' })).toMatchObject({ state: 'ready' });
 

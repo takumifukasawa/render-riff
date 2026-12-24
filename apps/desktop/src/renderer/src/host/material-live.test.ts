@@ -8,7 +8,7 @@ import {
   resolveParam,
   type ParamValue,
 } from '@render-riff/params';
-import { sceneMaterialIds, type Entity } from '@render-riff/scene';
+import { BUILTIN_MATERIAL_VALUES, sceneMaterialIds, type Entity } from '@render-riff/scene';
 import { rot, testEntity } from '@render-riff/scene/src/test-builders';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import type { BoundTimeline, TimelineOutput } from '@render-riff/timeline';
@@ -210,6 +210,10 @@ const A = { roughness: 0.2, user: [3, 0, 0, 0] };
 const B = { roughness: 0.9, user: [7, 0, 0, 0] };
 
 describe('live params of the materials (M3a)', () => {
+  it('a shader may not declare a param with the name of a built-in value', () => {
+    expect(sc.fragmentTemplateLayout().materialReserved).toEqual([...BUILTIN_MATERIAL_VALUES]);
+  });
+
   it('a MIDI slot moves the material; a mesh with its own value does not follow', async () => {
     const t = setup(FILES);
     t.place(mesh('1', { material: 'a' }), mesh('2', { material: 'a', params: { roughness: 0.4 } }));
@@ -224,6 +228,30 @@ describe('live params of the materials (M3a)', () => {
     expect(t.frame(2)!.user[0]).toBe(5);
   });
 
+  it('M3d: a CC drives the emissive intensity: file < live < the mesh`s own value', async () => {
+    const values = { emissive: [1, 0.5, 0], emissiveIntensity: 2 };
+    const t = setup({ 'a.material.json': json('a', { values }) });
+    t.place(
+      mesh('1', { material: 'a' }),
+      mesh('2', { material: 'a', params: { emissiveIntensity: 0 } }),
+    );
+    await t.settle();
+    const emissive = () => {
+      t.frame();
+      return [0, 1].map((i) => {
+        const o = i * MESH_MATERIAL_FLOATS + 4;
+        return Array.from(t.instances.materials.subarray(o, o + 4));
+      });
+    };
+    const dark = [0, 0, 0, 0];
+    expect(emissive()).toEqual([[2, 1, 0, 0], dark]);
+    const midi = createControlBindings(t.params.registry, ['material.a.emissiveIntensity'], [0]);
+    applyControlSlots(midi, [1]);
+    expect(emissive()).toEqual([[10, 5, 0, 0], dark]);
+    applyControlSlots(midi, [0]);
+    expect(emissive()).toEqual([dark, dark]);
+  });
+
   it('declarations: the built-in values, then the shader`s; a vec4 is four floats', async () => {
     const t = setup({
       'a.material.json': json('a', { shader: 'a.glsl', values: { box: [1, 2, 3, 4] } }),
@@ -231,7 +259,7 @@ describe('live params of the materials (M3a)', () => {
     });
     t.place(mesh('1', { material: 'a' }));
     await t.settle();
-    const builtin = ['a.color', 'a.roughness', 'a.metallic', 'a.emissive'];
+    const builtin = ['a.color', 'a.roughness', 'a.metallic', 'a.emissive', 'a.emissiveIntensity'];
     expect(t.ids()).toEqual([
       ...builtin,
       ...['a.width', 'a.box_x', 'a.box_y', 'a.box_z', 'a.box_w'],
@@ -241,6 +269,9 @@ describe('live params of the materials (M3a)', () => {
     expect(decl('emissive')).toMatchObject({ type: 'vec3', min: 0 });
     expect(decl('emissive')).not.toHaveProperty('max');
     for (const id of ['roughness', 'metallic', 'width']) expect(decl(id).midi).toBe(true);
+    expect(decl('emissiveIntensity')).toMatchObject({
+      ...{ type: 'float', min: 0, max: 10, default: 1, midi: true },
+    });
     t.set('a.box_z', 9);
     t.frame();
     expect(t.m.source.of('a').values!.user!.get('box')).toEqual([1, 2, 9, 4]);
@@ -355,9 +386,7 @@ describe('live params of the materials (M3a)', () => {
     const t = setup({});
     t.place(mesh('1', {}));
     await t.settle();
-    expect(t.ids()).toEqual(
-      ['color', 'roughness', 'metallic', 'emissive'].map((x) => `default.${x}`),
-    );
+    expect(t.ids()).toEqual(BUILTIN_MATERIAL_VALUES.map((x) => `default.${x}`));
     t.set('default.roughness', 0.3);
     t.set('default.metallic', 0.4);
     expect(t.frame()!.roughness).toBe(0.3);

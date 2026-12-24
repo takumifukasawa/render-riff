@@ -70,7 +70,13 @@ describe('parseMaterialFile', () => {
 describe('serializeMaterialFile', () => {
   it('has one text per content, and round-trips', () => {
     const file: MaterialFile = {
-      values: { width: 0.1, flip: true, emissive: [0, 0, 0], color: [1, 0.4, 0.1] },
+      values: {
+        width: 0.1,
+        flip: true,
+        emissiveIntensity: 2,
+        emissive: [0, 0, 0],
+        color: [1, 0.4, 0.1],
+      },
       shader: 'stripes.glsl',
       id: 'stripes',
       version: 1,
@@ -83,6 +89,7 @@ describe('serializeMaterialFile', () => {
   "values": {
     "color": [1, 0.4, 0.1],
     "emissive": [0, 0, 0],
+    "emissiveIntensity": 2,
     "flip": true,
     "width": 0.1
   }

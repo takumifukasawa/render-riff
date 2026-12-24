@@ -253,7 +253,9 @@ Surface surface(Surface s, float width, vec3 tint, bool flip) {
       ['user', 48],
     ]);
     expect(l.materialParamFloats).toBe(16);
-    expect(l.materialReserved).toEqual(['color', 'roughness', 'metallic', 'emissive']);
+    expect(l.materialReserved).toEqual([
+      ...['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'],
+    ]);
   });
 
   it('G5P2: compiles a post file and returns its declaration, packing and file lines', () => {

@@ -133,6 +133,7 @@ Surface surface(Surface s, vec3 ink, vec3 dir) { s.albedo = ink * dir; return s;
     });
     expect(made).toMatchObject({ name: 'stripes', status: 'stored', errors: [], warnings: [] });
     expect(t.disk.get('stripes.glsl')).toBe(MATERIAL_EXAMPLE);
+    expect(t.disk.get('stripes.material.json')).not.toContain('emissiveIntensity');
     expect(t.json('stripes')).toMatchObject({ id: 'stripes', shader: 'stripes.glsl' });
     expect(t.project()).toEqual(['stripes']);
     // the params are known although nothing draws with it
@@ -141,7 +142,10 @@ Surface surface(Surface s, vec3 ink, vec3 dir) { s.albedo = ink * dir; return s;
       state: 'unused',
       problems: [],
       params: [{ name: 'width', type: 'float', default: 0.1, min: 0.001, unit: 'm' }],
-      values: { color: [1, 0, 0], roughness: 0.5, metallic: 0, emissive: [0, 0, 0], width: 0.2 },
+      values: {
+        ...{ color: [1, 0, 0], roughness: 0.5, metallic: 0 },
+        ...{ emissive: [0, 0, 0], emissiveIntensity: 1, width: 0.2 },
+      },
       meshCount: 0,
       meshes: [],
     });

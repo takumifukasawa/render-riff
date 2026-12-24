@@ -100,6 +100,8 @@ describe('a mesh and its material', () => {
       prop: 'uv',
     });
     expect(recordableField(cube, registry, path('params', 'n'))).toMatchObject({ channels: 0 });
+    const intensity = recordableField(cube, registry, path('params', 'emissiveIntensity'));
+    expect(intensity).toMatchObject({ channels: 0 });
     for (const p of [path('params', 'uv', 2), path('params', 'on'), path('params', 'nope')])
       expect(recordableField(cube, registry, p)).toHaveProperty('problem');
     expect(shownFieldValue(cube, path('params', 'tint'))).toEqual([2, 3, 4]);
@@ -109,6 +111,9 @@ describe('a mesh and its material', () => {
   it('a declared param has its own name in the rows, with x y z channels', () => {
     expect(componentPropLabel('mesh', 'params.tint', registry)).toBe('Mesh tint');
     expect(componentPropLabel('mesh', 'params.emissive', registry)).toBe('Mesh Emissive');
+    expect(componentPropLabel('mesh', 'params.emissiveIntensity', registry)).toBe(
+      'Mesh Emissive Intensity',
+    );
     expect(isColorPropCurve({ component: 'mesh', property: 'params.tint' }, registry)).toBe(false);
     expect(isColorPropCurve({ component: 'mesh', property: 'color' }, registry)).toBe(true);
   });

@@ -222,6 +222,24 @@ describe('material records (M1b)', () => {
     expect(record(m, 1)).toEqual([grey, grey, grey, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, ...user]);
   });
 
+  it('M3d: emissiveIntensity multiplies the emissive; without it the bytes are the same', () => {
+    const packed = (params: Record<string, unknown>) => {
+      const m = createMeshInstances(1);
+      syncMeshInstances(m, mirror(scene(values('a', { params }))));
+      return record(m, 0);
+    };
+    const emissive = [0.1, 0.7, 3.3];
+    const plain = packed({ emissive });
+    expect(plain.slice(4, 8)).toEqual([...emissive.map(Math.fround), 0]);
+    expect(packed({ emissive, emissiveIntensity: 1 })).toEqual(plain);
+    const at = (emissiveIntensity: number) => packed({ emissive: [1, 0.5, 0], emissiveIntensity });
+    expect(at(4).slice(4, 8)).toEqual([4, 2, 0, 0]);
+    expect(at(0).slice(4, 8)).toEqual([0, 0, 0, 0]);
+    // nothing else of the record moves
+    const rest = (r: number[]) => [...r.slice(0, 4), ...r.slice(8)];
+    expect(rest(at(4))).toEqual(rest(plain));
+  });
+
   it('a value that does not fit is skipped with one warning; again only after it fitted', () => {
     const warn = vi.fn();
     const m = createMeshInstances(4, { warn });

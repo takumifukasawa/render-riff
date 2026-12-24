@@ -92,6 +92,7 @@ describe('unstoredDataValue', () => {
     expect(of(a, 'color')).toEqual([1, 0, 0]);
     expect(of(a, 'params', 'roughness')).toBe(0.3);
     expect(of(a, 'params', 'metallic')).toBe(0);
+    expect(of(a, 'params', 'emissiveIntensity')).toBe(1);
     expect(of(a, 'params', 'tint')).toEqual([2, 3, 4]);
     expect(of(a, 'params', 'width')).toBe(0.1);
     expect(of(a, 'params', 'flip')).toBe(true);
@@ -159,6 +160,7 @@ describe('unstoredDataValue', () => {
     expect(at([-3, 1.5, 3], 'params', 'tint')).toEqual([-1, 1.5, 2]);
     expect([-0.1, 0.4, 1.02].map((v) => at(v, 'params', 'roughness'))).toEqual([0, 0.4, 1]);
     expect(at([-0.01, 7, 0], 'params', 'emissive')).toEqual([0, 7, 0]);
+    expect([-1, 2.5, 12].map((v) => at(v, 'params', 'emissiveIntensity'))).toEqual([0, 2.5, 10]);
     expect(at([-1, 0.5, 3], 'color')).toEqual([0, 0.5, 1]);
     // not for a number that is none, a range that is none, another type, another component
     expect(at(NaN, 'params', 'roughness')).toBeNaN();
