@@ -126,7 +126,7 @@ describe('scene lanes (G1d)', () => {
       'vfx.trails.throttle',
     ]);
     expect(r.warnings).toHaveLength(1);
-    expect(r.warnings[0]).toMatch(/^MIDI slot 3: vfx\.trails\.throttle: no entity runs/);
+    expect(r.warnings[0]).toMatch(/^MIDI slot 4: vfx\.trails\.throttle: no entity runs/);
   });
 });
 

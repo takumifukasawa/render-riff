@@ -30,7 +30,7 @@ export function vfxBindingsOf(
 ): VfxBinding[] {
   const out: VfxBinding[] = [];
   midi.forEach((id, slot) => {
-    if (id !== null) out.push({ source: `MIDI slot ${slot}`, id, midi: true });
+    if (id !== null) out.push({ source: `MIDI slot ${slot + 1}`, id, midi: true });
   });
   for (const f of timelines) {
     if (f.status !== 'ok') continue;
