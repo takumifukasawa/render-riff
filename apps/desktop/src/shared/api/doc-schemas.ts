@@ -18,6 +18,8 @@ export type ShaderApiParam = {
   unit?: string;
   min?: number;
   max?: number;
+  /** A vec3 that is a colour: linear RGB. */
+  ui?: 'color';
 };
 
 export type DocBuildInfo = {

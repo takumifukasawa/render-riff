@@ -651,6 +651,9 @@ fn module_param(p: vmod::ModuleParam) -> VfxModuleParam {
 pub struct MaterialParam {
     #[serde(flatten)]
     pub param: VfxModuleParam,
+    /// `"color"`: a `vec3` an editor shows as a colour (linear RGB). Left out without the mark.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ui: Option<&'static str>,
     pub offset: usize,
     pub size: usize,
 }
@@ -674,6 +677,7 @@ fn packed_params(params: Vec<PackedParam>) -> Vec<MaterialParam> {
     params
         .into_iter()
         .map(|p| MaterialParam {
+            ui: p.param.ui.map(|u| u.name()),
             param: module_param(p.param),
             offset: p.offset,
             size: p.size,

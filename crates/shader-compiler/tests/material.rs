@@ -2,6 +2,7 @@
 
 use shader_compiler::fragment_template::{compile_fragment, FragmentKind};
 use shader_compiler::material::*;
+use shader_compiler::vfx_module::ParamUi;
 use shader_compiler::{validate_wgsl, Stage};
 
 const ID: &str = "material.test";
@@ -273,5 +274,51 @@ fn the_encode_is_the_surface_slots() {
     assert_eq!(
         tail(&compile_material(ID, PLAIN).compile.assembled_glsl),
         tail(&compile_fragment(FragmentKind::Surface, PLAIN).assembled_glsl)
+    );
+}
+
+/// A file whose param `a` (line 3) has `ty`, `default` and, on line 4, `"ui": <ui>`.
+fn with_ui(ty: &str, default: &str, ui: &str) -> String {
+    with_params(
+        &format!(
+            "\"a\": {{\"type\": \"{ty}\", \"default\": {default}, \"doc\": \"\",\n\"ui\": {ui}}}"
+        ),
+        &format!(", {ty} a"),
+    )
+}
+
+#[test]
+fn a_vec3_may_be_marked_as_a_color_and_the_wgsl_stays_the_same() {
+    let marked = with_ui("vec3", "[1, 0.5, 0]", "\"color\"");
+    let (wgsl, d) = ok(&marked);
+    assert_eq!(d.params[0].param.ui, Some(ParamUi::Color));
+    let (plain, d) = ok(&marked.replace(",\n\"ui\": \"color\"", "\n"));
+    assert_eq!(d.params[0].param.ui, None);
+    assert_eq!(wgsl, plain);
+}
+
+#[test]
+fn a_bad_ui_is_an_error_at_its_value() {
+    for (ty, default) in [
+        ("float", "1"),
+        ("int", "1"),
+        ("bool", "true"),
+        ("vec2", "[0, 0]"),
+        ("vec4", "[0, 0, 0, 0]"),
+    ] {
+        let (line, m) = error(&with_ui(ty, default, "\"color\""));
+        assert_eq!(line, 4, "{m}");
+        assert!(m.contains("only for type vec3") && m.contains(ty), "{m}");
+    }
+    for ui in ["\"colour\"", "\"Color\"", "true", "null", "[\"color\"]"] {
+        let (line, m) = error(&with_ui("vec3", "[0, 0, 0]", ui));
+        assert_eq!(line, 4, "{m}");
+        assert!(m.contains("`ui` must be \"color\""), "{m}");
+    }
+    // the unknown-key error names it
+    let (_, m) = error(&with_ui("vec3", "[0, 0, 0]", "\"color\"").replace("\"ui\"", "\"gui\""));
+    assert!(
+        m.contains("unknown key `gui`") && m.contains("max, ui)"),
+        "{m}"
     );
 }

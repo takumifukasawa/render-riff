@@ -11,6 +11,8 @@ export type MaterialParam = {
   readonly max: number | null;
   readonly unit: string | null;
   readonly doc: string;
+  /** On a `vec3`: an editor shows the value as a colour. The value is linear RGB. */
+  readonly ui?: 'color';
   /** Floats `offset .. offset + size` of the user floats, tightly packed. */
   readonly offset: number;
   readonly size: number;

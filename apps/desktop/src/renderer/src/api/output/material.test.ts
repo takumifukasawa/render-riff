@@ -108,6 +108,22 @@ function setup(files: Record<string, string> = {}, entities: Entity[] = []) {
 }
 
 describe('material.create (M2d)', () => {
+  it('M3e1: get tells which declared param is a colour, and only of that one', async () => {
+    const t = setup();
+    const glsl = `/* rr-material
+{"params": {
+  "ink": {"type": "vec3", "default": [1, 0, 0], "doc": "Ink.", "ui": "color"},
+  "dir": {"type": "vec3", "default": [0, 1, 0], "doc": "Direction."}}}
+*/
+Surface surface(Surface s, vec3 ink, vec3 dir) { s.albedo = ink * dir; return s; }
+`;
+    await t.call('create', { name: 'ink', glsl });
+    expect((await t.call('get', { name: 'ink' }))['params']).toEqual([
+      { name: 'ink', type: 'vec3', default: [1, 0, 0], doc: 'Ink.', ui: 'color' },
+      { name: 'dir', type: 'vec3', default: [0, 1, 0], doc: 'Direction.' },
+    ]);
+  });
+
   it('the example of its description: two files, stored until a mesh names it, listed at once', async () => {
     const t = setup();
     const made = await t.call('create', {

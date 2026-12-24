@@ -173,6 +173,7 @@ export function shaderApiParams(declaration: MaterialDeclaration): ShaderApiPara
     ...(p.unit === null ? {} : { unit: p.unit }),
     ...(p.min === null ? {} : { min: p.min }),
     ...(p.max === null ? {} : { max: p.max }),
+    ...(p.ui === undefined ? {} : { ui: p.ui }),
   }));
 }
 
