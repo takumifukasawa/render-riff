@@ -47,6 +47,13 @@ export function sceneMaterialIds(entities: readonly Entity[]): string[] {
   return [...ids];
 }
 
+/** The `mesh` entities of `entities` drawn with material `id`: they name it, or none (`default`). */
+export const meshesOfMaterial = (entities: readonly Entity[], id: string): Entity[] =>
+  entities.filter((e) => {
+    const data = meshDataOf(e);
+    return data !== undefined && meshMaterialId(data) === id;
+  });
+
 /**
  * More distinct material files named by `entities` (valid entities) than `MAX_MATERIAL_FILES`, or
  * null. Checked like `sdfMapFilesProblem`: with a whole layer, and on a `set` that changes one.

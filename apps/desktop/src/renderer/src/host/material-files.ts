@@ -17,7 +17,8 @@
  * that is created is picked up at once; a deleted one keeps its last good version, with one
  * diagnostic while the scene uses it, until it comes back. `default` is silent only while the meshes
  * have the built-in look: a deleted one whose version is still drawn is reported like the others.
- * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx).
+ * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx), the
+ * API tells what it wrote (`savedMaterialFile`, material-state.ts).
  * Plain data + functions.
  */
 import {
@@ -118,6 +119,8 @@ type ShaderParams = {
   readonly compiled: Map<number, MaterialDeclaration>;
   /** The text of the latest compile (its diagnostics' positions). */
   text: string;
+  /** What its diagnostics say now. */
+  shown: readonly EditorDiagnostic[];
 };
 
 export type Materials = {
@@ -132,6 +135,8 @@ export type Materials = {
   told: string;
   /** The `*.material.json` ids in `materials/`. */
   readonly folder: Set<string>;
+  /** Bumped when `folder` follows a single file: a listing started before that is stale. */
+  folderChanges: number;
   /** Shader files deleted while in use; true = the diagnostic is out. */
   readonly gone: Map<string, boolean>;
   /** Settles when the folder is watched: a file read after that is never stale. */
@@ -161,7 +166,9 @@ export function createMaterials(d: MaterialsDeps): Materials {
     },
     onDiagnostics: (id, list) => {
       const file = materialShaderFileOf(id);
-      d.onDiagnostics(id, withPositions(list, (file && params.get(file)?.text) ?? ''));
+      const shown = withPositions(list, (file && params.get(file)?.text) ?? '');
+      if (file) paramsOf(params, file).shown = shown;
+      d.onDiagnostics(id, shown);
     },
     onReleased: (id) => {
       const file = materialShaderFileOf(id);
@@ -180,6 +187,7 @@ export function createMaterials(d: MaterialsDeps): Materials {
     overLimit: new Set(),
     told: '',
     folder: new Set(),
+    folderChanges: 0,
     gone: new Map(),
     watching: Promise.resolve(),
     dirty: false,
@@ -195,7 +203,11 @@ export function createMaterials(d: MaterialsDeps): Materials {
 
 function paramsOf(params: Map<string, ShaderParams>, file: string): ShaderParams {
   let p = params.get(file);
-  if (!p) params.set(file, (p = { live: null, declaration: null, compiled: new Map(), text: '' }));
+  if (!p)
+    params.set(
+      file,
+      (p = { live: null, declaration: null, compiled: new Map(), text: '', shown: [] }),
+    );
   return p;
 }
 
@@ -308,12 +320,23 @@ function noteFolder(self: Materials, files: Iterable<string>): void {
   self.dirty = true;
 }
 
+/** `materials/<file>` exists now, or no longer: the project's list of materials follows. */
+export function noteMaterialFile(self: Materials, file: string, exists: boolean): void {
+  const id = materialIdOfFile(file);
+  if (id === null) return;
+  if (exists) self.folder.add(id);
+  else self.folder.delete(id);
+  self.folderChanges++;
+  self.dirty = true;
+}
+
 async function readMaterials(self: Materials, read: readonly MaterialEntry[]): Promise<void> {
   const { sketch } = self.d;
   const jobs = read.map((e) => ++e.job);
   await self.watching;
+  const changes = self.folderChanges;
   const files = sketch ? await listed(sketch) : new Set<string>();
-  if (files) noteFolder(self, files);
+  if (files && self.folderChanges === changes) noteFolder(self, files);
   await Promise.all(
     read.map(async (e, i) => {
       const mine = () => e.job === jobs[i];
@@ -433,12 +456,7 @@ export function watchMaterials(self: Materials): () => void {
         ready(); // the files are read when the scene names them
       },
       onChange: (c) => {
-        const id = materialIdOfFile(c.file);
-        if (id !== null && c.kind !== 'changed') {
-          if (c.kind === 'added') self.folder.add(id);
-          else self.folder.delete(id);
-          self.dirty = true;
-        }
+        if (c.kind !== 'changed') noteMaterialFile(self, c.file, c.kind === 'added');
         if (c.kind === 'removed') removedMaterialFile(self, c.file);
         else if (c.kind === 'added') addedMaterialFile(self, c.file, c.text);
         else changedMaterialFile(self, c.file, c.text);

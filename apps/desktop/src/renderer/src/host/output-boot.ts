@@ -8,6 +8,7 @@
  * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
  */
 import { bootOutputApi } from '../api/output/boot';
+import { createMaterialDocs } from '../api/output/material';
 import { createPostDocs } from '../api/output/post';
 import { bootVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { readbackCanvas, tapCaptureService } from '../api/output/capture';
@@ -150,6 +151,19 @@ export function bootOutput(): void {
           passes: () => service?.postPassesHandle() ?? null,
         })
       : null;
+  // M2d: the files of `materials/` (`material.*`)
+  const materialDocs =
+    sketch && compiler
+      ? createMaterialDocs({
+          sketch,
+          compile: (req) => compiler.compile(req),
+          materials: () => service?.materialsHandle() ?? null,
+          entities: () => {
+            const m = service?.scene;
+            return m ? [...m.scene.entities, ...m.runtime.entities] : [];
+          },
+        })
+      : null;
   bootOutputApi(
     {
       engine: () => engine.status,
@@ -165,6 +179,7 @@ export function bootOutput(): void {
       // G1c: the effect files (`vfx.*`)
       vfx: vfxDocs,
       post: () => postDocs,
+      material: () => materialDocs,
       // F5-8: `params.*` over the remote's lookup, `remote.get`
       params: () => service?.apiParams() ?? null,
       remote: {

@@ -17,24 +17,18 @@ import {
   type PostFile,
   type PostFileDeclaration,
 } from '@render-riff/features';
-import { materialParamDefaults } from '@render-riff/scene';
-import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
 import {
-  POST_APPLY_MAX_LABEL,
-  POST_APPLY_MAX_OPS,
-  POST_SETTLE_WAIT_MS,
-  type PostApiParam,
-  type PostApplyResult,
-  type PostCheckResult,
-  type PostCreateResult,
-  type PostGetResult,
-  type PostListResult,
-  type PostStepResult,
+  DOC_APPLY_MAX_LABEL,
+  DOC_APPLY_MAX_OPS,
+  type DocApplyResult,
+  type DocCheckResult,
+  type DocStepResult,
+} from '../../../../shared/api/doc-schemas';
+import type {
+  PostCreateResult,
+  PostGetResult,
+  PostListResult,
 } from '../../../../shared/api/methods-post';
-import { createApiError } from '../../../../shared/api/protocol';
-import { lineColAt } from '../../../../shared/line-col';
-import type { SketchApi } from '../../../../shared/preload-api';
-import { fromCompilerDiagnostic } from '../../functions/diagnostics';
 import { postShaderFunctionId } from '../../functions/function-table';
 import {
   changedPostFile,
@@ -43,24 +37,28 @@ import {
   type PostPasses,
   type PostPassInfo,
 } from '../../host/post-passes';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
-import { bad, isRecord, nameOf, parseDocOps, parseLabel } from './doc-params';
+import type { ApiHandlerRegistry } from '../registry';
+import { bad, nameOf, parseDocOps, parseLabel } from './doc-params';
 import {
   applyFolderDoc,
   checkFolderDoc,
   createFolderDoc,
   createFolderDocs,
-  folderDocSteps,
   getFolderDoc,
   listFolderDocs,
-  readFolderFile,
   stepFolderDoc,
-  type FolderDocBuild,
-  type FolderDocCheck,
-  type FolderDocCompanions,
   type FolderDocFamily,
   type FolderDocs,
 } from './folder-docs';
+import {
+  checkShaderDoc,
+  docStepsInfo,
+  registerDocMethods,
+  settleShaderDoc,
+  shaderApiParams,
+  type ShaderDocFamily,
+  type ShaderDocsDeps,
+} from './shader-docs';
 import { postBlocks } from './post-blocks';
 
 const POST_FAMILY: FolderDocFamily<PostFile> = {
@@ -74,14 +72,25 @@ const POST_FAMILY: FolderDocFamily<PostFile> = {
   maxFiles: MAX_POST_FILES,
 };
 
-export type PostDocsDeps = {
-  sketch: Pick<SketchApi, 'list' | 'load' | 'replace'>;
-  /** The compiler itself, not the engine's recording one: a check leaves no trace in an export. */
-  compile: (req: CompileRequest) => Promise<CompileResponse>;
+const POST_SHADERS: ShaderDocFamily<PostFile, PostFileDeclaration> = {
+  api: 'post',
+  folder: POST_DIR,
+  shaderOf: (f) => f.shader,
+  functionIdOf: postShaderFunctionId,
+  declarationOf: (r) => r.post,
+  // params that cannot be live are notes
+  judge: (file, declaration) => {
+    const found = declaration ? postParamDecls(file, declaration).problems : [];
+    return {
+      errors: found.filter((p) => p.startsWith('values.')),
+      notes: found.filter((p) => !p.startsWith('values.')),
+    };
+  },
+};
+
+export type PostDocsDeps = ShaderDocsDeps & {
   /** The running passes (null: no engine yet). */
   passes: () => PostPasses | null;
-  /** Tests. */
-  waitMs?: number;
 };
 
 export type PostDocs = FolderDocs<PostFile> & { readonly passes: () => PostPasses | null };
@@ -89,117 +98,25 @@ export type PostDocs = FolderDocs<PostFile> & { readonly passes: () => PostPasse
 export function createPostDocs(d: PostDocsDeps): PostDocs {
   const docs = createFolderDocs(POST_FAMILY, {
     sketch: d.sketch,
-    check: (next, before, companions) => checkPost(d, next, before, companions),
+    check: (next, before, companions) => checkShaderDoc(d, POST_SHADERS, next, before, companions),
     saved: (file, text) => {
       const p = d.passes();
       if (p) changedPostFile(p, file, text);
     },
-    settle: (name) => settlePost(d, name),
+    settle: (name) =>
+      settleShaderDoc(
+        () => {
+          const p = d.passes();
+          return p && statePostPass(p, name);
+        },
+        {
+          api: 'post',
+          overLimit: `more than ${MAX_POST_FILES} post files: this one is not used until another is deleted`,
+          ...(d.waitMs === undefined ? {} : { waitMs: d.waitMs }),
+        },
+      ),
   });
   return Object.assign(docs, { passes: d.passes });
-}
-
-type Shader = { declaration: PostFileDeclaration | null; errors: string[] };
-
-/** Compile the shader file of a document as it is on disk (or as it is about to be written). */
-async function compileShader(
-  d: PostDocsDeps,
-  file: string,
-  companions: FolderDocCompanions,
-): Promise<Shader> {
-  const path = `${POST_DIR}/${file}`;
-  const text = companions.get(file) ?? (await readFolderFile(d.sketch, POST_DIR, file));
-  if (text === null)
-    return {
-      declaration: null,
-      errors: [`shader: ${path} does not exist (post.create {glsl} writes one)`],
-    };
-  const fragmentId = postShaderFunctionId(file);
-  const res = await d.compile({ sketchPath: path, fragmentId, code: text, revision: 0 });
-  if (!res.result)
-    return {
-      declaration: null,
-      errors: [`${path}: not compiled: ${res.hostError ?? 'no result'}`],
-    };
-  const errors = res.result.diagnostics.map((x) => {
-    const m = fromCompilerDiagnostic(x, path, fragmentId);
-    const at = m.range ? lineColAt(text, m.range.from) : null;
-    return `${path}${at ? `:${at.line}:${at.col}` : ''}: ${m.message}`;
-  });
-  if (errors.length === 0 && res.result.wgsl === null) errors.push(`${path}: no WGSL produced`);
-  return { declaration: errors.length > 0 ? null : (res.result.post ?? null), errors };
-}
-
-/** Errors of the edit; what was wrong before it, and params that cannot be live, are warnings. */
-async function checkPost(
-  d: PostDocsDeps,
-  next: PostFile,
-  before: PostFile | null,
-  companions: FolderDocCompanions,
-): Promise<FolderDocCheck> {
-  const shader = await compileShader(d, next.shader, companions);
-  const problems = (file: PostFile, s: Shader) => {
-    const found = s.declaration ? postParamDecls(file, s.declaration).problems : [];
-    return {
-      errors: [...s.errors, ...found.filter((p) => p.startsWith('values.'))],
-      notes: found.filter((p) => !p.startsWith('values.')),
-    };
-  };
-  const now = problems(next, shader);
-  const was =
-    before && now.errors.length > 0
-      ? problems(
-          before,
-          before.shader === next.shader
-            ? shader
-            : await compileShader(d, before.shader, companions),
-        ).errors
-      : [];
-  return {
-    errors: now.errors.filter((e) => !was.includes(e)),
-    warnings: [...now.errors.filter((e) => was.includes(e)), ...now.notes],
-  };
-}
-
-const POLL_MS = 16;
-
-/** The output takes a file in at its next frame and compiles a new shader off the frame path. */
-async function settlePost(d: PostDocsDeps, name: string): Promise<FolderDocBuild> {
-  const until = performance.now() + (d.waitMs ?? POST_SETTLE_WAIT_MS);
-  for (;;) {
-    const p = d.passes();
-    if (!p)
-      return {
-        status: 'stored',
-        revision: null,
-        errors: [],
-        warnings: ['no engine runs in the output window: the file is written, nothing draws it'],
-      };
-    const { state, revision, errors, warnings } = statePostPass(p, name);
-    if (state === 'waiting')
-      return {
-        status: 'stored',
-        revision,
-        errors,
-        warnings: [
-          ...warnings,
-          `more than ${MAX_POST_FILES} post files: this one is not used until another is deleted`,
-        ],
-      };
-    if (state !== 'pending')
-      return { status: state === 'ready' ? 'applied' : 'failed', revision, errors, warnings };
-    if (performance.now() >= until)
-      return {
-        status: 'staged',
-        revision,
-        errors,
-        warnings: [
-          ...warnings,
-          'the output has not taken the edit in yet (post.get shows it later)',
-        ],
-      };
-    await new Promise((r) => setTimeout(r, POLL_MS));
-  }
 }
 
 /** What the output has of a pass: `list` / `get` add it to the file. */
@@ -236,19 +153,6 @@ export async function postList(docs: PostDocs): Promise<PostListResult> {
   };
 }
 
-function paramsOf(declaration: PostFileDeclaration): PostApiParam[] {
-  const defaults = materialParamDefaults(declaration);
-  return declaration.params.map((p) => ({
-    name: p.name,
-    type: p.type,
-    default: defaults.get(p.name)!,
-    doc: p.doc,
-    ...(p.unit === null ? {} : { unit: p.unit }),
-    ...(p.min === null ? {} : { min: p.min }),
-    ...(p.max === null ? {} : { max: p.max }),
-  }));
-}
-
 export async function postGet(docs: PostDocs, params: unknown): Promise<PostGetResult> {
   const name = nameOf(params);
   const d = await getFolderDoc(docs, name);
@@ -268,41 +172,32 @@ export async function postGet(docs: PostDocs, params: unknown): Promise<PostGetR
     ...(waiting.has(name) ? { waiting: true } : {}),
     ...(d.file ? { pass: d.file } : {}),
     problems: [...new Set(problems)],
-    params: info?.declaration ? paramsOf(info.declaration) : null,
+    params: info?.declaration ? shaderApiParams(info.declaration) : null,
     reads: [...(info?.declaration?.reads ?? [])],
     live: Object.fromEntries(
       Object.entries(info?.values ?? {}).map(([k, v]) => [`post.${name}.${k}`, v]),
     ),
     revision: state?.revision ?? null,
-    ...folderDocSteps(d),
-    ...(d.build
-      ? {
-          build: {
-            status: d.build.status,
-            revision: d.build.revision,
-            errors: [...d.build.errors],
-          },
-        }
-      : {}),
+    ...docStepsInfo(d),
   };
 }
 
-export async function postApply(docs: PostDocs, params: unknown): Promise<PostApplyResult> {
+export async function postApply(docs: PostDocs, params: unknown): Promise<DocApplyResult> {
   const name = nameOf(params);
   const p = params as Record<string, unknown>;
-  const ops = parseDocOps(p['ops'], POST_APPLY_MAX_OPS);
-  return applyFolderDoc(docs, name, ops, parseLabel(p['label'], POST_APPLY_MAX_LABEL));
+  const ops = parseDocOps(p['ops'], DOC_APPLY_MAX_OPS);
+  return applyFolderDoc(docs, name, ops, parseLabel(p['label'], DOC_APPLY_MAX_LABEL));
 }
 
-export async function postCheck(docs: PostDocs, params: unknown): Promise<PostCheckResult> {
+export async function postCheck(docs: PostDocs, params: unknown): Promise<DocCheckResult> {
   const name = nameOf(params);
-  const ops = parseDocOps((params as Record<string, unknown>)['ops'], POST_APPLY_MAX_OPS);
+  const ops = parseDocOps((params as Record<string, unknown>)['ops'], DOC_APPLY_MAX_OPS);
   return checkFolderDoc(docs, name, ops);
 }
 
-export const postUndo = (docs: PostDocs, params: unknown): Promise<PostStepResult> =>
+export const postUndo = (docs: PostDocs, params: unknown): Promise<DocStepResult> =>
   stepFolderDoc(docs, nameOf(params), 'undo');
-export const postRedo = (docs: PostDocs, params: unknown): Promise<PostStepResult> =>
+export const postRedo = (docs: PostDocs, params: unknown): Promise<DocStepResult> =>
   stepFolderDoc(docs, nameOf(params), 'redo');
 
 const CREATE_KEYS = [
@@ -360,18 +255,7 @@ const POST_METHODS: Readonly<
 };
 
 /** Registers `post.*`. Returns unregister. */
-export function registerOutputPostHandlers(
+export const registerOutputPostHandlers = (
   api: ApiHandlerRegistry,
   src: () => PostDocs | null,
-): () => void {
-  const offs = Object.entries(POST_METHODS).map(([m, fn]) =>
-    registerApiHandler(api, `post.${m}`, (p) => {
-      const docs = src();
-      if (!docs) throw createApiError('noOutput', 'the post files are not available yet');
-      return fn(docs, isRecord(p) ? p : {});
-    }),
-  );
-  return () => {
-    for (const off of offs) off();
-  };
-}
+): (() => void) => registerDocMethods(api, 'post', POST_METHODS, src);

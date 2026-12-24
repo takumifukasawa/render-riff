@@ -33,6 +33,7 @@ import {
   postShaderOfPath,
   type RenameRefsReport,
 } from '../../../shared/project-rename-refs';
+import { DEFAULT_MATERIAL_PATH, meshMaterialRefs } from '../../../shared/project-material-refs';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import type { Platform } from '../commands/chord';
 import type { EditableFunction } from '../editor/functions/registry';
@@ -191,9 +192,11 @@ export type FileRef = {
   by: string;
   /** PB06: the file of an editable function (it follows a rename for the session only). */
   function?: true;
+  /** M2d: used without being named (the `default` material): it cannot follow a rename. */
+  implicit?: true;
 };
 
-/** The open scene's file references: SDF objects' map files, Post Process Volumes' LUT files. */
+/** The open scene's file references: SDF objects' map files, Post Process Volumes' LUT files, materials. */
 export function sceneFileRefs(layers: readonly Scene[], registry: SceneRegistry): FileRef[] {
   const out: FileRef[] = [];
   for (const scene of layers) {
@@ -205,6 +208,7 @@ export function sceneFileRefs(layers: readonly Scene[], registry: SceneRegistry)
       if (typeof lut === 'string' && lut !== '')
         out.push({ path: lut, by: `Post Process Volume "${v.name}"` });
     }
+    out.push(...meshMaterialRefs(scene));
   }
   return out;
 }
@@ -240,7 +244,7 @@ export function mergeFileRefs(
   const open = openScene?.toLowerCase() ?? null;
   const others = scanned.refs
     .filter((r) => r.scene.toLowerCase() !== open)
-    .map((r) => ({ path: r.path, by: r.by }));
+    .map((r) => ({ path: r.path, by: r.by, ...(r.implicit ? { implicit: r.implicit } : {}) }));
   return { refs: [...local, ...others], incomplete: scanned.incomplete };
 }
 
@@ -297,18 +301,28 @@ export function renameProblem(
  * project.json: that is reported afterwards, not asked). Asked only when something is NOT
  * certain: a scene that could not be read (`incomplete`) may still use the old name. The question
  * names the references it updates.
+ * M2d: also asked when the rename takes the name `default` from a material or gives it (`to`): the
+ * meshes that name no material then look different, and no reference could follow.
  */
 export function renameWarning(
   path: string,
   refs: readonly FileRef[],
   incomplete: string | null = null,
+  to: string = path,
 ): string | null {
-  if (incomplete === null) return null;
+  const parts: string[] = [];
+  const plain = [...new Set(refs.filter((r) => r.implicit === true).map((r) => r.by))];
+  if (plain.length > 0 && to !== path && [path, to].includes(DEFAULT_MATERIAL_PATH))
+    parts.push(
+      path === DEFAULT_MATERIAL_PATH
+        ? `${plain.join(', ')} uses ${path} because of its name and will have the built-in look.`
+        : `${plain.join(', ')} will be drawn with it: ${to} is the material of the meshes that name none.`,
+    );
+  if (incomplete === null) return parts.length > 0 ? parts.join(' ') : null;
   const by = referencesTo(
     path,
-    refs.filter((r) => r.function !== true),
+    refs.filter((r) => r.function !== true && r.implicit !== true),
   );
-  const parts: string[] = [];
   if (by.length > 0)
     parts.push(
       `${by.length} reference${by.length === 1 ? '' : 's'} to ${path} will be updated: ${by.join(', ')}.`,

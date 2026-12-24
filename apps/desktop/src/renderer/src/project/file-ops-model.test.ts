@@ -364,3 +364,42 @@ describe('renameProblem', () => {
     expect(renameProblem('sdf/sphere.glsl', 'ball.glsl', entries)).toBeNull();
   });
 });
+
+describe('the `default` material (M2d)', () => {
+  const path = (id: string) => `materials/${id}.material.json`;
+  const scene = {
+    ...defaultScene(),
+    entities: [
+      testEntity({ id: 'a', name: 'A', role: 'mesh', sub: 'cube', data: { material: 'gold' } }),
+      testEntity({ id: 'b', name: 'B', role: 'mesh', sub: 'cube', data: {} }),
+    ],
+  };
+  const scanned = {
+    refs: [{ path: path('default'), by: 'P in scene "x"', scene: 'x', implicit: true as const }],
+    incomplete: null,
+  };
+  const { refs } = mergeFileRefs(sceneFileRefs([scene], appSceneRegistry), scanned, 'main');
+
+  it('a rename from or to it asks first, naming the meshes that name no material', () => {
+    expect(renameWarning(path('gold'), refs, null, path('brass'))).toBeNull();
+    expect(renameWarning(path('default'), refs, null, path('base'))).toMatch(
+      /own \(1\), P in scene "x" uses .* will have the built-in look/,
+    );
+    expect(renameWarning(path('gold'), refs, null, path('default'))).toMatch(
+      /own \(1\), P in scene "x" will be drawn with it/,
+    );
+    // no such mesh: nothing changes without being named
+    expect(renameWarning(path('default'), refs.slice(0, 1), null, path('base'))).toBeNull();
+    // with an unread scene: both, and the plain meshes are not counted as updated
+    expect(renameWarning(path('default'), refs, 'x', path('base'))).toMatch(
+      /built-in look\. Not every scene/,
+    );
+  });
+
+  it('a delete names the meshes', () => {
+    expect(deleteQuestion([{ path: path('gold'), dir: false }], refs)).toMatch(
+      /mesh "A" uses it\. .*gold\.material\.json will be missing/,
+    );
+    expect(deleteQuestion([{ path: path('default'), dir: false }], refs)).toMatch(/own \(1\)/);
+  });
+});
