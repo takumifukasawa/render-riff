@@ -5,6 +5,9 @@
 
 Entries below use one heading per item (date + title).
 
+## 2026-12-24 A rename while the shader compiler is down leaves the function without a source (read only, not reproduced)
+- `apps/desktop/src/renderer/src/host/file-slot-rename.ts` `renameFileSlot`: when the apply of the moved text ends in `host-error`, the new id stays in `userApplied`, so the renamed file is not read, and `applied` has no text for it. That SDF map, material or post pass does not run until it is applied or saved again. SDF maps did the same before F4R.
+
 ## 2026-12-24 stage3.spec T315 failed once in a full run (cause unknown)
 - `harness check --full` on cf72ae55: 337 e2e passed, T315 failed: at least the first five frames after stop -> play of `rotlock.rrclip` were `landscapeLeft` / `pose` (the old clip's orientation). The same commit passed 3/3 with `stage3.spec.ts` alone.
 - docs/learnings.md 2026-11-29 (F407) describes one late frame of the old clip; the test waits for that since (`stopAndDrain`). Five frames in a row do not fit that cause.
