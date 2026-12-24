@@ -220,6 +220,16 @@
       "specs": ["scene-outside-change.spec.ts", "scene-doc.spec.ts", "scene-open.spec.ts"]
     },
     {
+      "name": "leaving with unsaved shader text (quit, reload, close)",
+      "paths": [
+        "apps/desktop/src/main/{leave-ask,quit-hold,editor-ask,menu}.ts",
+        "apps/desktop/src/shared/editor-ask.ts",
+        "apps/desktop/src/preload/editor-ask.ts",
+        "apps/desktop/src/renderer/src/projects/{leave-unsaved,switch-flow}.ts"
+      ],
+      "specs": ["leave-unsaved.spec.ts", "scene-outside-change.spec.ts"]
+    },
+    {
       "name": "scene ops / packages/scene",
       "paths": [
         "packages/scene/**",

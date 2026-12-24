@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { MenuItemConstructorOptions } from 'electron';
 import { STAGE3_TOGGLE_ACCELERATOR } from '../shared/stage3-toggle';
 import { PANELS } from '../shared/panels';
 import {
@@ -26,6 +27,31 @@ describe('application menu', () => {
     expect(STAGE3_ACCELERATOR).toBe(STAGE3_TOGGLE_ACCELERATOR);
     item?.click?.();
     expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('MS1: Reload / Force Reload go through main (the editor asks about unsaved text first)', () => {
+    const seen: unknown[][] = [];
+    const t = buildMenuTemplate(
+      true,
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [],
+      (...a) => seen.push(a),
+    );
+    const view = t.find((m) => m.label === 'View')!.submenu as MenuItemConstructorOptions[];
+    const item = (id: string) => view.find((i) => i.id === id)!;
+    expect(item('view-reload').accelerator).toBe('CmdOrCtrl+R');
+    expect(item('view-force-reload').accelerator).toBe('Shift+CmdOrCtrl+R');
+    const win = {} as never;
+    item('view-reload').click!({} as never, win, {} as never);
+    item('view-force-reload').click!({} as never, win, {} as never);
+    expect(seen).toEqual([
+      [win, false],
+      [win, true],
+    ]);
   });
 
   it('has the macOS app menu only on macOS', () => {

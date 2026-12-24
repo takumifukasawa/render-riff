@@ -44,6 +44,7 @@ import type { ModuleInfo, Scene } from '@render-riff/scene';
 import type { ModulesSetAnswer } from './api/methods-modules';
 import type { ExportRunAnswer, ExportWindowInfo } from './export/report';
 import type { ExportShaders } from './export/shader-table';
+import type { LeaveKind } from './editor-ask';
 import type { ApiCall, ApiReply } from './api/protocol';
 import type {
   TimelineCreateOptions,
@@ -518,6 +519,16 @@ export interface PreloadApi {
   scriptTools?: ScriptToolsApi;
   /** Editor window only (F6-8): the web player export behind File > Export Web Player... */
   exportWeb?: ExportWebApi;
+  /** Editor window only (MS1): main's questions about unsaved shader text. */
+  unsaved?: UnsavedApi;
+}
+
+/** MS1: each returns stop. */
+export interface UnsavedApi {
+  /** The names of the functions with unsaved text now. */
+  onList(get: () => readonly string[]): () => void;
+  /** Before the app quits / this window reloads or closes: false = the user stays. */
+  onAsk(ask: (kind: LeaveKind) => Promise<boolean>): () => void;
 }
 
 /**

@@ -22,7 +22,7 @@ import {
   type CaptureHost,
   type CaptureUtilityHandle,
 } from './capture-host';
-import { installQuitFinalizer } from './capture-quit';
+import { installQuitFinalizer, type QuitApp } from './capture-quit';
 import { guardedHandle, senderHasRole, trustedOrigins } from './ipc-guard';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
 
@@ -63,9 +63,9 @@ function forkCaptureUtility(): CaptureUtilityHandle {
 /**
  * Start the capture utility once and register the capture IPC. Call `attachWindow` for the app
  * window: it receives status pushes, and a fresh frame port on every page load (and after a
- * utility restart).
+ * utility restart). `quits`: whose `before-quit` finalizes a recording (index.ts: the quit gate).
  */
-export function setupCapture() {
+export function setupCapture(quits: QuitApp) {
   let win: BrowserWindow | null = null;
   const live = () => (win && !win.isDestroyed() ? win : null);
   /** T411: the editor shows the capture status too (frames go to the output window only). */
@@ -163,7 +163,7 @@ export function setupCapture() {
     if (e.sender !== live()?.webContents) return; // only the frame consumer (output window)
     host?.attachRenderer();
   });
-  installQuitFinalizer(app, {
+  installQuitFinalizer(quits, {
     request: (body) => (host ? host.request(body) : Promise.resolve(undefined)),
     dispose: () => host?.dispose(),
   });

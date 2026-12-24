@@ -14,7 +14,7 @@ import { ENGINE_LINK_DOWN_TAG, ENGINE_PORT_TAG, roleFromSearch } from '../shared
 import { apiForRole } from './role-api';
 import { createCaptureApi } from './capture';
 import { createControlApi } from './control';
-import { createEditorAsks } from './editor-ask';
+import { createEditorAsks, createUnsavedApi } from './editor-ask';
 import { createEnginePortApi } from './engine-port';
 import { createLastGoodApi } from './last-good';
 import { createSessionValuesApi } from './session-values';
@@ -160,6 +160,8 @@ const full: PreloadApi = {
       ipcRenderer.invoke(CHANNELS.exportRun, info, opts) as Promise<ExportRunAnswer>,
     onShadersNow: (get) => editorAsks.handle('export.shadersNow', get),
   },
+  // MS1: the question before a quit / reload / close (editor window only)
+  unsaved: createUnsavedApi(editorAsks),
 };
 
 contextBridge.exposeInMainWorld('api', apiForRole(roleFromSearch(location.search), full));
