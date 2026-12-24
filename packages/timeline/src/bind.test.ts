@@ -180,11 +180,15 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     });
     const declaration = { doc: null, params: [param('uv', 'vec2', 2), param('flip', 'bool', 1)] };
     const registry = {
-      materials: { revision: () => 0, of: () => ({ values: null, declaration }) },
+      materials: {
+        revision: () => 0,
+        declarations: () => 0,
+        of: () => ({ values: null, declaration }),
+      },
     };
     const mesh: ComponentItem = { id: 'M', type: 'mesh', data: { kind: 'cube' } };
-    const s = scene(ent('e1', 'Box', [mesh]));
-    const bind = (curve: object, r?: typeof registry) =>
+    const plain = scene(ent('e1', 'Box', [mesh]));
+    const bind = (curve: object, r?: typeof registry, s = plain) =>
       bindTimeline(
         asset([
           {
@@ -216,6 +220,14 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(flip.warnings[0]).toContain('is a bool param, which a number curve cannot drive');
     const step = [{ tick: 0, value: true, interpolation: 'constant' }];
     expect(bind({ property: 'params.flip', keys: step }, registry).warnings).toEqual([]);
+    // F4R: what the entity stored for another material does not shape the curve
+    const old = { ...mesh, data: { kind: 'cube', params: { uv: 1 } } };
+    const other = bind(
+      { property: 'params.uv', channel: 1 },
+      registry,
+      scene(ent('e1', 'Box', [old])),
+    );
+    expect(other.fields.map((f) => [f.tuple, f.size])).toEqual([[true, 2]]);
     // not known (yet): bound as it is written
     expect(bind({ property: 'params.uv', channel: 1 }).fields).toHaveLength(1);
   });

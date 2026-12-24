@@ -36,7 +36,9 @@ export function createMaterialAnswers(read: () => MaterialsReport | null): Mater
     }
     return byId;
   };
-  return { revision: () => (now(), revision), of: (id) => now().get(id) ?? UNKNOWN };
+  const count = () => (now(), revision);
+  // (every report brings new objects; nothing binds a timeline in this window)
+  return { revision: count, declarations: count, of: (id) => now().get(id) ?? UNKNOWN };
 }
 
 export const editorMaterials: MaterialLookup = createMaterialAnswers(() =>

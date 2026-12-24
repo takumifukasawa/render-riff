@@ -38,8 +38,8 @@ export const DEFAULT_SURFACE_GLSL = `// surface(): the look of the meshes whose 
 // to the G-buffer and lit by the scene's light entities (deferred). s holds the material's values:
 // s.albedo = color (linear), s.roughness, s.metallic, s.emissive (linear, may be > 1: glows
 // through bloom); s.normal = the world normal (unit). Also visible: vWorldPos, vObjectPos
-// (-0.5..0.5), vNormal, vColor, time, deltaTime, timelineTime, timelineDeltaTime, resolution,
-// rrMidi(i), rrAudio(i). Params of its own: an rr-material comment at the top of the file.
+// (-0.5..0.5), vNormal, vColor, time, deltaTime, timelineTime, timelineDeltaTime, resolution
+// (rrMidi(i) and rrAudio(i) compile but read 0 here). Params of its own: an rr-material comment at the top of the file.
 // No texture() / derivatives in a slot.
 Surface surface(Surface s) {
     return s;

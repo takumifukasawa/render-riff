@@ -43,11 +43,14 @@ test('a project folder without project.json gets one on open and scenes save the
     try {
       const { editor } = app.hook;
       await expect.poll(() => existsSync(join(root, 'project.json'))).toBe(true);
-      expect(readJson(join(root, 'project.json'))).toEqual({
-        kind: 'render-riff.project',
-        version: 1,
-        project: { name: basename(root), settings: {} },
-      });
+      // F4R: and the mark that no old `scene.surface` is left to convert
+      await expect
+        .poll(() => readJson(join(root, 'project.json')))
+        .toEqual({
+          kind: 'render-riff.project',
+          version: 1,
+          project: { name: basename(root), settings: { surfaceMigrated: true } },
+        });
       await expect.poll(async () => (await state(editor))?.origin).toBe('created');
       const scene = join(root, 'scenes', 'main.scene.json');
       expect(existsSync(scene)).toBe(true);
@@ -77,6 +80,6 @@ test('the seeded sample project keeps its project.json ("Sample")', async ({ hoo
   expect(readJson(file)).toEqual({
     kind: 'render-riff.project',
     version: 1,
-    project: { name: 'Sample', settings: {} },
+    project: { name: 'Sample', settings: { surfaceMigrated: true } },
   });
 });

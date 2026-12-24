@@ -58,11 +58,7 @@ import type {
 } from 'react';
 import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
-import {
-  functionRenameProblem,
-  sdfMapOfPath,
-  type RenamedItem,
-} from '../../../shared/project-rename-refs';
+import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { getEngineClient } from '../host/engine-client';
@@ -94,6 +90,7 @@ import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
 import { newSceneNameProblem } from '../scene/scene-open';
+import { moveRenamedFunctions } from './rename-functions';
 import { renameTimelines, timelineRefs } from './rename-timelines';
 import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
 import { flushEditorScene } from '../scene/scene-boot';
@@ -668,22 +665,14 @@ export function ProjectPanel({
             source: 'file',
             message: `${f.label}: follows ${f.from} -> ${f.to}`,
           });
-        // PB07: an SDF map the engine runs moves to its new slot with the text it APPLIED (saved
-        // or not), and the old slot is freed (MAX_SDF_MAP_FILES); the scene's references went first
-        for (const f of followed) {
-          const from = sdfMapOfPath(f.from);
-          const next = sdfMapOfPath(f.to);
-          if (from !== null && next !== null && from !== next)
-            await getEngineClient()
-              .request('sdf.rename', { from, to: next })
-              .catch((e: unknown) =>
-                appendConsoleLog(getConsoleLog(), {
-                  level: 'warn',
-                  source: 'file',
-                  message: `${f.label}: the engine could not move its applied code (${String(e)})`,
-                }),
-              );
-        }
+        // PB07 / F4R: the engine goes on with the text it APPLIED (saved or not) under the new id;
+        // the scene's references went first
+        await moveRenamedFunctions(
+          followed,
+          (from, next) => getEngineClient().request('function.rename', { from, to: next }),
+          (message) =>
+            appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message }),
+        );
         // G5P4: the params of a renamed post file have new ids: the timelines' tracks follow
         const timelines = await renameTimelines(getTimelineDocs(), to);
         const out = renameOutcome({

@@ -87,6 +87,7 @@ import {
   type FileSlotsDeps,
   type FileSlotsStats,
 } from './file-slots';
+import { movedFileSlot } from './file-slot-rename';
 import { reportMisnamed } from './misnamed-files';
 import { addPostPassSet, notePostPassSets, type PostParams } from './post-params';
 
@@ -277,8 +278,11 @@ export function watchPostPasses(self: PostPasses): () => void {
         if (postIdOfFile(f.file) !== null) takeFile(self, f.file, f.text, true);
       self.listed = true;
     },
-    onChange: (c) =>
-      c.kind === 'removed' ? removedPostFile(self, c.file) : changedPostFile(self, c.file, c.text),
+    onChange: (c) => {
+      if (movedFileSlot(self.slots, c)) return;
+      if (c.kind === 'removed') removedPostFile(self, c.file);
+      else changedPostFile(self, c.file, c.text);
+    },
     onMisnamed: reportMisnamed(POST_DIR, self.d.onDiagnostics),
     onError: (message) => {
       console.warn(`[post] ${POST_DIR}/ is not watched: ${message}`);

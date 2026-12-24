@@ -51,6 +51,7 @@ describe('followRenamedFunctions', () => {
     expect(r).toEqual([
       {
         id: 'field.fieldUpdate',
+        was: 'field.fieldUpdate',
         label: 'Field · fieldUpdate',
         from: 'field/fieldUpdate.glsl',
         to: 'field/step.glsl',
@@ -80,6 +81,7 @@ describe('followRenamedFunctions', () => {
     expect(r).toEqual([
       {
         id: 'vfxModule.lift',
+        was: 'vfxModule.pc',
         label: 'VFX module · lift',
         from: 'vfx/pc.glsl',
         to: 'vfx/lift.glsl',

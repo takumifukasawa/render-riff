@@ -563,8 +563,8 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
       d.bindAsset = asset;
     }
   }
-  // a new scene (it carries the director's `bindings`), asset or material rebinds
-  const materials = sceneRegistry.materials?.revision() ?? 0;
+  // a new scene (it carries the director's `bindings`), asset or declaration of a material rebinds
+  const materials = sceneRegistry.materials?.declarations() ?? 0;
   if (d.bindScene !== scene || d.bindAsset !== asset || d.bindMaterials !== materials) {
     let bound: ReturnType<typeof bindTimeline>;
     try {

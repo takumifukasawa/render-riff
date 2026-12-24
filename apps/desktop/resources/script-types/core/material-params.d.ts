@@ -24,6 +24,22 @@ export type MaterialParamValue = number | boolean | readonly number[];
 export type MaterialUserValues = ReadonlyMap<string, MaterialParamValue>;
 /** Why `value` is no value of the declared param `p`, or null. Never clamps. */
 export declare function materialParamProblem(p: MaterialParam, value: unknown): string | null;
+/**
+ * F4R: the number nearest to `v` that the param takes (each number of a vector by itself); an `int`
+ * takes whole numbers only. `v` itself when there is none (min > max), or when it is not finite.
+ */
+export declare function nearestParamNumber(p: MaterialParam, v: number): number;
+/** NaN and the infinities stay what they are: no param takes them. */
+export declare const clampFinite: (v: number, lo: number, hi: number) => number;
+/**
+ * F4R: `d` as it is used, and what is wrong with it: a default outside its range becomes the nearest
+ * value, a range with `min` above `max` is no range. `d` itself when nothing is wrong. (Post passes
+ * say the same of theirs: features `postParamDecls`.)
+ */
+export declare function soundDeclaration(d: MaterialDeclaration): {
+  declaration: MaterialDeclaration;
+  problems: string[];
+};
 /** The declared default of `p`. */
 export declare const materialParamDefault: (p: MaterialParam) => MaterialParamValue;
 /** The declared default of every param. */

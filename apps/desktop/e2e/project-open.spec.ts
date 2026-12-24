@@ -115,7 +115,7 @@ test('File menu: New / Open / Open Recent switch the project, saving the scene a
     expect(readJson(join(fresh, 'project.json'))).toEqual({
       kind: 'render-riff.project',
       version: 1,
-      project: { name: 'New Show', settings: {} },
+      project: { name: 'New Show', settings: { surfaceMigrated: true } },
     });
     expect(existsSync(join(fresh, 'default', 'acceleration.glsl'))).toBe(true);
     expect(existsSync(join(fresh, 'scenes'))).toBe(false); // local work is not part of the sample

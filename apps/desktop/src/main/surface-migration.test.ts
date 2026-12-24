@@ -102,12 +102,12 @@ describe('migrateSceneSurface', () => {
     expect(await readdir(join(root, 'materials'))).toEqual(['surface.glsl']);
   });
 
-  it('unedited, absent, or a material file exists: nothing is written', async () => {
+  it('F4R: unedited, absent, or a material file exists: only the mark is written, once', async () => {
     const row = { functionFiles: { 'scene.surface': 'materials/skin.glsl' } };
     for (const [name, files, s] of [
       ['absent', {}, {}],
       ['absent, mapped', { 'materials/surface.glsl': EDITED }, row],
-      ['unedited', { 'materials/surface.glsl': `// mine\n${DEFAULT_SURFACE_GLSL}` }, {}],
+      ['unedited', { 'materials/surface.glsl': `// mine\n${DEFAULT_SURFACE_GLSL}` }, { other: 1 }],
       ['unedited, mapped', { 'materials/skin.glsl': DEFAULT_SURFACE_GLSL }, row],
       [
         'has a default material',
@@ -126,8 +126,82 @@ describe('migrateSceneSurface', () => {
       for (const [p, t] of Object.entries(files)) await put(p, t);
       const before = await snapshot();
       expect(await migrateSceneSurface(root), name).toEqual([]);
-      expect(await snapshot(), name).toEqual(before);
+      expect(await settings(), name).toEqual({ ...s, surfaceMigrated: true });
+      const after = await snapshot();
+      expect({ ...after, 'project.json': '' }, name).toEqual({ ...before, 'project.json': '' });
+      // a surface.glsl of today (M2c is long ago) is a shader like any other
+      await put('materials/surface.glsl', EDITED);
+      await rm(join(root, 'materials/default.material.json'), { force: true });
+      const then = await snapshot();
+      expect(await migrateSceneSurface(root), name).toEqual([]);
+      expect(await snapshot(), name).toEqual(then);
     }
+  });
+
+  it("F4R: the mark keeps what the file has, and a write that fails is nobody's problem", async () => {
+    const raw = {
+      kind: 'render-riff.project',
+      version: 1,
+      future: [1],
+      project: { name: 'p', x: 2 },
+    };
+    await put('project.json', JSON.stringify(raw));
+    expect(await migrateSceneSurface(root)).toEqual([]);
+    expect(await get('project.json')).toBe(
+      `${JSON.stringify({ ...raw, project: { ...raw.project, settings: { surfaceMigrated: true } } }, null, 2)}\n`,
+    );
+
+    await put('project.json', '{"kind":"render-riff.project","version":99}');
+    let before = await snapshot();
+    expect(await migrateSceneSurface(root)).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+
+    await project();
+    before = await snapshot();
+    await chmod(root, 0o555);
+    try {
+      expect(await migrateSceneSurface(root)).toEqual([]);
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await chmod(root, 0o755);
+    }
+    // no project.json (it could not be made): none is made here
+    await rm(join(root, 'project.json'));
+    expect(await migrateSceneSurface(root)).toEqual([]);
+    expect(await readdir(root)).not.toContain('project.json');
+  });
+
+  it('F4R: a run that was stopped is finished by the next one', async () => {
+    const mapped = {
+      functionFiles: { 'scene.surface': 'looks/my.glsl', 'post.grade': 'post/g.glsl' },
+    };
+    const json = (shader: string) => JSON.stringify({ version: 1, id: 'default', shader });
+    // after the material, before project.json; the shader in place
+    await project();
+    await put('materials/surface.glsl', EDITED);
+    await put('materials/default.material.json', json('surface.glsl'));
+    expect(await migrateSceneSurface(root)).toEqual([]);
+    expect(await settings()).toEqual({ surfaceMigrated: true });
+    // ... and with a copy of it
+    await rm(join(root, 'materials'), { recursive: true });
+    await project(mapped);
+    await put('looks/my.glsl', EDITED);
+    await put('materials/my.glsl', EDITED);
+    await put('materials/default.material.json', json('my.glsl'));
+    expect(await migrateSceneSurface(root)).toEqual([]);
+    expect(await settings()).toEqual({
+      functionFiles: { 'post.grade': 'post/g.glsl' },
+      surfaceMigrated: true,
+    });
+    // after the copy, before the material: the copy is used
+    await rm(join(root, 'materials/default.material.json'));
+    await project(mapped);
+    expect(await migrateSceneSurface(root)).toMatchObject([{ level: 'info' }]);
+    expect((await material()).shader).toBe('my.glsl');
+    expect((await readdir(join(root, 'materials'))).sort()).toEqual([
+      'default.material.json',
+      'my.glsl',
+    ]);
   });
 
   it('a mapped file inside materials/ is used where it is; its row goes, the others stay', async () => {
@@ -173,7 +247,28 @@ describe('migrateSceneSurface', () => {
     ]);
     expect(await snapshot()).toEqual(before);
 
+    // a shader that was there stays, also when it is the one the run would have used
+    await rm(join(root, 'materials/surface.glsl'));
+    const over = {
+      functionFiles: { 'scene.surface': 'looks/skin.glsl' },
+      many: Array(20_000).fill(1),
+    };
+    await put(
+      'project.json',
+      JSON.stringify({
+        kind: 'render-riff.project',
+        version: 1,
+        project: { name: 'p', settings: over },
+      }),
+    );
+    await put('looks/skin.glsl', EDITED);
+    await put('materials/skin.glsl', EDITED);
+    before = await snapshot();
+    expect(await migrateSceneSurface(root)).toMatchObject([{ level: 'error' }]);
+    expect(await snapshot()).toEqual(before);
+
     // the materials folder is read-only: the first one fails
+    await rm(join(root, 'materials/skin.glsl'));
     await project({ functionFiles: { 'scene.surface': 'looks/skin.glsl' } });
     await put('looks/skin.glsl', EDITED);
     await chmod(join(root, 'materials'), 0o555);

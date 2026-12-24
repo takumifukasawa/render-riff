@@ -27,7 +27,7 @@
  * Plain data + functions.
  */
 import { isAnimatableNumber, isPlainObject } from './checks';
-import { curveDataValue, unstoredDataValue } from './mesh-material';
+import { drivenDataValue, shownDataValue } from './mesh-material';
 import { sceneRegistry, type SceneRegistry } from './registry';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
 
@@ -349,10 +349,10 @@ export function timelineEntity(
       if (ci < 0) continue;
       const c = comps[ci]!;
       // M1c: a mesh value the entity does not store is the material's, not 0
-      const belowValue = readAt(c.data, f.keys) ?? unstoredDataValue(c, f.keys, registry);
-      let v = f.tuple ? composeTuple(f, belowValue) : composeScalar(f, belowValue);
-      if (v === undefined) continue;
-      if (typeof v === 'number') v = curveDataValue(c, f.keys, v, registry);
+      const belowValue = shownDataValue(c, f.keys, registry);
+      const composed = f.tuple ? composeTuple(f, belowValue) : composeScalar(f, belowValue);
+      if (composed === undefined) continue;
+      const v = drivenDataValue(c, f.keys, composed, registry);
       if (comps === e.components) comps = comps.slice();
       comps[ci] = withData(c, setAt(c.data, f.keys, 0, v));
     }
@@ -362,15 +362,6 @@ export function timelineEntity(
 }
 
 const withData = (c: ComponentItem, data: JsonObject): ComponentItem => ({ ...c, data });
-
-function readAt(data: JsonObject, keys: readonly string[]): unknown {
-  let cur: unknown = data;
-  for (const k of keys) {
-    if (!isPlainObject(cur) || !Object.prototype.hasOwnProperty.call(cur, k)) return undefined;
-    cur = cur[k];
-  }
-  return cur;
-}
 
 /** A copy of `data` with `value` at `keys[from..]` (groups copied along the path). */
 function setAt(

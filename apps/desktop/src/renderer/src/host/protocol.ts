@@ -363,12 +363,13 @@ export interface EngineRequests {
   /** Compile + apply GLSL to an editable function (ids: editor/functions/app-functions.ts). */
   'function.apply': { req: { id: string; text: string }; res: FunctionApplied };
   /**
-   * PB07: the SDF map file `from` was renamed to `to` in the Project panel (the scene's references
-   * were rewritten first). The engine moves what it runs for `from` (the APPLIED text, saved or
-   * not) to `to` and frees the `from` slot. `moved: false` = nothing to move (no applied text, or
-   * the scene still uses `from`).
+   * PB07 / F4R: a GLSL file whose function id is its name (SDF map, material, post pass) was renamed
+   * in the Project panel: function `from` is `to` now. The engine moves what it runs for `from` (the
+   * APPLIED text, saved or not) to `to` (host/file-slot-rename.ts). `moved: false` = nothing to move:
+   * no applied text (a material's or post pass's file is read instead), another kind of function,
+   * or an SDF map the scene still names by `from`.
    */
-  'sdf.rename': { req: { from: string; to: string }; res: { moved: boolean } };
+  'function.rename': { req: { from: string; to: string }; res: { moved: boolean } };
   /**
    * F6-3: the shader table of what the output runs now (key -> WGSL, from the compiles it sent)
    * and the problems that keep it from being exported (a failed latest compile, a function file

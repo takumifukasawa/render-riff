@@ -340,4 +340,41 @@ describe('a mesh whose new material is not ready (M2F)', () => {
     t.compiles.open();
     expect(await t.frames()).toEqual([OLD, NEW]);
   });
+
+  it('F4R: a material nobody loads is not waited for', async () => {
+    const t = await onOld();
+    // drawn, but never named to `syncMaterials`
+    t.src.scene = layer([mesh('1', { material: 'new', params: { roughness: 1 } })]);
+    t.src.revision++;
+    const looks: unknown[] = [];
+    for (let i = 0; i < 6; i++) {
+      frameMaterials(t.m);
+      syncMeshInstances(t.instances, t.src, t.m.source);
+      looks.push([t.instances.draws[0]!.shader, t.instances.materials[8]]);
+    }
+    expect(looks[0]).toEqual(['old.glsl', expect.closeTo(0.2)]);
+    expect(looks.at(-1)).toEqual([null, 1]);
+    // named after all: it is read, and drawn
+    syncMaterials(t.m, ['new']);
+    for (let i = 0; i < 12; i++) {
+      frameMaterials(t.m);
+      syncMeshInstances(t.instances, t.src, t.m.source);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(t.instances.draws[0]!.shader).toBe('new.glsl');
+  });
+
+  it('F4R: another scene does not show the look of the one before, also for the same entity id', async () => {
+    const t = await onOld();
+    const src: typeof t.src & { name?: string } = t.src;
+    src.name = 'one';
+    t.src.revision++;
+    t.frame();
+    t.compiles.close();
+    src.name = 'two';
+    t.place(mesh('1', { material: 'new', params: { roughness: 1 } }));
+    expect(await t.frames(4)).not.toContainEqual(OLD);
+    t.compiles.open();
+    expect((await t.frames()).at(-1)).toEqual({ ...NEW, roughness: 1 });
+  });
 });

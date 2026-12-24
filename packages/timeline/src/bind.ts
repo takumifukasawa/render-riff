@@ -29,7 +29,7 @@ import {
   overrideFieldOfPath,
   rewriteVfxParamId,
   sceneRegistry,
-  unstoredDataValue,
+  shownDataValue,
   vfxOverrideWriteProblem,
   type Entity,
   type Scene,
@@ -331,16 +331,6 @@ function keyValues(
 const isNumberCurve = (keys: readonly TimelineKey[]): boolean =>
   keys.length > 0 && typeof keys[0]!.value === 'number';
 
-function authoredAt(data: unknown, path: readonly string[]): unknown {
-  let v: unknown = data;
-  for (const k of path) {
-    if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
-    if (!Object.prototype.hasOwnProperty.call(v, k)) return undefined;
-    v = (v as Record<string, unknown>)[k];
-  }
-  return v;
-}
-
 /** A property curve -> its slot / channel (null = skipped, warned). */
 function propertyTarget(
   cx: BindCx,
@@ -405,7 +395,7 @@ function propertyTarget(
   const tuple = cc.channel !== undefined;
   const channel = cc.channel ?? 0;
   // M1c: a mesh's colour / emissive has 3 channels also when the entity stores none
-  const authored = authoredAt(item.data, keys) ?? unstoredDataValue(item, keys, cx.registry);
+  const authored = shownDataValue(item, keys, cx.registry);
   // M2b-3: a flag has no value between two keys (a number is refused by the material)
   if (declaredMeshParam(item, keys, cx.registry)?.type === 'bool' && isNumberCurve(c.keys)) {
     cx.warnings.push(

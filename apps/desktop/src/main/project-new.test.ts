@@ -47,7 +47,8 @@ describe('createProjectFromSample (PJ02)', () => {
     expect(JSON.parse(readFileSync(join(target, 'project.json'), 'utf8'))).toEqual({
       kind: 'render-riff.project',
       version: 1,
-      project: { name: 'My Show', settings: {} },
+      // F4R: there is no old `scene.surface` in it: a surface.glsl made later is not converted
+      project: { name: 'My Show', settings: { surfaceMigrated: true } },
     });
   });
 

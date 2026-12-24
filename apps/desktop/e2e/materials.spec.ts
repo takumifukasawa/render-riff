@@ -12,6 +12,7 @@
 // restart shows the saved text.
 // M2b-3: what a mesh does not store is its material's: a key on one channel of a declared vec3 keeps
 // the file's other two, Stop returns to the file; the Inspector shows its values and changes the material.
+// F4R: a script gives a mesh a material no mesh names, and a colour, while it plays; Stop restores both.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,6 +72,9 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
     const c2w = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
     const place = (x: number, y: number): Vec3 =>
       [0, 1, 2].map((i) => c2w[12 + i]! - 3 * c2w[8 + i]! + x * c2w[i]! + y * c2w[4 + i]!) as Vec3;
@@ -235,6 +239,9 @@ test('M2b-3: a timeline and the Inspector start from the values of the material 
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
     const m = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
     const at = [0, 1, 2].map((i) => m[12 + i]! - 3 * m[8 + i]!) as Vec3;
     await client.result('timeline.create', { name: 'tints', duration: 60 });
@@ -333,6 +340,93 @@ test('M2b-3: a timeline and the Inspector start from the values of the material 
   }
 });
 
+/** Sets a material no mesh of the scene names, and a colour, on its own mesh. */
+const PAINT = `import { defineComponent } from 'render-riff';
+export const Paint = defineComponent({
+  id: 'paint',
+  update(self, ctx) {
+    ctx.write(self.entity, ['components', 'c-mesh', 'data', 'material'], 'scripted');
+    ctx.write(self.entity, ['components', 'c-mesh', 'data', 'color'], [0, 0, 1]);
+  },
+});
+`;
+
+test('F4R: a script sets another material and a colour while it plays; Stop restores the look', async () => {
+  test.setTimeout(180_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rr-f4r-'));
+  const sketchRoot = seedSketchRoot(join(dir, 'project'));
+  for (const d of ['materials', 'scripts']) mkdirSync(join(sketchRoot, d), { recursive: true });
+  const write = (file: string, text: string) => writeFileSync(join(sketchRoot, file), text);
+  write('scripts/paint.ts', PAINT);
+  // keeps the colour it is given; metallic says that it is this shader
+  write('materials/metal.glsl', 'Surface surface(Surface s) { s.metallic = 1.0; return s; }\n');
+  write(
+    'materials/scripted.material.json',
+    JSON.stringify({
+      version: 1,
+      id: 'scripted',
+      shader: 'metal.glsl',
+      values: { roughness: 0.2 },
+    }),
+  );
+  const {
+    app,
+    client,
+    dir: apiDir,
+  } = await launchApiApp({ userData: join(dir, 'user'), sketchRoot });
+  try {
+    const { editor, page } = app.hook;
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
+    const m = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
+    const at = [0, 1, 2].map((i) => m[12 + i]! - 3 * m[8 + i]!) as Vec3;
+    const cube = testEntity({
+      id: 'painted',
+      name: 'Painted',
+      parent: null,
+      transform: { t: at, r: rot(), s: [0.8, 0.8, 0.8] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { color: [0, 1, 0] },
+      components: [{ id: 'p', type: 'paint', data: {} }],
+    });
+    await client.result('scene.apply', { ops: [{ op: 'add', entities: [cube] }] });
+    /** Albedo, roughness and metallic at the cube's centre. */
+    const look = () =>
+      page.evaluate(async (w) => {
+        const t = window.__renderRiffTest!;
+        const p = window.__renderRiffStage3!.project(w, 'game')!;
+        const size = t.graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
+        const x = Math.round(p.u * size.width) - 2;
+        const y = Math.round(p.v * size.height) - 2;
+        const rect = { x, y, width: 5, height: 5 };
+        const albedo = (await t.graph.sample('game', 'gbuffer.albedo', rect)).mean.slice(0, 3);
+        const rm = (await t.graph.sample('game', 'gbuffer.normal', rect)).mean.slice(2);
+        return [...albedo, ...rm].map((v) => Math.round(v * 10) / 10);
+      }, at);
+    const authored = [0, 1, 0, 0.5, 0];
+    await expect.poll(look, { timeout: 30_000 }).toEqual(authored);
+    for (let i = 0; i < 2; i++) {
+      await client.result('commands.run', { id: 'play.toggle' });
+      await expect.poll(look, { timeout: 30_000 }).toEqual([0, 0, 1, 0.2, 1]);
+      expect(await client.result('material.get', { name: 'scripted' })).toMatchObject({
+        state: 'ready',
+        meshes: [{ id: 'painted' }],
+      });
+      await client.result('commands.run', { id: 'play.toggle' });
+      await expect.poll(look, { timeout: 30_000 }).toEqual(authored);
+    }
+  } finally {
+    await app.close();
+    for (const d of [dir, apiDir]) rmSync(d, { recursive: true, force: true });
+  }
+});
+
 // every value the slot started from shows in the G-buffer: colour, 0.5, 0, no emission, the normal
 const OLD_SURFACE = `// my look
 Surface surface(Surface s) {
@@ -376,6 +470,9 @@ test('M2c: an edited scene.surface file is the default material after the open; 
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
     const m = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
     const at = [0, 1, 2].map((i) => m[12 + i]! - 3 * m[8 + i]!) as Vec3;
     const cube = testEntity({

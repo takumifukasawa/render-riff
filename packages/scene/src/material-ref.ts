@@ -34,6 +34,12 @@ const meshDataOf = (e: Entity): MeshData | undefined => {
 /** The material a `mesh` primary names (undefined: none, or another entity). */
 export const meshMaterialRefOf = (e: Entity): string | undefined => meshDataOf(e)?.material;
 
+/** The material a `mesh` primary is drawn with (undefined: another entity). */
+export const materialIdOfEntity = (e: Entity): string | undefined => {
+  const data = meshDataOf(e);
+  return data && meshMaterialId(data);
+};
+
 /**
  * The ids of the material files `entities` need, each once, in entity order: the named ones, and
  * `default` when a mesh names none. A mesh that is off counts (switching it on needs no load).

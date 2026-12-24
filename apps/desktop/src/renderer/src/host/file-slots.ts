@@ -86,6 +86,8 @@ export type FileSlot = {
   asked: boolean;
   /** The file changed outside the app: its text runs whatever `hasSource` says. */
   changed: boolean;
+  /** A rename moved the running text here and the folder has not told of the file (file-slot-rename.ts). */
+  moved: boolean;
   /** The text of the latest apply, whatever became of it. */
   tried: string | null;
   /** Applies of the user that have not ended. */
@@ -226,6 +228,7 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     job: 0,
     asked: false,
     changed: false,
+    moved: false,
     tried: null,
     applying: 0,
     again: null,
@@ -424,7 +427,7 @@ function ownedSlot(self: FileSlots, s: FileSlot): void {
 
 const now = (self: FileSlots) => (self.d.now ?? Date.now)();
 
-const backoff = (failures: number) =>
+export const backoff = (failures: number): number =>
   Math.min(FILE_SLOT_RETRY_MS * 2 ** failures, FILE_SLOT_RETRY_MAX_MS);
 
 /** The auto-load failed for a reason that is not the code: try again after a backoff. */

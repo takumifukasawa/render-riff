@@ -17,6 +17,7 @@ import {
   resolveMaterialValues,
   resolveMeshMaterial,
   serializeMaterialFile,
+  soundDeclaration,
   type Entity,
   type MaterialDeclaration,
   type MaterialFile,
@@ -80,16 +81,19 @@ const MATERIAL_SHADERS: ShaderDocFamily<MaterialFile, MaterialDeclaration> = {
   shaderOf: (f) => f.shader,
   functionIdOf: materialFunctionId,
   declarationOf: (r) => r.material,
-  judge: (file, declaration) => ({
-    errors: checkMaterialValues(file.values ?? {}, declaration),
-    notes: [],
-  }),
+  judge: (file, declared) => {
+    const sound = declared && soundDeclaration(declared);
+    return {
+      errors: checkMaterialValues(file.values ?? {}, sound ? sound.declaration : declared),
+      notes: sound?.problems ?? [],
+    };
+  },
 };
 
 export type MaterialDocsDeps = ShaderDocsDeps & {
   /** The running materials (null: no engine yet). */
   materials: () => Materials | null;
-  /** The entities of the open scene, both layers. */
+  /** The entities of the open scene as drawn (scripts and timelines applied), both layers. */
   entities: () => readonly Entity[];
 };
 
@@ -149,9 +153,12 @@ async function readShader(
   const { shader } = file;
   const s =
     shader === undefined ? null : await compileDocShader(docs.from, MATERIAL_SHADERS, shader);
-  const declaration = s === null ? undefined : s.declaration;
-  const { errors } = MATERIAL_SHADERS.judge(file, declaration);
-  return { declaration, problems: [...(s?.errors ?? []), ...errors] };
+  const declared = s === null ? undefined : s.declaration;
+  const { errors, notes } = MATERIAL_SHADERS.judge(file, declared);
+  return {
+    declaration: declared && soundDeclaration(declared).declaration,
+    problems: [...(s?.errors ?? []), ...errors, ...notes],
+  };
 }
 
 /** What a mesh without values of its own is drawn with. */

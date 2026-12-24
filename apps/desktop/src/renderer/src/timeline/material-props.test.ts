@@ -31,6 +31,7 @@ const declaration: MaterialDeclaration = {
 const know = () => {
   registry.materials = {
     revision: () => 1,
+    declarations: () => 1,
     of: () => ({
       values: resolveMaterialValues({ roughness: 0.3, tint: [2, 3, 4] }, declaration),
       declaration,
