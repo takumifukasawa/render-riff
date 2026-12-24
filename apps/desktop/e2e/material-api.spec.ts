@@ -46,6 +46,9 @@ test('M2d: a material is created, put on a mesh and changed over the API; its re
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
     const m = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
     const at = [0, 1, 2].map((i) => m[12 + i]! - 3 * m[8 + i]!) as Vec3;
     const albedo = async () =>
