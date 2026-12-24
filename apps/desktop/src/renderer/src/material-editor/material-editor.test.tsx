@@ -378,6 +378,16 @@ describe('states', () => {
       followRenamedMaterial(getAppSelection(), {
         from: 'materials/wash.material.json',
         to: 'materials/foam.material.json',
+  it('S7: says that a material over the limit of the scene is not drawn', () => {
+    const info = (id: string) => ({ id, state: 'ok' as const, problem: null, shader: null });
+    const others = Array.from({ length: 16 }, (_, i) => ({ ...info(`m${i}`), values: {} }));
+    expect(el('material-over-limit')).toBeNull();
+    render('wash', { ...REPORT, materials: others });
+    expect(el('material-over-limit').textContent).toMatch(/Not drawn.*more than 16/);
+    render('wash', { ...REPORT, materials: [...others.slice(1), { ...info('wash'), values: {} }] });
+    expect(el('material-over-limit')).toBeNull();
+  });
+
       }),
     );
     await settle();
