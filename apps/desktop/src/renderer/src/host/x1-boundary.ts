@@ -88,6 +88,7 @@ export const HOST_NON_RENDERER = [
     'game-tab-output',
     'import-graph',
     'output-boot',
+    'misnamed-files',
     'panic',
     'particles-reset',
     'play-triggers',
