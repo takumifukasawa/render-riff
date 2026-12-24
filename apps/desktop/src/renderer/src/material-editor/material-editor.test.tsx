@@ -239,6 +239,47 @@ describe('edits', () => {
     expect(el('material-driven').textContent).toBe('Roughness, tint');
     expect(now('material-roughness')).toBe(0.9);
     drag('material-roughness');
+  describe('S8: a live value a knob moved', () => {
+    const item = (row: string, id: string) => {
+      act(() => el(`material-${row}-menu`).click());
+      return el(id);
+    };
+    const run = (row: string, id: string) => {
+      const e = item(row, id);
+      act(() => e.click());
+    };
+    const off = (e: HTMLElement) => e.getAttribute('aria-disabled') === 'true';
+
+    it('is saved as one undo step', async () => {
+      setLive('roughness', 0.8);
+      run('roughness', 'material-value-save-live');
+      await settle();
+      tick();
+      expect(fake.out.files['wash']!.values).toEqual({ roughness: 0.8, old: 4 });
+      expect(fake.out.labels).toEqual(['Set roughness']);
+      expect(el('material-roughness-live')).toBeNull();
+    });
+
+    it('goes back to the value of the file, or its default, and writes no file', async () => {
+      setLive('metallic', 0.8);
+      run('metallic', 'material-value-back');
+      await settle();
+      expect(fake.out.sent).toEqual([{ id: 'material.wash.metallic', value: 0 }]);
+      expect(now('material-metallic')).toBe(0); // before the next tick too
+      expect(el('material-metallic-live')).toBeNull();
+      setLive('tint_y', 0.5);
+      run('param-tint', 'material-value-back');
+      await settle();
+      expect(fake.out.live['material.wash.tint_y']).toBe(1);
+      expect(fake.out.labels).toEqual([]);
+    });
+
+    it('both are off while the live value is the one of the file', () => {
+      expect(off(item('roughness', 'material-value-save-live'))).toBe(true);
+      expect(off(el('material-value-back'))).toBe(true);
+    });
+  });
+
     fire('material-roughness', pointer('pointerup', -40));
     await settle();
     expect(fake.out.sent).toEqual([]);

@@ -31,6 +31,7 @@ import { ColorInput } from '../vfx-stack/ColorParam';
 import { colorView, type Rgb } from '../vfx-stack/color-model';
 import { numberFieldSpec } from '../vfx-stack/strip-model';
 import type { MaterialLive } from './live';
+import { backToFileValue, saveLiveValue } from './live-actions';
 import { liveTip, resetEdit, rowView, valueText, type MaterialRow, type RowView } from './model';
 import type { MaterialEditStore } from './page';
 import '../inspector/particles-overrides.css';
@@ -262,6 +263,8 @@ function Field(p: FieldProps): ReactNode {
   );
 }
 
+const SAME_AS_FILE = { enabled: false, reason: "The live value is the file's" };
+
 const rowTip = (row: MaterialRow): string | undefined =>
   row.param ? meshParamTip(row.param) : row.tip;
 
@@ -282,6 +285,8 @@ export function MaterialValueRow(p: {
       ? 'set in the file'
       : 'default (not in the file)';
   const tip = view.differs ? liveTip(view) : '';
+  /** By a knob or a script: a value a timeline drives is the timeline's. */
+  const moved = view.differs && !view.driven && view.file !== undefined;
   const undeclared = row.field === 'undeclared';
   return (
     <Row label={row.label} title={rowTip(row)} rowKey={`material-${row.name}`}>
@@ -323,8 +328,24 @@ export function MaterialValueRow(p: {
                 ? { tip: 'Remove the value from the file' }
                 : { enabled: false, reason: 'The file does not set this value' }),
             },
+            {
+              id: 'save-live',
+              label: 'Save the live value to the file',
+              testId: 'material-value-save-live',
+              ...(moved ? { tip } : SAME_AS_FILE),
+            },
+            {
+              id: 'file-value',
+              label: "Back to the file's value",
+              testId: 'material-value-back',
+              ...(moved ? { tip: 'The file does not change' } : SAME_AS_FILE),
+            },
           ]}
-          onRun={() => void applyDocEdit(store, resetEdit(row.name))}
+          onRun={(id) => {
+            if (id === 'reset') void applyDocEdit(store, resetEdit(row.name));
+            else if (id === 'save-live') void saveLiveValue(store, row.name, view.shown!);
+            else backToFileValue(store, row.name, view.file!);
+          }}
         >
           ⋯
         </DropdownMenu>
