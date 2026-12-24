@@ -182,11 +182,10 @@ export function buildUserFragmentPipeline(
 
 export function createUserFragment(o: UserFragmentOptions): UserFragment {
   const now = o.now ?? (() => performance.now());
-  const slot = createRevisionSlot<GPURenderPipeline>();
+  /** Each pipeline with its device: a staged one may be newer than the device of the live one. */
+  const slot = createRevisionSlot<{ pipeline: GPURenderPipeline; device: GPUDevice }>();
   type Settled = 'applied' | 'stale' | 'failed';
   const waiters = new Map<number, (status: Settled, firstFrameAt: number | null) => void>();
-  /** Device of the current (and staged) pipeline. */
-  let owner: GPUDevice | null = null;
   let disposed = false;
 
   const resolve = (rev: number, status: Settled, at: number | null) => {
@@ -265,18 +264,18 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
             }),
           ),
         );
-        owner = device;
-        stageRevision(slot, revision, built.pipeline);
+        stageRevision(slot, revision, { pipeline: built.pipeline, device });
       });
     },
     swap() {
       const e = swapRevisionSlot(slot);
       // staged on a device lost before this frame: it never draws (current() ignores it)
       if (e?.revision != null)
-        resolve(e.revision, owner === o.device() ? 'applied' : 'failed', now());
+        resolve(e.revision, e.value.device === o.device() ? 'applied' : 'failed', now());
     },
     current(device) {
-      return owner === device ? (revisionSlotCurrent(slot)?.value ?? null) : null;
+      const live = revisionSlotCurrent(slot)?.value;
+      return live?.device === device ? live.pipeline : null;
     },
     revision() {
       return revisionSlotCurrent(slot)?.revision ?? null;
