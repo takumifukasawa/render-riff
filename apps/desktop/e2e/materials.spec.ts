@@ -202,7 +202,7 @@ test('M2c: an edited scene.surface file is the default material after the open; 
   const FN = 'material.skin';
 
   /** Launch, open the stage-3 view and put a coloured cube without a material before the camera. */
-  const start = async () => {
+  const start = async (again = false) => {
     const app = await launchApp({ userData, sketchRoot });
     const { editor, page } = app.hook;
     await expect
@@ -210,7 +210,8 @@ test('M2c: an edited scene.surface file is the default material after the open; 
         timeout: 30_000,
       })
       .toBe('editor');
-    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    // a restart opens the view again by itself
+    if (!again) await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
@@ -310,7 +311,7 @@ test('M2c: an edited scene.surface file is the default material after the open; 
 
     // the next start: the saved text runs, nothing is unsaved, nothing is migrated again
     const before = readFileSync(file('project.json'), 'utf8');
-    run = await start();
+    run = await start(true);
     await expect.poll(run.albedo, { timeout: 30_000 }).toEqual([1, 0, 0]);
     expect(await run.editor.evaluate(() => window.__renderRiffTest!.functions!.dirty())).toEqual(
       [],

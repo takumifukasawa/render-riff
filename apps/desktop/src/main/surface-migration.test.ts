@@ -102,7 +102,7 @@ describe('migrateSceneSurface', () => {
     expect(await readdir(join(root, 'materials'))).toEqual(['surface.glsl']);
   });
 
-  it('unedited, absent, or a default material exists: nothing is written', async () => {
+  it('unedited, absent, or a material file exists: nothing is written', async () => {
     const row = { functionFiles: { 'scene.surface': 'materials/skin.glsl' } };
     for (const [name, files, s] of [
       ['absent', {}, {}],
@@ -112,6 +112,12 @@ describe('migrateSceneSurface', () => {
       [
         'has a default material',
         { 'materials/surface.glsl': EDITED, 'materials/default.material.json': 'mine' },
+        {},
+      ],
+      // surface.glsl is that material's shader now, not the slot's edited file
+      [
+        'has a named material',
+        { 'materials/surface.glsl': EDITED, 'materials/skin.material.json': 'mine' },
         {},
       ],
     ] as const) {

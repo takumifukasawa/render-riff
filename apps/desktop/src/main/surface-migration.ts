@@ -13,15 +13,18 @@
  * - `project.json` then loses the function file row and gets `settings.surfaceMigrated`, so a user
  *   who deletes `default.material.json` keeps the built-in look at the next open.
  * - All or nothing: when a write fails, what this run wrote is removed again and the reason is
- *   reported. A project with a `default.material.json` is left alone.
+ *   reported.
+ * - A project with any `*.material.json` in `materials/` uses materials already and is left alone (its
+ *   `surface.glsl` may be the shader of a named material; no release had both files and the slot).
  * Plain data + functions.
  */
-import { lstat, mkdir, readFile, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DEFAULT_SURFACE_GLSL } from '@render-riff/features';
 import {
   DEFAULT_MATERIAL_ID,
   isMaterialShaderFile,
+  MATERIAL_FILE_SUFFIX,
   MATERIAL_FILE_VERSION,
   materialFileName,
   MATERIALS_DIR,
@@ -125,8 +128,12 @@ export async function migrateSceneSurface(root: string): Promise<ProjectNote[]> 
 
     const dir = projectPath(root, MATERIALS_DIR);
     const target = join(dir, materialFileName(DEFAULT_MATERIAL_ID));
-    if (await lstat(target).catch(() => null)) return [];
     await assertRealInside(root, dir);
+    const entries = await readdir(dir).catch((e: unknown) => {
+      if (isCode(e, 'ENOENT')) return [];
+      throw e;
+    });
+    if (entries.some((f) => f.endsWith(MATERIAL_FILE_SUFFIX))) return [];
     if ((await mkdir(dir, { recursive: true })) !== undefined) undo.push(() => rmdir(dir));
 
     const [folder, name] = path.split('/') as [string, string];
