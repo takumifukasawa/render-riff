@@ -43,7 +43,7 @@ import {
   type TimelineDocs,
 } from '../../timeline/docs';
 import { outputRefusal, outputTracksChanged } from '../output-params';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 export type EditorTimelineSources = () => TimelineDocs | null;
 

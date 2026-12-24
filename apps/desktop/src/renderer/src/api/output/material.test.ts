@@ -17,7 +17,7 @@ import {
 } from '../../host/material-files';
 import type { MaterialsReport } from '../../host/protocol/material-report';
 import { MAX_FOLDER_FILES } from '../../../../shared/ipc-validation';
-import { createApiHandlerRegistry } from '../registry';
+import { createApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { createMaterialDocs, registerOutputMaterialHandlers } from './material';
 import {
   compileWith,

@@ -6,7 +6,7 @@ import {
 } from '../../../../../shared/compiler-protocol';
 import type { SketchApi } from '../../../../../shared/preload-api';
 import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
-import { dispatchApiCall, type ApiHandlerRegistry } from '../../registry';
+import { dispatchApiCall, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 export const fakeDevice = () =>
   ({

@@ -8,7 +8,7 @@ import {
 } from '../../shared/api/methods-commands';
 import { createApiError } from '../../shared/api/protocol';
 import { listCommandsApi, parseRunParams, registerCommandsHandlers } from './commands-handlers';
-import { createApiRouter, routeApiCall } from './router';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
 
 const info = (id: string, window: 'editor' | 'output'): ApiCommandInfo => ({
   id,

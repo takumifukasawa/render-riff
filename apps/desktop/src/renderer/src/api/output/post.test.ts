@@ -14,7 +14,7 @@ import {
   statsPostPasses,
   watchPostPasses,
 } from '../../host/post-passes';
-import { createApiHandlerRegistry } from '../registry';
+import { createApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { POST_EXAMPLE } from './post-blocks';
 import { createPostDocs, registerOutputPostHandlers } from './post';
 import {

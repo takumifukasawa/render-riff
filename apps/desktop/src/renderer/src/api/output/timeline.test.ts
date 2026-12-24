@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isApiError } from '../../../../shared/api/protocol';
 import type { EngineService } from '../../host/engine-service';
-import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
+import { createApiHandlerRegistry, dispatchApiCall } from 'app-mcp-bridge/window';
 import { registerOutputTimelineHandlers, runRemoteTimelineOp } from './timeline';
 
 function fixture(director = true) {

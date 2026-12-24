@@ -40,7 +40,7 @@ import { createOutputSmokeWait, prepareSmokeProject } from './smoke-output';
 import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
-import { createNavigationTracker } from './api/navigation';
+import { apiEndpointEnabled, createNavigationTracker } from 'app-mcp-bridge/host';
 import { openProjectAtStart, projectRoot, sampleDir } from './project';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
@@ -86,7 +86,6 @@ import {
   REMOTE_MODULE,
 } from '@render-riff/scene';
 import { RENDER_RIFF_API_IDENTITY } from './api/app-identity';
-import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
   backgroundSwitches,

@@ -30,7 +30,7 @@ import type {
 } from '../../../../shared/api/methods-params';
 import { createApiError } from '../../../../shared/api/protocol';
 import { isOutputParam, outputRefusal } from '../output-params';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 /** What the handlers read (null: the engine service is not up). */
 export type ParamsApiSources = () => {

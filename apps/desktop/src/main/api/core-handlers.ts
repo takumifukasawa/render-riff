@@ -15,7 +15,7 @@ import {
 import { API_VERSION } from '../../shared/api/protocol';
 import { RENDER_RIFF_API_IDENTITY } from './app-identity';
 import type { ApiRouter } from './app-router';
-import { helloOf, registerMainApiHandler } from './router';
+import { helloOf, registerMainApiHandler } from 'app-mcp-bridge/host';
 
 /** How long `rr.status` waits for each window's part. */
 export const STATUS_PART_TIMEOUT_MS = 3000;

@@ -4,7 +4,7 @@
 // `afterSeq` can wait for; `scene.get {layer: runtime, afterSeq}` waits like `capture`.
 import { rmSync } from 'node:fs';
 import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
-import { SEQ_SPAN, seqEpoch } from '../src/shared/api/seq';
+import { SEQ_SPAN, seqEpoch } from 'app-mcp-bridge/contract';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
 

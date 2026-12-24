@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
+import { discoveryFile, type ApiInstance } from 'app-mcp-bridge/host';
 import { expect, launchApp } from './fixtures';
 
 export type ApiClient = {

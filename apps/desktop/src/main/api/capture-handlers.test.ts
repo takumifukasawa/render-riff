@@ -25,7 +25,7 @@ import {
   pngSize,
   writeCaptureStore,
 } from './capture-png';
-import { createApiRouter, routeApiCall } from './router';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
 
 /** Decode a filter-0 RGBA8 PNG (what encodePng writes) back to its pixels. */
 function decode(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {

@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  API_PACKAGE_MANIFESTS,
+  API_PACKAGE_ROOTS,
   COMPILER_ENTRY,
   relatedRoots,
   scansSourceTree,
@@ -46,6 +48,23 @@ describe('relatedRoots', () => {
     const f = 'tools/rr-mcp/src/new-tool.ts';
     expect(relatedRoots([f])).toEqual([f, ...STRUCTURAL_TESTS]);
     expect(STRUCTURAL_TESTS).toContain('tools/rr-mcp/src/no-launch.test.ts');
+  });
+  it('adds the API roots for a file that sets the version of app-mcp-bridge (S2c)', () => {
+    for (const f of ['package-lock.json', 'apps/desktop/package.json'])
+      expect(relatedRoots([f])).toEqual([f, ...API_PACKAGE_ROOTS]);
+    expect(relatedRoots(['tools/rr-mcp/package.json'])).toEqual(
+      expect.arrayContaining(API_PACKAGE_ROOTS),
+    );
+    // every manifest that names the package is in the list
+    for (const root of STRUCTURAL_ROOTS)
+      for (const e of readdirSync(join(ROOT, root))) {
+        const f = `${root}${e}/package.json`;
+        if (
+          existsSync(join(ROOT, f)) &&
+          readFileSync(join(ROOT, f), 'utf8').includes('"app-mcp-bridge"')
+        )
+          expect(API_PACKAGE_MANIFESTS).toContain(f);
+      }
   });
   it('scansSourceTree: a directory listing of the tree yes, a temp-dir test no', () => {
     expect(scansSourceTree('const names = readdirSync(dir);')).toBe(true);
@@ -102,6 +121,38 @@ describe('relatedRoots', () => {
           specs.some((m) => m.endsWith(t)),
           t,
         ).toBe(true);
+    } finally {
+      await v.close();
+    }
+  }, 60_000);
+  it('a new version of app-mcp-bridge selects every test that uses it (S2c)', async () => {
+    const using = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+        const p = `${dir}/${e.name}`;
+        if (e.isDirectory()) walk(p);
+        else if (
+          /\.test\.tsx?$/.test(e.name) &&
+          readFileSync(join(ROOT, p), 'utf8').includes("'app-mcp-bridge/")
+        )
+          using.push(p);
+      }
+    };
+    walk('apps/desktop/src');
+    walk('tools/rr-mcp/src');
+    expect(using.length).toBeGreaterThan(10);
+    const { createVitest } = await import('vitest/node');
+    const v = await createVitest('test', {
+      watch: false,
+      run: true,
+      root: ROOT,
+      related: relatedRoots(['package-lock.json']),
+      passWithNoTests: true,
+    });
+    try {
+      const specs = (await v.getRelevantTestSpecifications()).map((s) => s.moduleId);
+      const missing = using.filter((t) => !specs.some((m) => m.endsWith(t)));
+      expect(missing, 'add an API_PACKAGE_ROOTS entry these tests import').toEqual([]);
     } finally {
       await v.close();
     }

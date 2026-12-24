@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createTimelineAsset, type DocOp, type TimelineAsset } from '@render-riff/timeline';
 import { API_REFUSED_OUTPUT } from '../../../shared/api/methods-commands';
 import { runCommandFromApi } from '../api/commands-api';
-import { createApiHandlerRegistry, dispatchApiCall } from '../api/registry';
+import { createApiHandlerRegistry, dispatchApiCall } from 'app-mcp-bridge/window';
 import { registerEditorTimelineHandlers } from '../api/editor/timeline';
 import { createCommandRegistry, registerCommand, registerCommands } from '../commands/registry';
 import { timelineEditCommands } from './commands';

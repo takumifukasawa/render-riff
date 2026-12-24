@@ -146,7 +146,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-12-06 External API: a timed-out call is not cancelled (F7 review C3)
 
-`main/api/window-bridge.ts` rejects a request after its timeout, but the renderer still runs it when it gets to it (a blocked editor runs a late `scene.apply` / `commands.run`). A client that retries after `timeout` can apply twice. Fix needs a cancel message + idempotency keys; not worth it for the slice. Re-check first: clients should re-read state (`scene.get`) after a `timeout` before retrying.
+The window bridge (`src/host/window-bridge.ts` of the package `app-mcp-bridge`, decision 0047; a fix is a release of the package) rejects a request after its timeout, but the renderer still runs it when it gets to it (a blocked editor runs a late `scene.apply` / `commands.run`). A client that retries after `timeout` can apply twice. Fix needs a cancel message + idempotency keys; not worth it for the slice. Re-check first: clients should re-read state (`scene.get`) after a `timeout` before retrying.
 
 ## 2026-12-06 The vitest check fails inside `harness check` but passes alone (F7)
 - In the full `harness check` (vitest runs right after / beside the 12-min e2e) the `vitest (>0 tests)` check failed twice on 2026-12-06 (after F7, and after the F7 trial fix); `npx vitest run` alone passed both times (3074, then 3075 tests). The check runs vitest with `--reporter=json` into a temp file and throws it away, so WHICH test failed is not known. On 37cb1e7 (R702 too) the failures were vitest worker start-up failures under load, not test assertions.
@@ -302,3 +302,8 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - `main/project-files.ts` `renameUnguarded` and `main/project-files-rename.ts` `commitSceneRewrites` rename and rewrite files with `fs` directly, while an API or editor save goes through `main/sketch-files.ts` `enqueueWrite`. A save that lands in the few milliseconds between the rename's read and its write can create the old file again, or be lost under the rename's own text. Found by reading, not seen.
 - Affects every folder whose files the app also writes: `post/`, `materials/`, `vfx/`, `scenes/`.
 - To repay: run the whole rename (check, rename, rewrites) inside that queue, with a test that saves from inside the rename.
+
+## 2026-12-24 midi-targets.spec fails since the surface() migration marks every project (stage4, not from S2c)
+- `apps/desktop/e2e/midi-targets.spec.ts:106` (`project.json` must stay byte for byte what the test wrote until a target is picked) fails every time: 2 of 2 runs alone on 204e9eae, and on the S2c branch in the full run and alone. The file comes back reformatted with `settings.surfaceMigrated: true`.
+- Likely commit: 6fd74ae5 (F4R): `main/surface-migration.ts` also marks a project that has nothing to convert, at app start. It changed the expectations of `project-folder.spec.ts` and `project-open.spec.ts`, not of this spec. The MIDI panel is not the writer; the rest of the spec after line 106 has not run since.
+- To fix on stage4: start the test from a project that already has `surfaceMigrated: true` (the assertion keeps its meaning), or decide that opening a project must not write the mark.

@@ -39,7 +39,7 @@ import { MAX_FOLDER_FILES } from '../../../../shared/ipc-validation';
 import { materialFunctionId } from '../../functions/function-table';
 import type { Materials } from '../../host/material-files';
 import { savedMaterialFile, stateMaterial } from '../../host/material-state';
-import type { ApiHandlerRegistry } from '../registry';
+import type { ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { bad, nameOf, parseDocOps, parseLabel } from './doc-params';
 import {
   applyFolderDoc,

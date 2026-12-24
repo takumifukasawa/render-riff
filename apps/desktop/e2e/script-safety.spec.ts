@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Entity } from '@render-riff/scene';
-import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
+import { discoveryFile, type ApiInstance } from 'app-mcp-bridge/host';
 import { rawClient } from './api-client';
 import { expect, launchApp, test, type Hook } from './fixtures';
 import { seedSketchRoot } from './sketch-root';

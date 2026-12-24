@@ -10,7 +10,7 @@ import {
 import { AUDIO_DIR, type AudioSnapshot } from '../../shared/audio-files';
 import { createApiError } from '../../shared/api/protocol';
 import type { ApiRouter } from './app-router';
-import { registerMainApiHandler } from './router';
+import { registerMainApiHandler } from 'app-mcp-bridge/host';
 
 export type ProjectHandlerDeps = {
   writeTypes: () => Promise<ProjectWriteTypesResult>;

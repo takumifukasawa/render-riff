@@ -1,12 +1,13 @@
 /**
  * render-riff's side of the external control API contract (F7, decision 0021 A / B; S1b): its
- * windows as method targets, its own error codes and its API version, over the reusable
- * contract.ts. The app's files import from here, the reusable ones from contract.ts.
+ * windows as method targets, its own effects and error codes and its API version, over the contract
+ * of the package `app-mcp-bridge` (decision 0047). The app's files import these names from here.
  * Pure TS: no Node, no DOM.
  */
 import type { AppRole } from '../app-windows';
 import {
   API_BASE_ERROR_CODES,
+  API_BASE_METHOD_EFFECTS,
   createApiError as createError,
   isApiError as isError,
   isApiReply as isReply,
@@ -14,21 +15,19 @@ import {
   type ApiError as Err,
   type ApiErrorBody as ErrorBody,
   type ApiMethodSpec as MethodSpec,
+  type ApiMethodTraits as Traits,
   type ApiReply,
-} from './contract';
+} from 'app-mcp-bridge/contract';
 
 export {
   API_CALL_TIMEOUT_MS,
-  API_METHOD_EFFECTS,
   isApiCall,
   rpcCodeFor,
   type ApiCall,
-  type ApiMethodEffect,
-  type ApiMethodTraits,
   type ApiMethodUndo,
   type ApiReply,
   type JsonSchema,
-} from './contract';
+} from 'app-mcp-bridge/contract';
 
 /** Bumped only when an existing method changes incompatibly (new methods never bump it: 0021 B1). */
 export const API_VERSION = 1;
@@ -36,8 +35,18 @@ export const API_VERSION = 1;
 /** Which process answers a method (the routing table, 0021 A1). */
 export type ApiTarget = AppRole | 'main';
 
+/**
+ * What a method does beyond answering (0021 D / G; RENDER_RIFF_API_REFUSE refuses the ones it
+ * names): the package's `live`, `file` (here: files other than project.json) and `external`, and
+ * `writesProject`, which rewrites the project's settings file (project.json). A policy lists them
+ * in this order.
+ */
+export const API_METHOD_EFFECTS = ['writesProject', ...API_BASE_METHOD_EFFECTS] as const;
+export type ApiMethodEffect = (typeof API_METHOD_EFFECTS)[number];
+export type ApiMethodTraits = Traits<ApiMethodEffect>;
+
 /** One method of render-riff's catalogue. */
-export type ApiMethodSpec = MethodSpec<ApiTarget>;
+export type ApiMethodSpec = MethodSpec<ApiTarget, ApiMethodEffect>;
 
 /** Stable error codes (decision 0021 B): the contract's plus render-riff's own. */
 export const API_ERROR_CODES = [

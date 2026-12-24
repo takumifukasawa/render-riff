@@ -13,7 +13,7 @@ import {
   registerCommandApiHandlers,
   runCommandFromApi,
 } from './commands-api';
-import { createApiHandlerRegistry, dispatchApiCall } from './registry';
+import { createApiHandlerRegistry, dispatchApiCall } from 'app-mcp-bridge/window';
 
 function fixture() {
   const reg = createCommandRegistry();

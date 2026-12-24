@@ -18,7 +18,7 @@ import {
 } from '../../shared/api/methods-commands';
 import { createApiError, isApiError, type ApiError } from '../../shared/api/protocol';
 import type { ApiRouter } from './app-router';
-import { registerMainApiHandler } from './router';
+import { registerMainApiHandler } from 'app-mcp-bridge/host';
 
 /** How long `commands.list` waits for each window's list. */
 export const COMMANDS_LIST_TIMEOUT_MS = 3000;

@@ -1,11 +1,10 @@
 /**
- * render-riff's composition of the MCP side (S1b): the only file here that knows its catalogue,
- * notes and names. cli.ts runs it.
+ * render-riff's composition of the MCP side (the package `app-mcp-bridge`, decision 0047): its
+ * catalogue, notes and names. cli.ts runs it.
  */
+import { toolName, type McpApp } from 'app-mcp-bridge/mcp';
 import { RENDER_RIFF_API_IDENTITY } from '../../../apps/desktop/src/main/api/app-identity';
 import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
-import type { McpApp } from './mcp-app';
-import { toolName } from './tools';
 
 /**
  * Notes appended to a method's catalogue summary for API / MCP users (decision 0036): the

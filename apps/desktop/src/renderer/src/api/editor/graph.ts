@@ -14,7 +14,7 @@ import type {
 import { createApiError } from '../../../../shared/api/protocol';
 import { getEngineClient, latestEvent } from '../../host/engine-client';
 import type { GraphDescribe } from '../../host/protocol/graph-describe';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { buildGraphViewModel, type TimingsInput } from '../../render-graph-view/model';
 
 /** What `graph.get` reads of the last `hud.tick` (`engine.host`). */

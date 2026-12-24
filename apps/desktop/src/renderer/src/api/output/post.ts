@@ -37,7 +37,7 @@ import {
   type PostPasses,
   type PostPassInfo,
 } from '../../host/post-passes';
-import type { ApiHandlerRegistry } from '../registry';
+import type { ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { bad, nameOf, parseDocOps, parseLabel } from './doc-params';
 import {
   applyFolderDoc,

@@ -3,7 +3,7 @@ import { API_METHODS } from '../../shared/api/methods';
 import type { AudioSnapshot } from '../../shared/audio-files';
 import type { ProjectWriteTypesResult } from '../../shared/api/methods-project';
 import { registerProjectHandlers } from './project-handlers';
-import { createApiRouter, routeApiCall } from './router';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
 
 const result: ProjectWriteTypesResult = {
   dir: '/p/.render-riff/types',

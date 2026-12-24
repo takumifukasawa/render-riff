@@ -16,7 +16,7 @@ import {
 } from '../../scripts/script-errors';
 import { NO_MAIN_STATUS, scriptsStatusOf } from '../../scripts/script-status';
 import { getAppSelection } from '../../selection/selection';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { apiLog, consoleRead } from './console';
 import { diagnosticsGet } from './diagnostics';
 import { getAppRecorder, holdingDirectorOf } from '../../timeline/record-session';

@@ -862,7 +862,7 @@
         "apps/desktop/src/renderer/src/commands/registry.ts",
         "apps/desktop/src/renderer/src/palette/**",
         "apps/desktop/src/shared/api/{methods-commands,methods-document}.ts",
-        "tools/rr-mcp/src/tools.ts"
+        "tools/rr-mcp/src/app.ts"
       ],
       "specs": ["timeline-keys.spec.ts", "timeline-record.spec.ts", "api-commands.spec.ts"]
     }

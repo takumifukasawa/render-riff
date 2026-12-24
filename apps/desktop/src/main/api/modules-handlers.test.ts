@@ -3,7 +3,7 @@ import { API_METHODS } from '../../shared/api/methods';
 import type { ModulesSetAnswer } from '../../shared/api/methods-modules';
 import { moduleListOfConfig } from '../module-gate';
 import { registerModulesHandlers } from './modules-handlers';
-import { createApiRouter, routeApiCall } from './router';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
 
 function setup(answer: Partial<ModulesSetAnswer> = {}) {
   const calls: unknown[] = [];

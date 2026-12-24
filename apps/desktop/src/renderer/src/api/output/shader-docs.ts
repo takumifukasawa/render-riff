@@ -18,7 +18,7 @@ import { lineColAt } from '../../../../shared/line-col';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { fromCompilerDiagnostic } from '../../functions/diagnostics';
 import type { ShaderDocState } from '../../host/shader-doc-state';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { isRecord } from './doc-params';
 import {
   folderDocSteps,

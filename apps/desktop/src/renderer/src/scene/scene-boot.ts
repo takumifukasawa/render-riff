@@ -7,7 +7,7 @@ import { DEFAULT_SCENE_NAME, emptyScene } from '@render-riff/scene';
 import type { SceneApi, SceneLoadResult } from '../../../shared/preload-api';
 import { appendConsoleLog, getConsoleLog, type ConsoleEntry } from '../console/console-log';
 import type { EngineClient } from '../host/transport';
-import { newSeqBase } from '../../../shared/api/seq';
+import { newSeqBase } from 'app-mcp-bridge/contract';
 import {
   createSceneAutosave,
   disposeSceneAutosave,

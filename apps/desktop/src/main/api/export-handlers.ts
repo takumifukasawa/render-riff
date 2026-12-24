@@ -14,7 +14,7 @@ import {
 } from '../../shared/export/report';
 import type { ExportShaders } from '../../shared/export/shader-table';
 import type { ApiRouter } from './app-router';
-import { registerMainApiHandler } from './router';
+import { registerMainApiHandler } from 'app-mcp-bridge/host';
 
 export type ExportHandlerDeps = {
   /**
