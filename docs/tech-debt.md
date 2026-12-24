@@ -235,6 +235,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-22 vfx-lane-swap.spec: quad 4096 edit-to-swap asserted on a single run
 - The 60 ms limit (G1a) is checked per run; under load 10 one G1b run measured 60.3 ms. The lit (300 ms) case already asserts the median of 3. Assert the quad limits on the median too (next VFX task that touches the spec).
+- 2026-12-24: failed in the check after VX1c (67.9 ms at load ~25). Not a regression of the value table: the spec alternated 5 times each between f50f5d0f (before VX3a) and stage4 (77f59f37) at load 25-49 gave a quad 4096 median of 50.3 ms before and 25.6 ms after, with both sides over 60 ms once (67.6 / 105.5); the 1M, trails and lit medians were not slower after either. The main-thread limit (2 ms) is a single-run maximum with the same weakness: 2.9 ms once on the old code.
 
 ## 2026-12-22 Old projects' vfx-<lane>/update.glsl is not migrated (G2a-2)
 - Since G2a, lane updates are module files (`vfx/<name>.glsl`, editor function `vfxModule.<name>`). A project that still has `vfx-<lane>/update.glsl` only gets a Console warning; its custom update no longer runs. The sample project was migrated by hand. Add an automatic migration (move the body into a module file named in the effect's first update module) if a real project needs it.

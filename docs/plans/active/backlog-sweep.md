@@ -23,7 +23,7 @@
 | W3 | F3 Render graph view | f3-render-graph-view.md（r2、回答済み） | 済み: F3-1〜F3-7、最終レビュー、F3R、UIF1（ボードの #8 / #9）。compute の計測コストの再計測は tech-debt |
 | W3 | F5 iPhone からの操作（拡張の付け外しと一緒に設計） | f5-iphone-control.md | 2026-12-22: F5-1〜F5-9a、最終レビューの修正 F5-R1 済み。残り: F5-0 / F5-9b（実機、ユーザー） |
 | W4 | F4 Node graph（VFX / マテリアル / ポストの挿入点） | f4-node-graph.md（0043）、completed/g3-vfx-stack-ui.md | 2026-12-22: VFX slice（G0〜G3、G3-8）と最終レビューの修正 G-R1 / G-R2 済み。マテリアル / ポストの slice は f4 の計画のとおり未着手 |
-| W4 | VFX の式を広げる（`Value`、式からの `local.*`、値の表） | vfx-expressions.md（0043「Expressions and values」） | 2026-12-24: VX1a / VX1b / VX3a 済み、VX3b-1 / VX1c を実装中 |
+| W4 | VFX の式を広げる（`Value`、式からの `local.*`、値の表） | vfx-expressions.md（0043「Expressions and values」） | 2026-12-24: VX1a〜c / VX3a / VX3b-1 済み、VX3b-2 を実装中 |
 | W5 | F6 Export（X1 の A4 / A5 を含む） | completed/f6-export.md（0044） | 2026-12-22 完了（F6-0〜F6-14、F6-R1 / F6-R2） |
 | 保留 | F2 の「D (later)」の残り（重み付き tangent、blending、Normalize ほか） | f2-timeline.md | 必要になったら |
 
