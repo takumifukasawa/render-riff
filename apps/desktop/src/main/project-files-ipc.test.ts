@@ -98,7 +98,7 @@ describe('project file channels (PB02)', () => {
     mkdirSync(join(root, 'post'), { recursive: true });
     await call(CHANNELS.projectFilesNewShader, editor, 'post');
     expect(readFileSync(join(root, 'post', 'new-shader.glsl'), 'utf8')).toBe(DEFAULT_POST_GLSL);
-    // M2F: in materials/ a material shader (api/output/material.test.ts compiles it)
+    // M2F: in materials/ a material shader (host/material-template.test.ts compiles it)
     mkdirSync(join(root, 'materials'), { recursive: true });
     await call(CHANNELS.projectFilesNewShader, editor, 'materials');
     expect(readFileSync(join(root, 'materials', 'new-shader.glsl'), 'utf8')).toBe(
