@@ -48,8 +48,7 @@ export function ChipRow(p: ChipRowProps) {
   const n = p.items.length;
   const rank = p.items.map((i) => i.rank);
   const key = p.items.map((i) => `${i.id}:${i.rank}`).join('|');
-  // HDR01: the row also reports the width of its full chips, its flex basis: the header's name
-  // slots (high shrink factor) give way before the chips shorten
+  // HDR01: the row also reports the width of its full chips, its flex basis
   const fit = useFit<ChipFit & { full: number }>(
     true,
     stripRef,

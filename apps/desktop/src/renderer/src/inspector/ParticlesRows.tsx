@@ -164,7 +164,7 @@ export function ParticlesLiveField(p: {
       </Row>
     );
   return (
-    <div data-testid="inspector-particles-live">
+    <div className="rr-field-group" data-testid="inspector-particles-live">
       <ParticlesOverrideRows ctx={p.ctx} lane={p.lane} effectValues={p.effectValues} io={p.io} />
     </div>
   );

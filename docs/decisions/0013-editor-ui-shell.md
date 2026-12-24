@@ -146,6 +146,8 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 - **Outcome (WS01, 6083e36):** tabs built from the kit `Tabs` in the header, command `layout.set {name}`. The Scene view report's cause was not the layout: a Scene / Game view tab shown again at the same size stayed "Waiting for output…" (the scene tab client did not notify on show / hide); fixed in the same task.
 
 ## Addendum (user, 2026-12-05): header at 1280 px (HDR01)
+> The order "names before chips" is replaced by the 2026-12-25 addendum (UD1).
+
 - **Adopted (tentative, "一旦ok"):** at narrow header widths the Play / Standalone / Stop buttons show icons only (names in tooltips), and the project / scene name slots give way before the status chips (reverses UI12's "names truncate last"). Reason: full chips need 641 px at 1280 px; the row had 514 (Show) / 410 (Production) after P404's play buttons and the layout tabs.
 - **Rejected for now:** move the play buttons out of the header or merge them into one toggle; one-letter layout tabs; accept shortened chips.
 
@@ -170,3 +172,14 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 ## Amendment (user, 2026-12-21): MIDI has its own panel, out of Settings
 - **Adopted:** the MIDI section moves from the Settings panel to a MIDI panel, a tab of the right-hand group after Settings (`midi/MidiPanel.tsx`; `inspector-model.ts` `SECTION_PLACE.midi = 'midi'`, `midiSections()`). MIDI is a plugin module (`render-riff/midi`, decision 0022), not an app or project setting. A saved dock without the MIDI tab gets it like Settings (`MIGRATED_PANELS`); the narrow rail lists it after Settings. What happens to the panel while the module is disabled follows decision 0042 (a plugin's UI lives in its own panel, offered only while the module is enabled).
 - **Rejected:** keep MIDI as a Settings section (it is a module's UI; Settings is the app and the project).
+
+## Addendum (user, 2026-12-25): density of the header, the Inspector and the dock (UD1)
+Two denser proposals per place were captured next to the current look (header, Inspector, dock / header height); the user chose header B, Inspector A, dock A.
+- **Header, adopted (B):** "render-riff" is not in the header at any width. Project and scene read as one path, `Sample / main`, each at the width of its text up to a cap (12rem in windows from 1440 px, 6rem from 1000 px, 4.5rem below: `--vj-size-header-name*`), then an ellipsis with the full name in the tooltip. In a narrow window the status chips shorten first, then go into More; only when that is not enough (760 px, two long names and a latched panic) do the names get narrower, so no button is pushed out. **This replaces HDR01's order** (names before chips); HDR01's icon-only Play / Standalone / Stop stays. Show has no project name and keeps the word (`Scene: main`). For screen readers the words "Project:" and "Scene:" are always there. The selected layout tab's line is drawn inside the tab, so its text is on the header's text line.
+- **Accepted cost:** the names are no longer fixed slots (0017 Q134), so opening another project or scene moves the chips after them. The layout tabs, the transport and the panics do not move (`design-ref/stability-screens.tsx` `PROJECT_NAME_ITEMS`).
+- **Header, rejected:** HDR01 as it was (at 1000 px each name had 7 px, at 760 px none); A (as B, but "render-riff" stays from 1000 px up and "Scene:" is written out: at 760 px two of the three chips are in More; with B all three show).
+- **Inspector, adopted (A):** 2 px between the rows of a section (`--vj-gap-row`, was 4) and 4 px above and below them (`--vj-pad-section`, was 8), the same in every section of every panel that uses the kit `Section`; the Particles entity's live rows had 0 px and now have the same 2 px (`.rr-field-group`).
+- **Inspector, rejected:** 4 px (31 of Post Process Volume's 34 rows fit a 1440 x 900 window, all 34 do with A); B, 1 px (fields nearly touch and the section heads separate less; it shows no more rows of that entity than A).
+- **Dock, adopted (A):** header 32 px (`--vj-size-header`, was 40), dock tabs 22 px (`--vj-size-tab`, was 26) with 11 px text (was 12). `TITLE_BAR_HEIGHT` (`shared/title-bar.ts`) is the same 32, so the macOS buttons are placed at y 10 = (32 - 12) / 2. This is the later task the 18 px amendment above left open.
+- **Dock, rejected:** 40 / 26 px; B, 28 / 18 px (a dock tab strip would be as tall as the function tabs right below it, and the Inspector gains only 8 px over A).
+- **Not checked:** the real macOS buttons in the 32 px header (agents run in background mode, which has none). To check by eye.

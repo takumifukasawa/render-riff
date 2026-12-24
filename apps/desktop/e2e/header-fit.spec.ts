@@ -1,15 +1,21 @@
 // UI12 (decision 0017 addendum "Q137 header fits in one row"): the header never wraps and its
 // height is fixed, at every window width, in both layouts.
-//  - the header is 40 px high and ONE row at 1800 / 1290 / 1000 / 800 / 760 px: every control sits
+//  - the header is 32 px high (UD1) and ONE row at 1800 / 1290 / 1000 / 800 / 760 px: every control sits
 //    on the same line, the seven transport buttons are visible and inside the window, nothing
 //    overflows
 //  - the status chips shorten first (label + state colour, the full text in the tooltip), then go
 //    into the More menu (full text per item); the transport buttons never leave
 //  - the text of the chips changing (the 4 Hz fps tick, MIDI state) moves no button and does not
 //    change the header's height
+//  - UD1 (decision 0013 addendum 2026-12-25): the project / scene names are whole at every width
+//    when short; long ones end in an ellipsis with a tooltip and push nothing out
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, launchApp, test } from './fixtures';
 import type { Hook } from './fixtures';
+import { seedSketchRoot } from './sketch-root';
 import { toLayout, waitDockForWidth } from './ui';
 
 test.describe.configure({ mode: 'serial' });
@@ -59,7 +65,8 @@ const look = (p: Page): Promise<Look> =>
       boxes[k] = { x: r.x, y: r.y, w: r.width, h: r.height };
     };
     for (const id of ids) box(id, header.querySelector(`[data-testid="${id}"]`));
-    box('title', header.querySelector('[data-testid="header-title"]'));
+    box('project', header.querySelector('[data-testid="header-project"]'));
+    box('scene', header.querySelector('[data-testid="header-scene"]'));
     box('status', header.querySelector('[role="status"]'));
     const status = header.querySelector('[role="status"]')!;
     const chips = [
@@ -115,7 +122,7 @@ for (const layout of ['production', 'show'] as const) {
       expect(status.x + status.w).toBeLessThanOrEqual(l.boxes['header-play']!.x + 0.5);
     }
     expect([...heights], 'the header height never changes').toHaveLength(1);
-    expect(seen[1800]!.height).toBeCloseTo(40, 0);
+    expect(seen[1800]!.height).toBeCloseTo(32, 0);
     // wide: full text; the narrowest: no wrap whatever the chips do
     expect(seen[1800]!.short).toBe(false);
     expect(seen[1800]!.moreCount).toBe(0);
@@ -183,7 +190,7 @@ test('chip text changing (the fps tick, MIDI state) moves no button and never ch
       const now = await look(editor);
       expect(now.height, `height at ${width}`).toBe(base.height);
       expect(now.rows).toBe(1);
-      for (const id of [...TRANSPORT, 'title']) {
+      for (const id of [...TRANSPORT, 'project', 'scene']) {
         const a = base.boxes[id]!;
         const b = now.boxes[id]!;
         for (const k of ['x', 'y', 'w', 'h'] as const)
@@ -198,4 +205,88 @@ test('chip text changing (the fps tick, MIDI state) moves no button and never ch
     if (width === 1290) expect(texts.size).toBeGreaterThan(0);
   }
   await setWidth(hook, 1800);
+});
+
+const LONG_PROJECT = 'Winter Tour 2026 Main Stage Visuals, evening set';
+const LONG_SCENE = 'second-act-opening-with-particles-v2';
+
+test('names: short ones are whole at every width; long ones end in an ellipsis and push nothing out', async ({
+  hook,
+}) => {
+  test.setTimeout(120_000);
+  const cut = (p: Page, id: string) =>
+    p.getByTestId(id).evaluate((e) => e.scrollWidth > e.clientWidth);
+  await toLayout(hook.editor, 'production');
+  for (const width of [1440, 1000, 760]) {
+    await setWidth(hook, width);
+    expect(await cut(hook.editor, 'header-project'), `project at ${width}`).toBe(false);
+    expect(await cut(hook.editor, 'header-scene'), `scene at ${width}`).toBe(false);
+  }
+  // a screen reader hears which is the project and which the scene
+  await expect(hook.editor.getByTestId('header')).toContainText('Project: SampleScene: main');
+  await setWidth(hook, 1800);
+
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-names-')));
+  const file = join(root, 'project.json');
+  const json = JSON.parse(readFileSync(file, 'utf8')) as { project: { name: string } };
+  json.project.name = LONG_PROJECT;
+  writeFileSync(file, JSON.stringify(json));
+  const app = await launchApp({ sketchRoot: root });
+  try {
+    const { editor } = app.hook;
+    await expect
+      .poll(() => editor.evaluate(() => window.__renderRiffTest?.scene?.state?.()?.name))
+      .toBe('main');
+    copyFileSync(
+      join(root, 'scenes', 'main.scene.json'),
+      join(root, 'scenes', `${LONG_SCENE}.scene.json`),
+    );
+    await editor.evaluate(
+      (p) => window.__renderRiffTest!.scene!.open!(p),
+      `scenes/${LONG_SCENE}.scene.json`,
+    );
+    await expect(editor.getByTestId('header-scene')).toHaveText(`Scene: ${LONG_SCENE}`);
+    // the room of the macOS window buttons is part of the real header (none in background mode)
+    await editor.evaluate(() => (document.documentElement.dataset['titlebar'] = 'mac'));
+    for (const layout of ['production', 'show'] as const) {
+      await toLayout(editor, layout);
+      const names = layout === 'show' ? ['header-scene'] : ['header-project', 'header-scene'];
+      // the widest transport: a latched panic adds " ON"
+      for (const panic of [false, true]) {
+        if (panic) await editor.getByTestId('panic-black').click();
+        for (const width of [1440, 1000, 760]) {
+          await setWidth(app.hook, width);
+          await editor.waitForTimeout(200);
+          const at = `${layout} ${width} panic=${panic}`;
+          const l = await look(editor);
+          expect(l.rows, `one row, ${at}`).toBe(1);
+          expect(l.scrollOverflow, `no overflow, ${at}: ${JSON.stringify(l)}`).toBe(false);
+          // left to right without an overlap, the last one inside the window
+          const row = ['header-layout', 'project', 'scene', 'status', ...TRANSPORT.slice(1)]
+            .map((k) => ({ k, b: l.boxes[k] }))
+            .filter((x) => x.b);
+          for (let i = 1; i < row.length; i++)
+            expect(
+              row[i]!.b!.x,
+              `${row[i]!.k} after ${row[i - 1]!.k}, ${at}`,
+            ).toBeGreaterThanOrEqual(row[i - 1]!.b!.x + row[i - 1]!.b!.w - 0.5);
+          const last = row.at(-1)!.b!;
+          expect(last.x + last.w, `inside the window, ${at}`).toBeLessThanOrEqual(width + 0.5);
+          // the chips that show are not cut by their row
+          const strip = editor.locator('[data-testid="header"] .rr-chip-row-strip').first();
+          expect(await strip.evaluate((e) => e.scrollWidth - e.clientWidth), at).toBeLessThan(1);
+          for (const id of names) expect(await cut(editor, id), `${id} cut, ${at}`).toBe(true);
+        }
+        if (panic) await editor.getByTestId('panic-black').click();
+      }
+    }
+    await toLayout(editor, 'production');
+    await editor.getByTestId('header-project').hover();
+    await expect(editor.getByRole('tooltip')).toHaveText(LONG_PROJECT);
+    await editor.getByTestId('header-scene').hover();
+    await expect(editor.getByRole('tooltip')).toContainText(LONG_SCENE);
+  } finally {
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

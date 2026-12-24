@@ -621,8 +621,12 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--vj-space-1);
+  /* UD1: a wrapped line is no farther from its own row than the next row is */
+  gap: var(--vj-gap-row) var(--vj-space-1);
   min-width: 0;
+}
+.rr-field-control > .rr-stack {
+  gap: var(--vj-gap-row);
 }
 .rr-field-label {
   min-height: 1lh;
@@ -680,8 +684,14 @@ textarea {
 .rr-section-body {
   display: flex;
   flex-direction: column;
-  gap: var(--vj-space-1);
-  padding: var(--vj-space-2);
+  gap: var(--vj-gap-row);
+  padding: var(--vj-pad-section) var(--vj-space-2);
+}
+/* rows one component draws together (Particles' live rows): the same pitch as the rows around them */
+.rr-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-gap-row);
 }
 
 /* notice / confirm strip */
@@ -1244,9 +1254,9 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-chip-row {
   position: relative;
   display: flex;
-  /* wants the room of its full chips once measured (HDR01: the names give way first, their shrink
-     factor is high), then shortens, never below its More button */
-  flex: 1 1 var(--rr-chip-row-full, var(--vj-size-chip-row));
+  /* wants the room of its full chips once measured, then shortens before anything beside it
+     shrinks (UD1), never below its More button */
+  flex: 1 1000000 var(--rr-chip-row-full, var(--vj-size-chip-row));
   align-items: center;
   min-width: var(--vj-size-chip-row-min);
 }
@@ -1284,11 +1294,22 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   overflow: visible;
 }
 
+/* text for screen readers only */
+.rr-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* header */
 .rr-header {
   display: flex;
   flex: none;
-  /* UI12 (decision 0017 Q137): one row at every width, a fixed height (the owner sets it) */
+  /* UI12 (decision 0017 Q137): one row at every width, a fixed height */
+  height: var(--vj-size-header);
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--vj-space-2);
@@ -1320,20 +1341,37 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
     min-width: var(--vj-control-h);
   }
 }
-.rr-header-title {
-  flex: none;
-  font-weight: var(--vj-type-weight-semibold);
-}
+/* UD1 (decision 0013 addendum 2026-12-25): the names take the width of their text up to a cap, past
+   it an ellipsis + tooltip. The status chips shorten and go into More first (their shrink factor is
+   far higher; reverses HDR01); only then do the names give way, so no button is pushed out */
 .rr-header-muted,
 .rr-header-scene {
-  /* fixed slots: a longer project / scene name truncates, the chips and buttons stay put; in a
-     narrow header the slot gives way before the chips shorten, down to an ellipsis (HDR01,
-     reverses UI12's names-last) */
-  flex: 0 1000 var(--vj-size-slot-name);
-  box-sizing: border-box;
+  flex: 0 1 auto;
   min-width: 0;
-  width: var(--vj-size-slot-name);
+  max-width: var(--vj-size-header-name);
   color: var(--vj-panel-fg-muted);
+}
+/* (a container query sees the bar without its 16 px of side padding: 1440 / 1000 px windows) */
+@container rr-header (min-width: 1424px) {
+  .rr-header-muted,
+  .rr-header-scene {
+    max-width: var(--vj-size-header-name-wide);
+  }
+}
+@container rr-header (max-width: 983px) {
+  .rr-header-muted,
+  .rr-header-scene {
+    max-width: var(--vj-size-header-name-narrow);
+  }
+}
+/* "project / scene" reads as one path; the slash replaces the word "Scene:", which stays for screen
+   readers */
+.rr-header-scene[data-path] {
+  margin-left: calc(var(--vj-space-1) * -1);
+}
+.rr-header-scene[data-path]::before {
+  content: '/ ' / '';
+  color: var(--vj-panel-fg-inert);
 }
 .rr-header-end {
   display: flex;
@@ -1354,10 +1392,14 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   background: transparent;
 }
 .rr-header-layouts .rr-tab {
+  padding: 0 var(--vj-space-2);
+  /* the selected tab's line is drawn inside the box, so its text sits on the header's text line */
+  border-bottom: 0;
   border-radius: var(--vj-radius-control) var(--vj-radius-control) 0 0;
 }
 .rr-header-layouts .rr-tab[aria-selected='true'] {
   background: var(--vj-control-bg);
+  box-shadow: inset 0 calc(var(--vj-border-w-strong) * -1) 0 var(--vj-focus-ring);
 }
 
 /* viewports (Scene / Game view) */

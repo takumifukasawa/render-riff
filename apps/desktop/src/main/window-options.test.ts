@@ -111,7 +111,7 @@ describe('editorFrameOptions (U11, UI04)', () => {
     const f = editorFrameOptions({}, 'darwin');
     expect(f.kind).toBe('mac');
     expect(f.options.titleBarStyle).toBe('hiddenInset');
-    expect(f.options.trafficLightPosition).toEqual({ x: 14, y: 14 });
+    expect(f.options.trafficLightPosition).toEqual({ x: 14, y: 10 });
     expect(f.options.frame).toBeUndefined(); // the traffic lights are kept
   });
   it('Windows and Linux foreground: frameless, the page draws the title bar', () => {

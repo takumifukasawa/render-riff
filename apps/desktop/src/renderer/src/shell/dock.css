@@ -7,7 +7,7 @@
   --dv-group-view-background-color: var(--vj-panel);
   --dv-tabs-and-actions-container-background-color: var(--vj-panel-header);
   --dv-tabs-and-actions-container-height: var(--vj-size-tab);
-  --dv-tabs-and-actions-container-font-size: var(--vj-type-size-sm);
+  --dv-tabs-and-actions-container-font-size: var(--vj-text-size);
   --dv-activegroup-visiblepanel-tab-background-color: var(--vj-panel);
   --dv-activegroup-hiddenpanel-tab-background-color: var(--vj-panel-header);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--vj-panel);

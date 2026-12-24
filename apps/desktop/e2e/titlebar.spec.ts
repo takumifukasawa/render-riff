@@ -5,6 +5,7 @@
 // drag region and its no-drag holes, and the wrapped header. The native frame (traffic lights,
 // overlay, double-click) is NOT checked here: foreground cannot be launched by an agent.
 import type { Page } from '@playwright/test';
+import { TITLE_BAR_HEIGHT } from '../src/shared/title-bar';
 import { expect, test } from './fixtures';
 import type { Hook } from './fixtures';
 import { toLayout } from './ui';
@@ -37,7 +38,9 @@ const rects = (p: Page) =>
   p.getByTestId('header').evaluate((h) => {
     const hb = h.getBoundingClientRect();
     const out = [
-      ...h.querySelectorAll('button, [data-testid="header-title"], [data-testid^="chip-"]'),
+      ...h.querySelectorAll(
+        'button, [data-testid="header-project"], [data-testid="header-scene"], [data-testid^="chip-"]',
+      ),
     ].map((el) => {
       const r = el.getBoundingClientRect();
       return { id: el.getAttribute('data-testid') ?? el.tagName, l: r.left, r: r.right, t: r.top };
@@ -52,7 +55,8 @@ test('background mode: no inset, no drag region (the window is frameless off-scr
   expect(await editor.evaluate(() => document.documentElement.dataset['titlebar'])).toBe('none');
   await expect(editor.getByTestId('header-inset')).toBeHidden();
   expect(await region(editor, 'header')).not.toBe('drag');
-  await expect(editor.getByTestId('header-title')).toHaveText('render-riff');
+  // UD1: the app's name is not in the header
+  await expect(editor.getByTestId('header')).not.toContainText('render-riff');
 });
 
 for (const layout of ['production', 'show'] as const) {
@@ -66,8 +70,8 @@ for (const layout of ['production', 'show'] as const) {
       await expect(editor.getByTestId('header-inset')).toBeVisible();
       expect((await editor.getByTestId('header-inset').boundingBox())!.width).toBe(78);
       const hb = (await editor.getByTestId('header').boundingBox())!;
-      expect(hb.height).toBeGreaterThanOrEqual(40);
-      // the title (first item) starts after the inset; nothing in the first row is under the lights
+      expect(hb.height).toBe(TITLE_BAR_HEIGHT); // the lights are centred in it
+      // the first item starts after the inset; nothing in the first row is under the lights
       const { out, top } = await rects(editor);
       const first = out.filter((o) => Math.abs(o.t - top) < 20);
       for (const o of first) expect(o.l, o.id).toBeGreaterThanOrEqual(78);

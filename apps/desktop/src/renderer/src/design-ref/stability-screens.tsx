@@ -142,6 +142,13 @@ function setConsole(text: string): void {
   lines.forEach((l, i) => appendConsoleLog(log, l as never, t0 + i * 1000));
 }
 
+/**
+ * UD1 (decision 0013 addendum 2026-12-25): the project name takes the width of its text (up to a
+ * cap), so opening another project moves the scene name and the chips after it. Everything else in
+ * the header stays: the layout tabs, the transport and the panics.
+ */
+const PROJECT_NAME_ITEMS = '.rr-header, .rr-header-layouts, .rr-header-end, .rr-header-end > *';
+
 export const SCREEN_BLOCKS: StableBlock[] = [
   {
     // the scene notice under the header must not push the editor below it (it is drawn over it)
@@ -179,7 +186,7 @@ export const SCREEN_BLOCKS: StableBlock[] = [
     frame: 'strip',
     texts: [TEXT_SHORT, ...NAMES.slice(1)],
     states: POINTER,
-    items: '.rr-header > *, .rr-header-end > *, .rr-header [role="status"] > *',
+    items: PROJECT_NAME_ITEMS,
     force: BUTTONS,
     render: (c) => <Header layout={layout} projectName={c.text} />,
   })),
@@ -204,7 +211,7 @@ export const SCREEN_BLOCKS: StableBlock[] = [
     frame,
     texts: [TEXT_SHORT, ...NAMES.slice(1)],
     states: POINTER,
-    items: '.rr-header > *, .rr-header-end > *, .rr-header [role="status"] > *',
+    items: PROJECT_NAME_ITEMS,
     force: BUTTONS,
     render: (c) => <Header layout="production" projectName={c.text} />,
   })),
