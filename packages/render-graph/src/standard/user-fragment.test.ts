@@ -209,4 +209,35 @@ describe('user fragment pipelines during device loss (R401)', () => {
     expect(r.status).toBe('failed');
     expect(h.f.current(b.device)).toBeNull();
   });
+
+  it('RD1 L1: a restore superseded before its frame never hands out the old device pipeline', async () => {
+    const a = stubDevice();
+    let acquired = a.device;
+    const f = createUserFragment({
+      label: 't',
+      device: () => acquired,
+      acquire: () => Promise.resolve(acquired),
+      now: () => 0,
+    });
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    f.supersede(1);
+    const first = f.apply('OLD', 1);
+    await settle();
+    f.swap();
+    await first;
+    const b = stubDevice();
+    acquired = b.device; // recovered: the last good text is built again on the new device
+    f.supersede(2);
+    const restore = f.apply('OLD', 2);
+    await settle();
+    f.supersede(3); // a newer edit before the next frame boundary
+    expect((await restore).status).toBe('stale');
+    expect(f.current(b.device)).toBeNull();
+    const next = f.apply('NEW', 3);
+    await settle();
+    f.swap();
+    expect((await next).status).toBe('applied');
+    expect((f.current(b.device) as unknown as { code: string }).code).toBe('NEW');
+    expect(f.current(a.device)).toBeNull();
+  });
 });

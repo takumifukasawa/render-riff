@@ -56,6 +56,7 @@ export const RENDERER_PATHS = [
     'user-passes',
     'sdf-maps',
     'file-slots',
+    'file-slots-room',
     'file-slot-rename',
     'material-files',
     'material-live',

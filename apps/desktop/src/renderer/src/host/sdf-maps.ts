@@ -5,8 +5,9 @@
  * twin; function id `sdf.<name>`, fragment id `map`, template `fragmentSdf`). Until a file compiled
  * once, its objects are not drawn. A missing file is created from the default sphere, so a scene
  * opened in a fresh session draws its SDF objects without an edit.
- * At most MAX_SDF_MAP_FILES slots (the scene validation cap, which keeps the window under main's
- * per-sketch watch cap).
+ * At most MAX_SDF_MAP_FILES slots (the scene validation cap). When they are full, a file the scene
+ * names newly takes the slot of one that neither layer names and whose text is on disk (RD1,
+ * file-slots-room.ts); one with an unsaved text keeps its slot.
  */
 import { buildSdfPipeline, DEFAULT_SDF_MAP_GLSL } from '@render-riff/render-graph/standard';
 import { isSdfMapFile, MAX_SDF_MAP_FILES, SDF_MAP_SKETCH } from '@render-riff/scene';
@@ -50,7 +51,7 @@ const SDF_MAPS: FileSlotFamily = {
   build: buildSdfPipeline,
   fallback: DEFAULT_SDF_MAP_GLSL,
   fileFirst: false,
-  reuseSlots: false,
+  reuseSlots: 'saved',
 };
 
 export const createSdfMaps = (d: SdfMapsDeps): SdfMaps => createFileSlots(SDF_MAPS, d);

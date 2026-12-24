@@ -61,6 +61,11 @@ function setup(
     device?: () => GPUDevice | null;
     acquire?: () => Promise<GPUDevice>;
     now?: () => number;
+    /** The text on disk (default: a sphere with the file's name). */
+    disk?: (file: string) => string;
+    applied?: Map<string, string>;
+    released?: string[];
+    loadGate?: () => Promise<void>;
   } = {},
 ) {
   const compiled: CompileRequest[] = [];
@@ -70,12 +75,14 @@ function setup(
     list: async () => [],
     load: async (name, file, fallback) => {
       loads.push([name, file, fallback]);
+      await o.loadGate?.();
       const err = o.loadError?.();
       if (err) throw err;
       if (o.loadCap !== undefined && !distinct.has(String(file))) {
         if (distinct.size >= o.loadCap) throw new Error(`sketch ${name}: too many files`);
         distinct.add(String(file));
       }
+      if (o.disk) return o.disk(String(file));
       return `// ${file}\nfloat map(vec3 p) { return length(p) - 0.5; }\n`;
     },
     functionFiles: async () => ({}),
@@ -99,7 +106,12 @@ function setup(
     },
     sketch,
     ready: () => o.ready ?? Promise.resolve(),
-    hasSource: (id) => o.has?.has(id) ?? false,
+    hasSource: (id) => (o.has?.has(id) || o.applied?.has(id)) ?? false,
+    appliedText: (id) => o.applied?.get(id),
+    onReleased: (id) => {
+      o.applied?.delete(id);
+      o.released?.push(id);
+    },
     ...(o.now ? { now: o.now } : {}),
   };
   return { maps: createSdfMaps(d), compiled, loads, diags, lists };
@@ -265,5 +277,120 @@ describe('SDF map files: limit and retries (R411, review 4b A3 / F4)', () => {
     syncSdfMaps(t.maps, ['a.glsl']);
     await tick();
     expect(t.loads).toHaveLength(1);
+  });
+});
+
+describe('SDF map slots over several scenes (RD1 M2)', () => {
+  const scene = (name: string, n = MAX_SDF_MAP_FILES) =>
+    Array.from({ length: n }, (_, i) => `${name}${i}.glsl`);
+  const loaded = (t: ReturnType<typeof setup>) => statsSdfMaps(t.maps).files.map((f) => f.file);
+  const settled = (t: ReturnType<typeof setup>, files: string[]) =>
+    vi.waitFor(() => expect(pendingSdfMaps(t.maps, files)).toEqual([]));
+
+  it('a new scene gets the slots of files nothing uses; a freed file is read again', async () => {
+    const released: string[] = [];
+    const t = setup({ released });
+    const [a, b] = [scene('a'), scene('b', 3)];
+    syncSdfMaps(t.maps, a);
+    await settled(t, a);
+    syncSdfMaps(t.maps, [...b, 'a0.glsl']);
+    expect(pendingSdfMaps(t.maps, b)).toEqual(b); // an export waits for them
+    await settled(t, b);
+    expect(loaded(t)).toEqual(expect.arrayContaining([...b, 'a0.glsl']));
+    expect(loaded(t)).toHaveLength(MAX_SDF_MAP_FILES);
+    expect(released).toEqual(['sdf.a1', 'sdf.a2', 'sdf.a3']);
+    expect(statsSdfMaps(t.maps).overLimit).toEqual([]);
+    const reads = t.compiled.filter((r) => r.sketchPath === 'sdf/a1.glsl').length;
+    syncSdfMaps(t.maps, a);
+    await settled(t, a);
+    expect(t.compiled.filter((r) => r.sketchPath === 'sdf/a1.glsl')).toHaveLength(reads + 1);
+    expect(loaded(t).sort()).toEqual([...a].sort());
+  });
+
+  it('a slot with a text that is not on disk stays; when all have one the file is refused', async () => {
+    const applied = new Map<string, string>();
+    const t = setup({ applied, disk: () => 'saved' });
+    const a = scene('a');
+    for (const f of a) {
+      const id = `sdf.${f.slice(0, -5)}`;
+      applied.set(id, 'not saved');
+      await applySdfMaps(t.maps, id, 'not saved');
+    }
+    syncSdfMaps(t.maps, ['new.glsl']);
+    await settled(t, ['new.glsl']);
+    expect(loaded(t)).toEqual(a);
+    expect(statsSdfMaps(t.maps).overLimit).toEqual(['new.glsl']);
+    expect(t.lists.get('sdf.new')?.[0]?.message).toMatch(/too many SDF map files/);
+    await expect(applySdfMaps(t.maps, 'sdf.new', 'x')).rejects.toThrow(/too many SDF map files/);
+    // later scene changes that keep the same files read nothing again
+    const reads = t.loads.length;
+    for (let i = 0; i < 5; i++) syncSdfMaps(t.maps, ['new.glsl']);
+    await tick();
+    expect(t.loads).toHaveLength(reads);
+    // the refusal goes with the reference
+    syncSdfMaps(t.maps, []);
+    expect(statsSdfMaps(t.maps).overLimit).toEqual([]);
+    expect(t.lists.get('sdf.new')).toEqual([]);
+  });
+
+  it('a failed edit nobody saved also keeps its slot; the saved one next to it goes', async () => {
+    const applied = new Map<string, string>();
+    const t = setup({ applied, disk: () => 'saved' });
+    for (const f of scene('a')) {
+      const id = `sdf.${f.slice(0, -5)}`;
+      applied.set(id, 'saved');
+      await applySdfMaps(t.maps, id, f === 'a0.glsl' ? 'broken draft' : 'saved');
+    }
+    const o = await applySdfMaps(t.maps, 'sdf.new', 'x');
+    expect(o?.status).toBe('compile-failed');
+    expect(loaded(t)).toContain('a0.glsl');
+    expect(loaded(t)).not.toContain('a1.glsl');
+  });
+
+  it('a slot whose compile runs is not taken; the file gets one when it ended', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const t = setup({ loadGate: () => gate });
+    const a = scene('a');
+    syncSdfMaps(t.maps, a);
+    await tick();
+    syncSdfMaps(t.maps, ['new.glsl']);
+    await tick();
+    expect(loaded(t)).toEqual(a);
+    expect(() => applySdfMaps(t.maps, 'sdf.other', 'x')).toThrow(/too many SDF map files/);
+    open();
+    await vi.waitFor(() => expect(loaded(t)).toContain('new.glsl'));
+    await settled(t, ['new.glsl']);
+    expect(statsSdfMaps(t.maps).overLimit).toEqual([]);
+  });
+
+  it('a file used again while its slot was looked at keeps it', async () => {
+    let gate = Promise.resolve();
+    const t = setup({ loadGate: () => gate });
+    const a = scene('a');
+    syncSdfMaps(t.maps, a);
+    await settled(t, a);
+    let open!: () => void;
+    gate = new Promise<void>((r) => (open = r));
+    syncSdfMaps(t.maps, [...a.slice(1), 'new.glsl']); // a0 is the only one to give up
+    await tick();
+    syncSdfMaps(t.maps, a);
+    open();
+    await tick();
+    await tick();
+    expect(loaded(t)).toEqual(a);
+  });
+
+  it('two applies of a new file keep their order', async () => {
+    const t = setup();
+    const a = scene('a');
+    syncSdfMaps(t.maps, a);
+    await settled(t, a);
+    syncSdfMaps(t.maps, []);
+    const both = [applySdfMaps(t.maps, 'sdf.new', 'one'), applySdfMaps(t.maps, 'sdf.new', 'two')];
+    await Promise.all(both);
+    const sent = t.compiled.filter((r) => r.sketchPath === 'sdf/new.glsl').map((r) => r.code);
+    expect(sent).toEqual(['one', 'two']);
+    expect(loaded(t)).toHaveLength(MAX_SDF_MAP_FILES);
   });
 });
