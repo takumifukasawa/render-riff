@@ -10,6 +10,7 @@ import { createSceneRegistry, type Entity, type Scene } from '@render-riff/scene
 import type { TimelineAsset } from '@render-riff/timeline';
 import { applyTimelineSnapshot, createTimelineDocs, timelineDoc, type TimelineDocs } from './docs';
 import { docsEditTarget } from './edit-target';
+import { runFromApi } from '../api/origin';
 import { gestureAsset } from './gesture-fixtures';
 import { TimelineView, type TimelineEdit, type TimelineViewProps } from './TimelinePanel';
 import { getTimelinePanel } from './commands-panel';
@@ -161,6 +162,30 @@ describe('Timeline panel editing (DOM)', () => {
     const t = timelineDoc(docs, 'a')!.tracks.find((x) => x.id === 'p1')!;
     const keys = t.kind === 'param' ? t.clips[0]!.curves[0]!.keys : [];
     expect(keys.map((k) => k.value)).toEqual([0.7]);
+  });
+
+  it('S1c: K from the API on a live-output param is refused after the value read; a press keys', async () => {
+    const asset = gestureAsset();
+    const p1 = asset.tracks.find((t) => t.id === 'p1')!;
+    if (p1.kind !== 'param') throw new Error('p1');
+    p1.param = 'panic.mode';
+    const docs = docsWith(asset);
+    const base = props(docs);
+    const edit: TimelineEdit = {
+      ...base.edit!,
+      readValues: () => Promise.resolve({ live: false, liveEntity: () => null, params: null }),
+    };
+    act(() => root.render(<TimelineView {...base} edit={edit} />));
+    act(() => tid('timeline-row-param:p1').click());
+    const before = timelineDoc(docs, 'a');
+    let answer: unknown;
+    act(() => void (answer = runFromApi(() => getTimelinePanel()!.addKey())));
+    await act(async () => {
+      await expect(answer).rejects.toMatchObject({ apiError: { code: 'disabled' } });
+    });
+    expect(timelineDoc(docs, 'a')).toBe(before);
+    await act(async () => tid('timeline-add-key').click());
+    expect(timelineDoc(docs, 'a')).not.toBe(before);
   });
 
   it('+ Key in Play takes the output live value over the curve and the document', async () => {

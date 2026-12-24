@@ -100,7 +100,12 @@ function writeProblem(s: RemoteSurface, id: string): string {
   return s.reasons.get(id) ?? 'not in the remote layout';
 }
 
-function planPreset(x: RemoteExec, name: string | undefined, warnings: string[]): RemoteStep[] {
+function planPreset(
+  x: RemoteExec,
+  name: string | undefined,
+  warnings: string[],
+  accept: (t: RemoteTarget) => boolean = () => true,
+): RemoteStep[] {
   if (name === undefined) {
     warnOnce(x, warnings, 'preset:', '[remote] preset.recall needs a name (dropped)');
     return [];
@@ -128,7 +133,7 @@ function planPreset(x: RemoteExec, name: string | undefined, warnings: string[])
     }
     const r = coerce(target.decl, v);
     if (!r.ok) warn(id, `${id}: ${r.error}`);
-    else values.push({ target, value: r.value });
+    else if (accept(target)) values.push({ target, value: r.value });
   }
   return [{ kind: 'preset', name, values }];
 }
@@ -199,11 +204,16 @@ export function planRemoteInput(x: RemoteExec, m: RemoteInputMessage): RemotePla
 
 /**
  * F5-R1 (spec-1): the plan that recalls layout preset `name` (the Mac's Remote panel / API). Run
- * it with the `'live'` source: the Mac writes like the HUD, not like the phone.
+ * it with the `'live'` source: the Mac writes like the HUD, not like the phone. `accept` false = the
+ * caller leaves that value out (and says so itself).
  */
-export function planRemotePreset(x: RemoteExec, name: string): RemotePlan {
+export function planRemotePreset(
+  x: RemoteExec,
+  name: string,
+  accept?: (t: RemoteTarget) => boolean,
+): RemotePlan {
   const warnings: string[] = [];
-  return { stale: false, steps: planPreset(x, name, warnings), warnings };
+  return { stale: false, steps: planPreset(x, name, warnings, accept), warnings };
 }
 
 export type RemoteRunHooks = {

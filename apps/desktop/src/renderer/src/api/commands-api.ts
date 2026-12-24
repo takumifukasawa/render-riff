@@ -10,7 +10,8 @@
  * is really going ahead (after its folder browser and questions; R704): it resolves
  * `{relaunch: true}` itself, after waiting a moment so the answer leaves first. A cancelled switch
  * answers a plain result (null), a failed one an error. `enabled` / `run` get source `api` (no
- * focus: the focus-dependent checks do not apply).
+ * focus: the focus-dependent checks do not apply). A command runs inside `runFromApi` (origin.ts), so
+ * the timeline documents refuse its edits of tracks on live-output params (S1c).
  */
 import {
   API_COMMANDS_INTERNAL,
@@ -32,6 +33,7 @@ import {
   type Command,
   type CommandRegistry,
 } from '../commands/registry';
+import { runFromApi } from './origin';
 import { registerApiHandler, type ApiHandlerRegistry } from './registry';
 
 /** Why the API refuses `cmd` whatever the state (null = allowed). */
@@ -97,7 +99,7 @@ export async function runCommandFromApi(
     const reason = disabledReasonOf(cmd);
     throw createApiError('disabled', `${p.id}: ${reason}`, { reason });
   }
-  const out = await cmd.run(p.args, 'api');
+  const out = await runFromApi(() => cmd.run(p.args, 'api'));
   // R704: a relaunching command answers `{relaunch: true}` once the switch is really going ahead
   // (the command resolves it after its dialogs and questions); a cancelled one is a plain result
   if (cmd.effects?.includes('relaunch') && isRecord(out) && out['relaunch'] === true)

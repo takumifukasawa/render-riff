@@ -13,7 +13,7 @@ import { readbackCanvas, tapCaptureService } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
 import { runRemoteTimelineOp } from '../api/output/timeline';
 import { runVfxCall } from '../api/output/vfx';
-import { recallRemotePreset, resolveInRegistries, type RemotePresetReply } from '../remote/preset';
+import { recallRemotePreset, resolveInRegistries, type RecallPreset } from '../remote/preset';
 import { getEngine } from '../engine';
 import { getMidi } from '../midi';
 import { getMidiTargetsStore, subscribeMidiTargets } from '../midi/targets-store';
@@ -52,11 +52,11 @@ export function bootOutput(): void {
   const hub = getCaptureHub();
   const remoteLayout = window.api?.remoteLayout;
   // F5-R1: the Mac recalls a remote.json preset (Remote panel `remote.preset`, API `remote.preset`)
-  const recallPreset = async (name: string): Promise<RemotePresetReply> => {
+  const recallPreset: RecallPreset = async (name, opts) => {
     const layout = await remoteLayout?.get();
     const params = service?.apiParams();
     if (!layout || !params) return { ok: false, message: 'no remote layout in this window' };
-    const r = recallRemotePreset(layout.layout, resolveInRegistries(params.registries), name);
+    const r = recallRemotePreset(layout.layout, resolveInRegistries(params.registries), name, opts);
     if (r.ok) for (const w of r.warnings) console.warn(w);
     return r;
   };
