@@ -2,12 +2,13 @@
 // host that has no GPU.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Scene } from '@render-riff/scene';
+import { removeLaneVfxLayer } from '@render-riff/vfx';
 import { createRenderHost } from '../host/render-host';
 import type { Engine } from '../engine/engine';
 import type { SketchApi } from '../../../shared/preload-api';
 import { createStage3Runtime, type Stage3RuntimeDeps } from './stage3-runtime';
 import { resetActiveField } from './field/active-field';
-import { resetActiveVfxLayer } from './vfx/active-layer';
+import { activeVfxLayer, resetActiveVfxLayer } from './vfx/active-layer';
 
 afterEach(() => {
   resetActiveVfxLayer();
@@ -104,6 +105,14 @@ it('an entity id that collides with the world params of the free particles: the 
   expect(r.readParam('vfx.free-particles.world.scale')).toBeTypeOf('number');
   expect(r.readParam('vfx.other.throttle')).toBe(0.5);
   expect(warn.mock.calls.flat().join('\n')).toContain('vfx.free-particles.world.* are reserved');
+  r.dispose();
+});
+
+it('M2e: Play restarts a view whose scene no longer has the PointCloud lane it opened with', () => {
+  const { d } = deps(); // no scene yet: the built-in lanes
+  const r = createStage3Runtime(d);
+  expect(removeLaneVfxLayer(activeVfxLayer()!, 'pointcloud')).toBe(true);
+  expect(() => r.restart()).not.toThrow();
   r.dispose();
 });
 

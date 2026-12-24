@@ -553,9 +553,11 @@ function buildStage3Runtime(
   registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows the background weight (C401: the
   // composited cameras' blend weight; manual wins).
-  let follower = laneIdsVfxLayer(layer).includes('pointcloud')
-    ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
-    : null;
+  const followPointCloud = () =>
+    laneIdsVfxLayer(layer).includes('pointcloud')
+      ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
+      : null;
+  let follower = followPointCloud();
   undo.push(() => {
     if (follower) disposeViewThrottleFollower(follower);
   });
@@ -685,10 +687,11 @@ function buildStage3Runtime(
     restart: () => {
       for (const { set, values } of startValues) applyParamValues(set, values);
       restartLaneParams(layer, laneStart);
-      // the PointCloud follower's "manual" memory: the restart's writes are not the operator's
+      // the PointCloud follower's "manual" memory: the restart's writes are not the operator's (the
+      // scene may have lost the lane since the view opened: the web player opens it before the scene)
       if (follower) {
         disposeViewThrottleFollower(follower);
-        follower = createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'));
+        follower = followPointCloud();
       }
       resetVfxLayer(layer);
       restartSceneCameras(c.cameras);
