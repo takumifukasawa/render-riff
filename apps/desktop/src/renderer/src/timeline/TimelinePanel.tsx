@@ -125,7 +125,7 @@ import {
   zoomValueAround,
   type ValueRange,
 } from './curves-nav';
-import { useDeclaredParams } from './use-declared-params';
+import { useColours, useDeclaredParams } from './use-declared-params';
 import { useLaneEdit } from './use-lane-edit';
 import { useMarkerUi } from './marker-ui';
 import { KEY_MENU_DELETE, keyMenuAction, keyMenuItems } from './key-menu';
@@ -451,7 +451,7 @@ export type TimelineEdit = {
   /** The params the output declares (null: not known yet). */
   params: readonly DeclaredParam[] | null;
   declaredIds: ReadonlySet<string> | null;
-  /** Declared params of type `color` (channel letters r / g / b / a). */
+  /** Declared params that are colours (channel letters r / g / b / a). */
   colorIds?: ReadonlySet<string> | null;
   refreshParams: () => void;
   /** The entity selected in the scene (+ Track / Rebind). */
@@ -511,6 +511,7 @@ function TimelineViewBody({
   const flattenMemo = useRef(createFlattenMemo()).current;
   const visibleMemo = useRef(createVisibleMemo()).current;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const colours = useColours(edit?.colorIds ?? null, asset, scene, director?.data);
   const roots = useMemo(
     () =>
       rowsMemo({
@@ -518,9 +519,9 @@ function TimelineViewBody({
         scene,
         director: director?.data as never,
         declaredParams: edit?.declaredIds ?? null,
-        colorParams: edit?.colorIds ?? null,
+        colorParams: colours,
       }),
-    [asset, scene, director, rowsMemo, edit?.declaredIds, edit?.colorIds],
+    [asset, scene, director, rowsMemo, edit?.declaredIds, colours],
   );
   const rows = useMemo(() => flattenMemo(roots, collapsed), [roots, collapsed, flattenMemo]);
 
@@ -1563,6 +1564,7 @@ function TimelineViewBody({
                 report={report}
                 hint={hint}
                 numberEdit={numberEdit}
+                colours={colours}
               />
             )}
           </div>
@@ -1810,7 +1812,7 @@ function TimelineViewBody({
                 onToggleCurve={(id) => setSession((c) => (c ? toggleCurveHidden(c, id) : c))}
                 selectedKeys={selectedKeyIds}
                 selection={selection.keys}
-                colorParams={edit?.colorIds ?? null}
+                colorParams={colours}
                 onSize={onSize}
                 edit={target ? laneEdit.curves : null}
                 box={laneEdit.box}

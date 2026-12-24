@@ -163,6 +163,8 @@ export type TimelineDetailProps = {
   /** RC4: a note that is not a problem (keys left alone), shown like the panel's hints. */
   hint?: (h: string) => void;
   numberEdit: NumberEdit;
+  /** The colours of the timeline (view-model-rows.ts `RowsInput.colorParams`). */
+  colours?: ReadonlySet<string> | null;
 };
 
 /** EE2b: the easing popover's field (the Select it came from) and the easing it edits. */
@@ -184,6 +186,7 @@ export function TimelineDetail({
   report,
   hint,
   numberEdit,
+  colours,
 }: TimelineDetailProps) {
   const apply = (ops: DocOp[], label: string) => report(target.apply(ops, label));
   // EE2b: the popover stays while its easing exists and the selection still shows its field
@@ -436,7 +439,7 @@ export function TimelineDetail({
       kind={detail.kind}
       name={
         detail.kind === 'key'
-          ? `${keyCurveName(asset, detail.ref)} @ ${frames(detail.tick)}`
+          ? `${keyCurveName(asset, detail.ref, colours)} @ ${frames(detail.tick)}`
           : `${detail.refs.length} keys`
       }
     >

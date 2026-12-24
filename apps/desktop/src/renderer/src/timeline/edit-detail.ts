@@ -345,10 +345,14 @@ export function tangentFieldOps(
 }
 
 /** The name of the curve a key is on, as the rows show it (`Position x`); the curve id when it does not resolve. */
-export function keyCurveName(asset: TimelineAsset, ref: KeyRef): string {
+export function keyCurveName(
+  asset: TimelineAsset,
+  ref: KeyRef,
+  colours?: ReadonlySet<string> | null,
+): string {
   const found = resolveKeyRef(asset, ref);
   const track = asset.tracks.find((t) => t.id === ref.trackId);
   const curve = found?.clip.curves?.[found.curveIndex];
   if (!track || !curve || (track.kind !== 'property' && track.kind !== 'param')) return ref.curve;
-  return curveRowLabel(track, curve);
+  return curveRowLabel(track, curve, colours);
 }

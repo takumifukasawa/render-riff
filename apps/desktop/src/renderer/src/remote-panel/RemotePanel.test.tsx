@@ -16,6 +16,7 @@ vi.mock('../host/engine-client', () => ({
   useEngineEvent: (t: string) =>
     t === 'remote.state' ? remote : t === 'stage3.open' ? { open: stage3Open } : null,
   subscribeLatest: () => () => {},
+  latestEvent: () => null,
   getEngineClient: () => ({
     send: (m: unknown) => sent.push(m) > 0,
     request: (t: string, req: unknown) => {
