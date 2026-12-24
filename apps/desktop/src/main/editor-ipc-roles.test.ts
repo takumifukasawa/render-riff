@@ -7,6 +7,7 @@ import { CHANNELS } from '../shared/channels';
 import { defaultUiLayoutState } from '../shared/ui-layout';
 import { registerSenderRole } from './ipc-guard';
 import { rot, testEntity } from '@render-riff/scene/src/test-builders';
+import { createWriteGate } from './write-gate';
 
 /**
  * Channel-level role checks (V03): the editor-only channels are registered with `['editor']`, so the
@@ -54,8 +55,8 @@ beforeAll(async () => {
   const { projectRoot } = await import('./project');
   const { registerSceneIpc } = await import('./scene-ipc');
   registerUiLayoutIpc(() => null);
-  registerSketchIpc();
-  registerSceneIpc(projectRoot);
+  registerSketchIpc(createWriteGate());
+  registerSceneIpc(projectRoot, createWriteGate());
   const { registerPlaySettingsIpc } = await import('./play-settings-ipc');
   registerPlaySettingsIpc(() => outputWin as never);
   const { registerChromeIpc } = await import('./chrome-ipc');

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defaultScene } from '@render-riff/scene';
 import { CHANNELS } from '../shared/channels';
 import { registerSenderRole } from './ipc-guard';
+import { createWriteGate } from './write-gate';
 
 /**
  * PJ01: every project-file IPC is rooted at the one `projectRoot()`, and no payload makes any of
@@ -54,8 +55,8 @@ beforeAll(async () => {
   const { registerUiLayoutIpc } = await import('./ui-layout-ipc');
   expect(projectRoot()).toBe(project);
   await openProjectAtStart();
-  registerSketchIpc();
-  registerSceneIpc(projectRoot);
+  registerSketchIpc(createWriteGate());
+  registerSceneIpc(projectRoot, createWriteGate());
   registerUiLayoutIpc(projectRoot);
 });
 afterAll(() => rmSync(base, { recursive: true, force: true }));
