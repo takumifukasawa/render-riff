@@ -129,7 +129,7 @@ M1b 以降の入口は、着手する前に埋める。
 | M2b-3 | 値を保存していない mesh の基準値を、使っているマテリアルから取る（timeline、script、Inspector）。Inspector でマテリアルを選ぶ行と、宣言した param の行。`+ Track` と Keep after Stop の対応 | ファイルの値を持つマテリアルの mesh で、1 チャンネルだけキーを打っても残りはファイルの値のまま。Stop でファイルの値に戻る。Inspector でマテリアルを変えると絵が変わる | M1c、M2b |
 | M2c | **済み（2026-12-24）。** マテリアルの GLSL を Code タブで編集する。`scene.surface` の移行と廃止 | 編集済みの `surface.glsl` を持つプロジェクトの見た目が開いた前後で同じ（`functionFiles` で改名済みの場合も）。同梱サンプルでは `default.material.json` が作られない | M2b |
 | M2d | `material.*` の API、rename / delete の参照 | API だけでマテリアルを作ってメッシュに付けられる。改名してもシーンの参照が切れない | M2b |
-| M2e | web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
+| M2e | **済み（2026-12-24）。** web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
 | M3 | マテリアルのファイルの編集 UI、MIDI の割り当て | 計画は M2 の試用後に書く | M2 |
 | M4 | SDF への適用、テクスチャ（G4b） | 別に設計する | M2 |
 
@@ -187,3 +187,5 @@ M2b は 2 つに分け、どちらも済み（2026-12-24）。M2b-1: ファイ�
 - 2026-12-24: M2c の決定。移行したプロジェクトの `project.json` に `settings.surfaceMigrated` を書く（無いと、`default.material.json` を消しても次の起動でまた作られる）。`materials/` に `*.material.json` が 1 つでもあれば移行しない（`surface.glsl` を別のマテリアルのシェーダーとして編集したとき、全メッシュの見た目が変わるのを防ぐ）。
 - 残り: `fragmentSurface` テンプレート（`crates/**`、`packages/shader-compiler-wasm`）はアプリから使われなくなった。別に消す。
 - 残り: `timeline.spec.ts` の C4（音の開始時刻）が M1c の検査の外で 2 回落ちた。`stage4` を取り込んだ後は 3 回とも通過。原因は未特定。
+- 2026-12-24: M2e（4c85bc49）を `stage4` に取り込んだ。player は開始のクリックの後、`export.ready` が揃うまで（最大 10 秒）開始画面を "loading" のまま残してから再生する（組み込みの質感で描かれるコマを見せないため）。M2d は、同じ構造の `post.*` の API（G5 P4）のマージ後に、その共通部分を使って作る。
+- 残り: Safari で、この待ちの後に timeline の音が鳴るかは未確認。script だけが実行時に名指しするマテリアルは書き出されない（SDF map と同じ）。
