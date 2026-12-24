@@ -4,6 +4,7 @@ import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
 import type { FolderWatchHandlers, SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
+import type { MaterialsReport } from './protocol/material-report';
 import {
   applyMaterial,
   changedMaterialFile,
@@ -94,6 +95,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
   const applied = new Map(Object.entries(o.restored ?? {}));
   const user = new Set<string>();
   const shaders: string[][] = [];
+  const reports: MaterialsReport[] = [];
   let clock = 0;
   let watching: FolderWatchHandlers | undefined;
   let restored!: () => void;
@@ -134,7 +136,10 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     onAutoApplied: (id, text) => void applied.set(id, text),
     onReleased: (id) => void applied.delete(id),
     now: () => clock,
-    onShaders: (files) => void shaders.push([...files]),
+    onChange: (now) => {
+      reports.push(now);
+      if (now.files.join() !== (shaders.at(-1)?.join() ?? '')) shaders.push(now.files);
+    },
   });
   /** Frames until nothing is in flight. */
   const settle = async () => {
@@ -154,6 +159,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     applied,
     user,
     shaders,
+    reports,
     settle,
     restored,
     advance: (ms: number) => void (clock += ms),
@@ -340,6 +346,46 @@ describe('material files (M2b)', () => {
     syncMaterials(t.m, []);
     await t.settle();
     expect(t.shaders.at(-1)).toEqual([]);
+  });
+
+  it('M2b-3: tells state, values, declaration and the files of the project, on a change only', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl', values: { roughness: 0.3, nope: 1 } }),
+      'other.material.json': json('other'),
+      's.glsl': STRIPES,
+    });
+    const end = watchMaterials(t.m);
+    t.watching()!.onFiles([...t.disk].map(([file, text]) => ({ file, text })));
+    syncMaterials(t.m, ['a', 'gone', 'default']);
+    await t.settle();
+    const last = () => t.reports.at(-1)!;
+    const of = (id: string) => last().materials.find((m) => m.id === id)!;
+    expect(last().project).toEqual(['a', 'other']);
+    expect(of('a')).toMatchObject({
+      ...{ state: 'ok', problem: null, shader: 's.glsl' },
+      declaration: { params: [{ name: 'width' }] },
+    });
+    expect(Object.keys(of('a').values).sort()).toEqual(['roughness', 'width']);
+    expect(of('gone')).toMatchObject({ state: 'missing', declaration: null, values: {} });
+    expect(of('gone').problem).toMatch(/no such file/);
+    // no default.material.json: the built-in material, which has no declared params
+    expect(of('default')).toMatchObject({ state: 'missing', problem: null });
+    expect(of('default')).not.toHaveProperty('declaration');
+    expect(structuredClone(last())).toEqual(last());
+
+    const told = t.reports.length;
+    await t.settle();
+    expect(t.reports).toHaveLength(told);
+    t.change('a.material.json', json('a', { shader: 's.glsl', values: { roughness: 0.9 } }));
+    await t.settle();
+    expect(t.reports).toHaveLength(told + 1);
+    expect(of('a').values['roughness']).toBe(0.9);
+    // a file no mesh names: only the list changes
+    t.add('new.material.json', json('new'));
+    t.remove('other.material.json');
+    await t.settle();
+    expect(last().project).toEqual(['a', 'new']);
+    end();
   });
 
   it('a missing GLSL file is reported once and read again when a material names it anew', async () => {

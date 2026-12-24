@@ -1495,7 +1495,11 @@ describe('engine service last-good restore (R401)', () => {
     // M2c: a window that connects learns the GLSL files
     const editor = connectEditor(s.endpoint);
     await tick();
-    expect(editor.last('material.files')).toEqual({ type: 'material.files', files: ['s.glsl'] });
+    expect(editor.last('material.files')).toMatchObject({
+      files: ['s.glsl'],
+      materials: [{ id: 'a', state: 'ok', shader: 's.glsl' }],
+      project: ['a'],
+    });
     // a restored material text is no unsaved draft (its file runs); one the editor applied is
     const applied = new Map([
       ['material.s', 'text'],

@@ -60,6 +60,7 @@ import type { PanicMode } from './panic';
 import type { PlayRequest, PlayTarget } from '../play/play-mode';
 import type { HostStats } from './render-host';
 import type { GraphDescribe } from './protocol/graph-describe';
+import type { MaterialsReport } from './protocol/material-report';
 import type { RenderResolutionPreset } from './render-resolution';
 
 /** Stage-3 view input (keys already classified by the pure predicates in stage3/view/input.ts). */
@@ -870,10 +871,11 @@ export type EngineEvent =
    */
   | { type: 'sources.current'; sources: Record<string, string> }
   /**
-   * M2c: the GLSL files (names inside `materials/`) the materials in use name: on a change and to
-   * every window that connects. The editor lists a function `material.<name>` for each.
+   * M2c / M2b-3: the materials in use, the GLSL files (names inside `materials/`) they name, and
+   * the project's material files: on a change and to every window that connects. The editor lists a
+   * function `material.<name>` for each GLSL file, and shows a mesh's values from its material.
    */
-  | { type: 'material.files'; files: string[] }
+  | ({ type: 'material.files' } & MaterialsReport)
   /**
    * G3-1b: effect `name` finished a change (apply / undo / redo / create / a file changed outside
    * the app), after its lanes were rebuilt: `vfx.get` already has the new `build`. `rev` = the

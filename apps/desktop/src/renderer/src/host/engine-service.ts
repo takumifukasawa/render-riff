@@ -93,6 +93,7 @@ import {
   watchMaterials,
   type MaterialsStats,
 } from './material-files';
+import type { MaterialsReport } from './protocol/material-report';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
 import type { CustomModules, EffectDef } from '@render-riff/vfx';
 import { createFreeApplyCompile } from './free-particles-apply';
@@ -641,9 +642,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // M2b: the material files the scene's meshes name, and one pipeline per GLSL file those name
   // (function ids `material.<name>`). The file on disk wins over the restored last-good text, which
   // stays when the file's does not compile.
-  let materialShaders: string[] = [];
-  const emitMaterialShaders = () =>
-    endpoint.emit({ type: 'material.files', files: materialShaders });
+  let materialsNow: MaterialsReport = { files: [], materials: [], project: [] };
+  const emitMaterials = () => endpoint.emit({ type: 'material.files', ...materialsNow });
   const materials = slotDeps
     ? createMaterials({
         ...slotDeps,
@@ -653,9 +653,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           ctx.applied.delete(id);
           ctx.userApplied.delete(id);
         },
-        onShaders: (files) => {
-          materialShaders = [...files];
-          emitMaterialShaders();
+        onChange: (now) => {
+          materialsNow = now;
+          emitMaterials();
         },
       })
     : null;
@@ -1668,7 +1668,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitMidi();
     remoteFeed?.snapshot(); // F5-7
     emitSources();
-    emitMaterialShaders();
+    emitMaterials();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
     if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02
