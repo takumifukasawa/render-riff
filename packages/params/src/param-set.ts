@@ -281,8 +281,10 @@ export function resetParams<Ds extends readonly ParamDecl[]>(
  * everything holding the set (the registry namespace, MIDI / timeline bindings by id, listeners,
  * UI) keeps working. A param whose id and declared default are unchanged keeps its live value
  * (when it still fits the new declaration); a new param, or one whose default changed (the file
- * was edited), takes the new default. Holds of removed params are dropped. Listeners hear the
- * changed values of params present before and after. The schema id must stay the same.
+ * was edited), takes the new default. Of a held param that is the hold's base: its shown value stays
+ * (brought into the new declaration), so no frame between two writes of a timeline shows the base.
+ * Holds of removed params are dropped. Listeners hear the changed values of params present before
+ * and after. The schema id must stay the same.
  */
 export function reschemaParamSet(
   p: ParamSet<readonly ParamDecl[]>,
@@ -296,16 +298,15 @@ export function reschemaParamSet(
   const reset: string[] = [];
   for (const d of schema.params) {
     const o = old.get(d.id);
-    const live = o && sameValue(o.default, d.default) ? coerce(d, prev[d.id]) : null;
-    if (live?.ok) {
-      next[d.id] = live.value;
-      carried.push(d.id);
-    } else {
-      next[d.id] = coerceOrThrow(d, d.default);
-      if (o) reset.push(d.id);
-      const h = p.holds.get(d.id);
-      if (h) h.base = next[d.id]!;
-    }
+    const h = p.holds.get(d.id);
+    // of a held param this is the base: the shown value is the holder's, and stays (M3a)
+    const live = o && sameValue(o.default, d.default) ? coerce(d, h ? h.base : prev[d.id]) : null;
+    const value = live?.ok ? live.value : coerceOrThrow(d, d.default);
+    if (live?.ok) carried.push(d.id);
+    else if (o) reset.push(d.id);
+    const shown = h ? coerce(d, prev[d.id]) : null;
+    next[d.id] = shown?.ok ? shown.value : value;
+    if (h) h.base = value;
   }
   for (const id of p.holds.keys()) if (!schema.get(id)) p.holds.delete(id);
   (p as { schema: ParamSchema<readonly ParamDecl[]> }).schema = schema;

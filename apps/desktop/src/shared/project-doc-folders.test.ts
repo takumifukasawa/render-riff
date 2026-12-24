@@ -60,10 +60,9 @@ describe('the params of a post file (G5P4)', () => {
     expect(renamedParams(item)).toEqual({ from: 'post.a.', to: 'post.b.' });
     expect(renamedParams(rename('post/a.glsl', 'post/b.glsl'))).toBeNull();
     expect(docOfParam('post.a.mix')).toBe('post/a.post.json');
-    // a material has no live params: tracks on `params.<x>` are the entity's
-    expect(
-      renamedParams(rename('materials/a.material.json', 'materials/b.material.json')),
-    ).toBeNull();
+    const material = rename('materials/a.material.json', 'materials/b.material.json');
+    expect(renamedParams(material)).toEqual({ from: 'material.a.', to: 'material.b.' }); // M3a
+    expect(docOfParam('material.a.roughness')).toBe('materials/a.material.json');
     expect(docOfParam('post.exposure')).toBeNull(); // a built-in param
     expect(docOfParam('bloom.a.mix')).toBeNull();
     const track = (id: string, param: string) => ({ id, kind: 'param' as const, param, clips: [] });

@@ -62,6 +62,15 @@ describe('renameTimelines (G5P4)', () => {
     });
   });
 
+  it('M3a: the tracks on a material`s live params move with its file', async () => {
+    const t = setup({ show: asset('material.a.roughness', 'material.ab.roughness') });
+    const renamed = { from: 'materials/a.material.json', to: 'materials/b.material.json' };
+    expect((await renameTimelines(t.docs, renamed)).updated).toEqual([{ name: 'show', count: 1 }]);
+    expect(timelineDoc(t.docs, 'show')).toEqual(
+      asset('material.b.roughness', 'material.ab.roughness'),
+    );
+  });
+
   it('the panel says what followed; a Delete says who uses the file and that it will be missing', () => {
     const out = renameOutcome({
       ...item,

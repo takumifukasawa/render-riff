@@ -3,6 +3,7 @@ export * from './catalogue';
 export * from './profiles';
 export * from './coverage';
 export * from './post';
+export * from './declared-param-decls';
 export * from './post-file';
 export * from './lighting';
 export * from './shadow';

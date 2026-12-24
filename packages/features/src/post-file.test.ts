@@ -179,9 +179,9 @@ describe('values against the declaration', () => {
       "param range: min > max (it keeps the file's value)",
     ]);
     expect(r.slots.slice(4)).toEqual([
-      { id: 'box_x', offset: 4, fixed: 1 },
-      { id: '_low', offset: 5, fixed: 2 },
-      { id: 'range', offset: 6, fixed: 3 },
+      { id: 'box_x', name: 'box_x', offset: 4, fixed: 1 },
+      { id: '_low', name: '_low', offset: 5, fixed: 2 },
+      { id: 'range', name: 'range', offset: 6, fixed: 3 },
     ]);
     expect(() => defineParams('post.a', r.decls)).not.toThrow();
   });

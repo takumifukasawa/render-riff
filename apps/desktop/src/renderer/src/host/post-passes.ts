@@ -23,6 +23,7 @@
  * frame, before the graph runs. Plain data + functions.
  */
 import {
+  type DeclaredParamSlot,
   isPostShaderFile,
   MAX_POST_FILES,
   parsePostFile,
@@ -33,17 +34,8 @@ import {
   type PostFile,
   type PostFileDeclaration,
   type PostFilePoint,
-  type PostParamSlot,
 } from '@render-riff/features';
-import {
-  createParamSet,
-  defineParams,
-  reschemaParamSet,
-  resetParams,
-  setParamAny,
-  type ParamSet,
-  type ParamValue,
-} from '@render-riff/params';
+import { defineParams, resetParams, type ParamValue } from '@render-riff/params';
 import {
   graphErrors,
   resetGraphPass,
@@ -89,7 +81,13 @@ import {
 } from './file-slots';
 import { movedFileSlot } from './file-slot-rename';
 import { reportMisnamed } from './misnamed-files';
-import { addPostPassSet, notePostPassSets, type PostParams } from './post-params';
+import {
+  dropFileParams,
+  resumeFileParam,
+  takeFileParams,
+  type FileParams,
+} from './file-param-sets';
+import type { PostParams } from './post-params';
 
 /** A pass names one GLSL file, so the passes cannot need more. */
 export const MAX_POST_SHADERS = MAX_POST_FILES;
@@ -113,7 +111,7 @@ const POST_SHADERS: FileSlotFamily = {
   reuseSlots: true,
 };
 
-type PostEntry = {
+type PostEntry = FileParams & {
   readonly id: string;
   /** The newest file that parsed. */
   file: PostFile | null;
@@ -121,10 +119,8 @@ type PostEntry = {
   live: PostFile | null;
   /** What `params` and `slots` were made from. */
   madeOf: { live: PostFile; declaration: PostFileDeclaration | null } | null;
-  params: ParamSet | null;
-  removeParams: () => void;
   /** Where each param goes among the user floats. */
-  slots: readonly PostParamSlot[];
+  slots: readonly DeclaredParamSlot[];
   readonly packed: Float32Array;
   /** The options of the graph pass; `history` is set and taken away here. */
   readonly options: UserPostPassOptions;
@@ -400,13 +396,11 @@ function packParams(e: PostEntry): Float32Array {
   return packed;
 }
 
-const paramIds = (set: ParamSet): string[] => set.schema.params.map((p) => `${set.id}.${p.id}`);
-
 function removeEntry(self: PostPasses, e: PostEntry): void {
   e.pass?.remove();
   removePostHistory(self.histories, e.id);
-  e.removeParams();
-  if (e.params) self.d.onParamsGone?.(paramIds(e.params));
+  const gone = dropFileParams(e);
+  if (gone.length > 0) self.d.onParamsGone?.(gone);
   showProblems(self, e, []);
   self.entries.delete(e.id);
 }
@@ -558,34 +552,13 @@ function makeParams(
 ): void {
   const { decls, slots, problems } = postParamDecls(live, declaration);
   const schema = defineParams(`post.${e.id}`, decls);
-  const before = e.params ? paramIds(e.params) : [];
-  if (e.params) {
-    reschemaParamSet(e.params, schema);
-    notePostPassSets(self.d.params);
-  } else {
-    e.params = createParamSet(schema);
-    e.removeParams = addPostPassSet(self.d.params, e.params);
-  }
-  const now = paramIds(e.params);
-  const lost = before.filter((id) => !now.includes(id));
+  const { set, added, lost } = takeFileParams(self.d.params, e, schema);
   if (lost.length > 0) self.d.onParamsGone?.(lost);
-  if (e.fromStart) for (const id of now) if (!before.includes(id)) resumeValue(self, e.params, id);
+  if (e.fromStart) for (const id of added) resumeFileParam(self.saved, set, id);
   e.madeOf = { live, declaration };
   e.slots = slots;
   e.packed.fill(0);
   e.ignored = problems.map((p) => (p.startsWith('values.') ? `${p} (this value is ignored)` : p));
-}
-
-/** The value the previous page had for this param (once). */
-function resumeValue(self: PostPasses, set: ParamSet, id: string): void {
-  const v = self.saved.get(id);
-  if (v === undefined) return;
-  self.saved.delete(id);
-  try {
-    setParamAny(set, id.slice(set.id.length + 1), v);
-  } catch (err) {
-    console.warn(`[post] session value ${id}: ${String(err)}`);
-  }
 }
 
 const readsPrev = (e: PostEntry): boolean => e.madeOf?.declaration?.reads.includes('prev') ?? false;
