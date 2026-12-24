@@ -262,7 +262,11 @@ test('G1c: an AI makes an effect over MCP (no file to start from) and it draws; 
       columns: [{ stage: 'update', id: 'twice' }],
     });
     const seen = table.rows.filter((r) => r.state === 'alive' && r.values[0] !== null);
-    expect(seen.length).toBeGreaterThan(0);
+    const rowsSeen = table.rows.map((r) => [r.slot, r.state, r.born, r.age, r.values[0]]);
+    expect(
+      seen.length,
+      `frame ${table.frame}, alive ${table.alive}, stride ${table.stride}, rows [slot, state, born, age, value]: ${JSON.stringify(rowsSeen)}`,
+    ).toBeGreaterThan(0);
     for (const r of seen) {
       expect(r.values[0]).toBeCloseTo(2 * (r.age as number), 4);
       expect(r.age as number).toBeLessThanOrEqual(r.lifetime as number);

@@ -15,6 +15,12 @@ Entries below use one heading per item (date + title).
 ## 2026-12-24 A rename while the shader compiler is down leaves the function without a source (read only, not reproduced)
 - `apps/desktop/src/renderer/src/host/file-slot-rename.ts` `renameFileSlot`: when the apply of the moved text ends in `host-error`, the new id stays in `userApplied`, so the renamed file is not read, and `applied` has no text for it. That SDF map, material or post pass does not run until it is applied or saved again. SDF maps did the same before F4R.
 
+## 2026-12-24 vfx-api.spec "G1c": `vfx.sample` showed no living particle with a value, seen once (cause not proven)
+- `harness check --full` on cfc09b92 (load 31 to 35, another project's e2e running): pass=24 fail=1. The table answered `ok`, but none of its rows was `alive` with a value (`seen.length` 0). The spec passed alone right after. The rows of the failed run were not recorded.
+- Possible cause: the table reads up to 32 fixed slots (`packages/vfx/src/probe.ts`), and the particles alive at that step can all be in other slots. The API text allows dead and empty rows ("call again", `reselect`); the test reads once.
+- Next time: the failure now prints frame, alive, stride and every row. Rows dead or empty while `alive` > 0 = that cause: let the test call again, as the API text says. Rows alive with the value null = the update kernel did not write them: a bug in the probe.
+- Same run: `timeline.spec.ts` "slice C ... @timing" timed out once (30 s wait) and passed in the automatic second run.
+
 ## 2026-12-24 stage3.spec T315 failed once in a full run (cause unknown)
 - `harness check --full` on cf72ae55: 337 e2e passed, T315 failed: at least the first five frames after stop -> play of `rotlock.rrclip` were `landscapeLeft` / `pose` (the old clip's orientation). The same commit passed 3/3 with `stage3.spec.ts` alone.
 - docs/learnings.md 2026-11-29 (F407) describes one late frame of the old clip; the test waits for that since (`stopAndDrain`). Five frames in a row do not fit that cause.
