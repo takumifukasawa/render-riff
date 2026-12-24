@@ -1,15 +1,21 @@
 // F6-3: the output's compile record -> the export's shader table (key -> WGSL) and its problems.
 import { describe, expect, it } from 'vitest';
+import type { CompiledVfxModule, CustomModules, EffectDef } from '@render-riff/vfx';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
 import { shaderKey } from '../../../../shared/export/shader-table';
+import { resetActiveVfxLayer, seedLaneEffect } from '../../stage3/vfx/active-layer';
 import { effectModulesLoader, moduleCompilerOf } from '../../stage3/vfx/module-files';
+import { createVfxDocs, type VfxDocsDeps } from '../../stage3/vfx/vfx-docs';
+import { setFreeLaneRun } from '../free-particles-source';
 import {
+  MODULE_KEEP,
   createCompileRecord,
   forgetCompiles,
   notAppliedProblems,
   recordingCompile,
   shaderTableOf,
 } from './compile-record';
+import { modulesInUse } from './compile-record-in-use';
 
 const BAD = 'BROKEN';
 const diag = { stage: 'parse' as const, message: 'expected ;', location: null };
@@ -183,6 +189,55 @@ describe('compile record (F6-3)', () => {
     await first;
     const { table } = await shaderTableOf(rec);
     expect(Object.values(table).map((e) => e.text)).toEqual(['wgsl(new)']);
+  });
+});
+
+describe('compile record: the bound on module entries (RD1 M3)', () => {
+  const compiled = { entry: 'x' } as unknown as CompiledVfxModule;
+
+  it('keeps what a running effect uses, however many newer texts were compiled', async () => {
+    // effect B: a module file and an expression, compiled once when it was opened
+    let running: CustomModules[] = [
+      new Map([
+        ['lift', { path: 'lift.glsl', source: 'B lift', compiled }],
+        ['a_b.size', { path: 'a_b.size', source: 'B size', compiled }],
+      ]),
+    ];
+    const rec = createCompileRecord(() => running);
+    const compile = recordingCompile(rec, fakeCompile);
+    await compile(req('vfx', 'vfxModule:lift', 'B lift'));
+    await compile(req('vfx', 'vfxModule:xp_3_a_b_size', 'B size'));
+    // same text, another entry id: not what runs
+    await compile(req('vfx', 'vfxModule:other', 'B lift'));
+    const editA = async (from: number) => {
+      for (let i = from; i < from + MODULE_KEEP + 10; i++)
+        await compile(req('vfx', 'vfxModule:m', `A ${i}`, i));
+    };
+    await editA(0);
+    const ids = async () => Object.values((await shaderTableOf(rec)).table).map((e) => e.id);
+    expect(await ids()).toEqual(expect.arrayContaining(['lift', 'xp_3_a_b_size']));
+    expect(await ids()).not.toContain('other');
+    expect(rec.modules.size).toBe(MODULE_KEEP + 2);
+    // no longer in use: they count and go like any other text
+    running = [];
+    await editA(1000);
+    expect(await ids()).not.toContain('lift');
+    expect(rec.modules.size).toBe(MODULE_KEEP);
+  });
+
+  it('modulesInUse: the stage-3 effects, the free lanes and the effect documents', () => {
+    const [seeded, free, doc] = ['seeded', 'free', 'doc'].map(
+      (source): CustomModules => new Map([['m', { path: 'm.glsl', source, compiled }]]),
+    );
+    resetActiveVfxLayer();
+    seedLaneEffect('mine', { id: 'mine' } as EffectDef, seeded);
+    setFreeLaneRun({ def: { id: 'free' } as EffectDef, modules: free! });
+    const docs = createVfxDocs({} as VfxDocsDeps);
+    docs.files.set('d', { name: 'd', history: null, problems: [], modules: doc!, build: null });
+    expect(modulesInUse(docs)).toEqual([seeded, free, doc]);
+    expect(modulesInUse(null)).toEqual([seeded, free]);
+    setFreeLaneRun(null);
+    resetActiveVfxLayer();
   });
 });
 

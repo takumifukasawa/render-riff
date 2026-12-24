@@ -261,6 +261,7 @@ import {
   forgetCompiles,
   shaderTableOf,
 } from './engine-service/compile-record';
+import { modulesInUse } from './engine-service/compile-record-in-use';
 import { setModuleCompile } from '../stage3/vfx/module-files';
 import { captureFrameRenderHost, captureTransferList, passUserFunctions } from './frame-capture';
 import { describeGraphRenderHost, graphDescribeOf } from './graph-describe';
@@ -562,7 +563,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // --- stage-1 apply controller ------------------------------------------------------------
   const compiler = d.compiler;
   // F6-3: every compile the output sends goes through one recording wrapper (export.shaders)
-  const compileRecord = createCompileRecord();
+  const compileRecord = createCompileRecord(() => modulesInUse(getVfxDocs()));
   const compile = compiler ? recordingCompile(compileRecord, (req) => compiler.compile(req)) : null;
   setModuleCompile(compile);
   /** RX1: the start restore runs / the project's own free-particles effect is still to be sent. */
