@@ -343,6 +343,19 @@ export async function releaseGoneFileSlots(
   return gone;
 }
 
+/**
+ * The file of this family a compile was for (null: another function's, also one a project keeps in
+ * this folder: the grade as `post/my-grade.glsl`).
+ */
+export function compiledFileOf(
+  { family }: FileSlots,
+  t: { sketchPath: string; fragmentId: string },
+): string | null {
+  const file = t.sketchPath.slice(family.folder.length + 1);
+  const mine = t.sketchPath === `${family.folder}/${file}` && family.isFile(file);
+  return mine && family.fragmentIdOf(file) === t.fragmentId ? file : null;
+}
+
 /** The scene references `files`: create their slots; auto-load the ones nobody applied. */
 export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
   const { family, d } = self;

@@ -1477,7 +1477,10 @@ describe('engine service last-good restore (R401)', () => {
     type Folder = keyof typeof FOLDERS;
     const folders = Object.keys(FOLDERS) as Folder[];
 
-    async function start(sources: Record<string, string>) {
+    async function start(
+      sources: Record<string, string>,
+      functionFiles: Record<string, string> = {},
+    ) {
       for (const [k, v] of Object.entries({
         GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 },
         GPUBufferUsage: { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 },
@@ -1508,7 +1511,7 @@ describe('engine service last-good restore (R401)', () => {
           if (t === undefined) throw new Error('ENOENT');
           return t;
         },
-        functionFiles: async () => ({}),
+        functionFiles: async () => functionFiles,
         save: async () => {},
         onExternalChange: () => () => {},
         watchFolder: (folder: string, on: FolderWatchHandlers) => {
@@ -1636,6 +1639,42 @@ describe('engine service last-good restore (R401)', () => {
         const built = slots.builds;
         await s.frames();
         expect(slots.builds).toBe(built);
+        s.service.dispose();
+      },
+    );
+
+    it.each([
+      ['post.grade', 'post/my-grade.glsl', 'grade'],
+      ['post.fullpass', 'sdf/my-full.glsl', 'fragmentPass'],
+    ])(
+      'S1: %s kept in %s: an unsaved edit and a failed compile go on blocking',
+      async (id, path, fragmentId) => {
+        const s = await start({}, { [id]: path });
+        const [folder, file] = path.split('/') as [Folder, string];
+        s.change(folder, file, 'saved');
+        const user = s.host as unknown as { user: Record<string, { apply: unknown }> };
+        for (const slot of Object.values(user.user))
+          slot.apply = async (_wgsl: string, revision: number) => ({
+            status: 'applied',
+            revision,
+            timings: { moduleMs: 0, pipelineMs: 0, firstFrameAt: null },
+          });
+        const apply = (text: string) => s.client.request('function.apply', { id, text });
+        expect(await apply('edited')).toMatchObject({ status: 'applied' });
+        const notApplied = expect.objectContaining({
+          type: 'not-applied',
+          functionId: id,
+          file: path,
+        });
+        expect(await s.problems()).toContainEqual(notApplied);
+        // its file is gone: still a problem, not a source to forget
+        s.change(folder, file, null);
+        expect(await s.problems()).toContainEqual(notApplied);
+        await apply('broken');
+        const failed = { type: 'compile-failed', kind: 'slot', id: fragmentId };
+        expect(await s.problems()).toEqual(
+          expect.arrayContaining([notApplied, expect.objectContaining(failed)]),
+        );
         s.service.dispose();
       },
     );

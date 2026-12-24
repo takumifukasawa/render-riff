@@ -83,6 +83,7 @@ import {
   type SdfMapsStats,
 } from './sdf-maps';
 import {
+  compiledFileOf,
   releaseGoneFileSlots,
   restoreFileSlots,
   type FileSlots,
@@ -1073,30 +1074,35 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const forgetGoneSources = async (): Promise<void> => {
     let forgot = false;
     for (const slots of slotFamilies()) {
-      for (const file of await releaseGoneFileSlots(slots, ctx.applied.keys())) {
-        forgetCompiles(compileRecord, `${slots.family.folder}/${file}`);
-        forgot = true;
-      }
+      const gone = await releaseGoneFileSlots(slots, ctx.applied.keys());
+      if (gone.length === 0) continue;
+      forgot = true;
+      forgetCompiles(compileRecord, (t) => {
+        const file = compiledFileOf(slots, t);
+        return file !== null && gone.includes(file);
+      });
     }
     if (forgot) void saveLastGood();
   };
-  const sourceInUse = (source: string): boolean => {
-    const slash = source.indexOf('/');
-    const slots = slotFamilies().find((x) => x.family.folder === source.slice(0, slash));
-    const file = source.slice(slash + 1);
-    return !slots || !slots.family.isFile(file) || slots.referenced.has(file);
-  };
+  // by the function, not by the path: a fixed one (the grade) always counts, wherever its file is
+  const inUse = (fileIn: (slots: FileSlots) => string | null): boolean =>
+    slotFamilies().every((slots) => {
+      const file = fileIn(slots);
+      return file === null || slots.referenced.has(file);
+    });
   // F6-3: the shader table of what the output runs now, and what keeps it from being exported
   endpoint.handle('export.shaders', async () => {
     await forgetGoneSources();
-    const { table, problems } = await shaderTableOf(compileRecord, sourceInUse);
+    const { table, problems } = await shaderTableOf(compileRecord, (t) =>
+      inUse((slots) => compiledFileOf(slots, t)),
+    );
     const sketch = d.sketch;
     const notApplied = sketch
       ? await notAppliedProblems(
           ctx.applied,
           (name, file) => sketch.load(name, file),
           await sketch.functionFiles().catch(() => ({})),
-          sourceInUse,
+          (id) => inUse((slots) => slots.family.fileOf(id)),
         )
       : [];
     return { table, problems: [...problems, ...notApplied] };

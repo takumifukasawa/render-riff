@@ -5,6 +5,7 @@ import { shaderKey } from '../../../../shared/export/shader-table';
 import { effectModulesLoader, moduleCompilerOf } from '../../stage3/vfx/module-files';
 import {
   createCompileRecord,
+  forgetCompiles,
   notAppliedProblems,
   recordingCompile,
   shaderTableOf,
@@ -150,6 +151,22 @@ describe('compile record (F6-3)', () => {
       'crashed',
       'utility gone',
     ]);
+  });
+
+  it('G5R S1: two functions on one path: only the one asked for is out of use or forgotten', async () => {
+    const rec = createCompileRecord();
+    const compile = recordingCompile(rec, async () => {
+      throw new Error('down');
+    });
+    for (const id of ['grade', 'post.x'])
+      await compile(req('post/x', id, 'text', 1)).catch(() => {});
+    const isX = (t: { fragmentId: string }) => t.fragmentId === 'post.x';
+    const left = async (inUse?: (t: { fragmentId: string }) => boolean) =>
+      (await shaderTableOf(rec, inUse)).problems.map((p) => 'id' in p && p.id);
+    expect(await left()).toEqual(['grade', 'post.x']);
+    expect(await left((t) => !isX(t))).toEqual(['grade']);
+    forgetCompiles(rec, isX);
+    expect(await left()).toEqual(['grade']);
   });
 
   it('ignores an older response that arrives after a newer one', async () => {
