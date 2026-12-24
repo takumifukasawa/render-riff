@@ -1015,6 +1015,12 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    // the view is in the graph from its first frame on
+    await page.waitForFunction(
+      () => window.__renderRiffTest!.graph.json()?.views.some((v) => v.name === 'game'),
+      null,
+      { timeout: 30_000 },
+    );
     const at = [
       { u: 0.25, v: 0.5 },
       { u: 0.75, v: 0.5 },
