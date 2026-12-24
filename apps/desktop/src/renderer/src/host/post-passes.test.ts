@@ -21,6 +21,7 @@ import {
   gatherTimelineParams,
   releaseTimelineParams,
 } from './engine-service/timeline-params';
+import { FILE_SLOT_RETRY_MS, restoreFileSlots } from './file-slots';
 import { createPostParams } from './post-params';
 import {
   applyPostShader,
@@ -30,6 +31,7 @@ import {
   pendingPostPasses,
   restartPostPasses,
   savePostPassValue,
+  statePostPass,
   statsPostPasses,
   watchPostPasses,
 } from './post-passes';
@@ -106,9 +108,16 @@ const fakeDevice = () =>
 const json = (id: string, rest: Record<string, unknown> = {}) =>
   JSON.stringify({ version: 1, id, shader: 's.glsl', point: 'final', ...rest });
 
-function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) {
+type Options = {
+  watchFails?: boolean;
+  now?: () => number;
+  compile?: (req: CompileRequest) => CompileResponse;
+};
+
+function setup(files: Record<string, string>, o: Options = {}) {
   const disk = new Map(Object.entries(files));
   const gpu = { device: fakeDevice() as GPUDevice | null };
+  const lost = fakeDevice();
   const graph: RenderGraph = createRenderGraph({ queues: ['post'] });
   for (const name of ['fullPass.scene', 'fullPass.post', 'gradeUser'])
     addGraphPass(graph, { name, queue: 'post' });
@@ -143,8 +152,9 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
   };
   const p = createPostPasses({
     device: () => gpu.device,
-    acquire: async () => gpu.device!,
-    compile: async (req) => compileFake(req),
+    // the lost one while the host recovers, as render-host.ts does
+    acquire: async () => gpu.device ?? lost,
+    compile: async (req) => (o.compile ?? compileFake)(req),
     onDiagnostics: (id, list) => {
       diags.set(id, list);
       for (const x of list) log.push([id, x.message]);
@@ -156,6 +166,7 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
     appliedText: (id) => applied.get(id),
     onAutoApplied: (id, text) => void applied.set(id, text),
     onReleased: (id) => void applied.delete(id),
+    ...(o.now ? { now: o.now } : {}),
     params,
     graph: () => graph,
     onParamsGone: (ids) => void goneIds.push(...ids),
@@ -169,6 +180,13 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
   watchPostPasses(p);
   return {
     p,
+    user,
+    lose: () => void (gpu.device = null),
+    /** What the engine service does once the host has a new device. */
+    recover: () => {
+      gpu.device = fakeDevice();
+      restoreFileSlots(p.slots);
+    },
     disk,
     gpu,
     graph,
@@ -469,6 +487,82 @@ describe('post passes (G5P3)', () => {
     expect(t.on()).toEqual(['a']);
     expect(t.value('post.a.amount')).toBe(9);
     expect(t.p.histories.passes.get('a')).toBe(history);
+  });
+
+  it('C1: an edit made while the device is lost wins after the recovery', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.lose();
+    t.write('s.glsl', '// params: amount=9');
+    await t.settle();
+    t.recover();
+    await t.settle();
+    expect(t.on()).toEqual(['a']);
+    expect(t.value('post.a.amount')).toBe(9);
+    expect(t.applied.get('post.s')).toBe('// params: amount=9');
+    expect(t.messages('post.s')).toEqual([]);
+  });
+
+  it('C1: the same for an apply of the user, whether it ended before the recovery or not', async () => {
+    for (const ended of [true, false]) {
+      const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+      await t.settle();
+      t.lose();
+      t.user.add('post.s');
+      const done = applyPostShader(t.p, 'post.s', '// params: amount=9')!;
+      if (ended) expect((await done).status).toBe('gpu-failed');
+      t.recover();
+      await t.settle();
+      expect([t.on(), t.value('post.a.amount'), t.messages('post.s')]).toEqual([['a'], 9, []]);
+    }
+  });
+
+  it('C1: a file that does not compile keeps its diagnostic; the last good text draws again', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.write('s.glsl', 'broken');
+    await t.settle();
+    t.lose();
+    await t.settle();
+    t.recover();
+    await t.settle();
+    expect(t.on()).toEqual(['a']);
+    expect(t.messages('post.s')).toEqual(['nope']);
+    expect(statePostPass(t.p, 'a').state).toBe('failed');
+    // broken during the loss
+    t.lose();
+    t.write('s.glsl', 'broken again');
+    await t.settle();
+    t.recover();
+    await t.settle();
+    expect([t.on(), t.messages('post.s')]).toEqual([['a'], ['nope']]);
+    // and the file as it was clears it
+    t.write('s.glsl', AMOUNT);
+    await t.settle();
+    expect(t.messages('post.s')).toEqual([]);
+  });
+
+  it('C1: the compiler host is down during the recovery: tried again, then the diagnostic goes', async () => {
+    let clock = 0;
+    let down = false;
+    const t = setup(
+      { 'a.post.json': json('a'), 's.glsl': AMOUNT },
+      {
+        now: () => clock,
+        compile: (req) =>
+          down ? { ...compileFake(req), result: null, hostError: 'down' } : compileFake(req),
+      },
+    );
+    await t.settle();
+    t.lose();
+    down = true;
+    t.recover();
+    await t.settle();
+    expect([t.on(), t.messages('post.s')]).toEqual([[], ['compiler host: down']]);
+    down = false;
+    clock += FILE_SLOT_RETRY_MS;
+    await t.settle();
+    expect([t.on(), t.messages('post.s')]).toEqual([['a'], []]);
   });
 
   it('a pass that threw gets another try when its shader is fixed', async () => {

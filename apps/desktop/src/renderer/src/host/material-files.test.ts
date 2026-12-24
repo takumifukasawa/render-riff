@@ -17,6 +17,7 @@ import {
   syncMaterials,
   watchMaterials,
 } from './material-files';
+import { restoreFileSlots } from './file-slots';
 
 const DECLARED = /params: (\w+)=([\d.]+)/;
 
@@ -457,6 +458,28 @@ describe('material files (M2b)', () => {
     await t.settle();
     expect(t.m.source.pipeline('s.glsl', next)).not.toBeNull();
     expect(t.of('a').values?.user?.get('width')).toBe(2);
+  });
+
+  it('G5R C1: a loss: an edit during it wins, a broken file keeps its diagnostic, the last good text draws', async () => {
+    const t = setup({ 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    const cycle = async (text: string) => {
+      t.gpu.device = null;
+      t.change('s.glsl', text);
+      await t.settle();
+      t.gpu.device = fakeDevice();
+      restoreFileSlots(t.m.slots);
+      await t.settle();
+      return [
+        t.applied.get('material.s'),
+        t.messages('material.s'),
+        t.m.source.pipeline('s.glsl', t.gpu.device) !== null,
+      ];
+    };
+    const edited = '// params: width=2';
+    expect(await cycle(edited)).toEqual([edited, [], true]);
+    expect(await cycle('broken')).toEqual([edited, ['nope'], true]);
   });
 
   it('over the caps: one diagnostic each; slots of unused shaders are given to new ones', async () => {

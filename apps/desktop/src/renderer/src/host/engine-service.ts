@@ -82,7 +82,12 @@ import {
   syncSdfMaps,
   type SdfMapsStats,
 } from './sdf-maps';
-import { releaseGoneFileSlots, type FileSlots, type FileSlotsDeps } from './file-slots';
+import {
+  releaseGoneFileSlots,
+  restoreFileSlots,
+  type FileSlots,
+  type FileSlotsDeps,
+} from './file-slots';
 import {
   applyMaterial,
   createMaterials,
@@ -635,6 +640,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // its file either (the file normally holds the same text): the user applies it again
         hasSource: (id) =>
           ctx.applied.has(id) || ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
+        appliedText: (id) => ctx.applied.get(id),
         onAutoApplied: (id, text) => {
           ctx.applied.set(id, text);
           void saveLastGood();
@@ -689,7 +695,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ? createMaterials({
         ...slotDeps,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
-        appliedText: (id) => ctx.applied.get(id),
         onReleased: forgetSource,
         onChange: (now) => {
           materialsNow = now;
@@ -736,7 +741,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ? createPostPasses({
         ...slotDeps,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
-        appliedText: (id) => ctx.applied.get(id),
         onReleased: forgetSource,
         onShaders: (files) => {
           postShaders = [...files];
@@ -1487,10 +1491,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
     // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
     // the restore handlers (the passes draw their defaults until the swap).
-    for (const id of [...USER_PASS_FUNCTION_IDS, ...[...ctx.applied.keys()].filter(isFileSlotId)]) {
+    for (const id of USER_PASS_FUNCTION_IDS) {
       const text = ctx.applied.get(id);
       if (text !== undefined) void applierOf(id)?.(text).catch(() => null);
     }
+    // G5R: the files' slots by themselves: an edit that arrived during the loss wins over them
+    for (const slots of slotFamilies()) restoreFileSlots(slots);
   });
 
   // --- panic action (T410): works with the editor / stage-3 view in any state --------------------

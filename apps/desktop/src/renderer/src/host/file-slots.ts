@@ -88,6 +88,18 @@ export type FileSlot = {
   changed: boolean;
   /** The text of the latest apply, whatever became of it. */
   tried: string | null;
+  /** Applies of the user that have not ended. */
+  applying: number;
+  /** A user's apply that failed because the device was lost: applied again on the new one. */
+  again: string | null;
+  /** The last-good text is still to be built on a new device (`restoreFileSlots`). */
+  restore: 'no' | 'wanted' | 'running';
+  restoreRun: number;
+  restoreAt: number;
+  restoreFailures: number;
+  /** What the controller says about the file, and whether it is about the last-good text only. */
+  shown: readonly EditorDiagnostic[];
+  ofLastGood: boolean;
 };
 
 /** First retry delay of a waiting auto-load (doubles per failure, up to the max). */
@@ -105,7 +117,10 @@ export interface FileSlotsDeps {
   ready: () => Promise<void>;
   /** A source for `id` is live or being restored / applied (skip the auto-load). */
   hasSource: (id: string) => boolean;
-  /** `fileFirst`: the text `id` runs now (a file with the same text is not applied again). */
+  /**
+   * The text `id` runs now: built again after a device loss, and with `fileFirst` a file with the
+   * same text is not applied again.
+   */
   appliedText?: (id: string) => string | undefined;
   /** An auto-load applied `text` (the service records it for last-good). */
   onAutoApplied?: (id: string, text: string) => void;
@@ -162,7 +177,7 @@ const hostDiagnostic = (self: FileSlots, file: string, message: string): EditorD
 export function fileSlot(self: FileSlots, file: string): FileSlot | null {
   const { family, d } = self;
   if (!family.isFile(file)) return null;
-  let s = self.slots.get(file);
+  const s = self.slots.get(file);
   if (s) return s;
   if (self.slots.size >= family.limit && !freeUnusedSlot(self)) return null;
   const id = family.idOf(file);
@@ -175,16 +190,27 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
       return family.build(device, module);
     },
   });
+  const say = (list: readonly EditorDiagnostic[]) => {
+    const { restore, shown, ofLastGood } = made;
+    if (restore === 'running') {
+      // the last-good text comes back: what is said about a newer one stays
+      if (list.length > 0 ? shown.length > 0 && !ofLastGood : !ofLastGood) return;
+      if (list.length > 0 && self.loadErrors.has(file)) return;
+    }
+    made.shown = list;
+    made.ofLastGood = restore === 'running' && list.length > 0;
+    d.onDiagnostics(id, list);
+  };
   const controller = createApplyController({
     compile: d.compile,
     applyCompute: (wgsl, rev) => fragment.apply(wgsl, rev),
     supersede: (rev) => fragment.supersede(rev),
-    onDiagnostics: (list) => d.onDiagnostics(id, list),
+    onDiagnostics: say,
     sketchPath: `${family.folder}/${file}`,
     displayPath: family.displayPath(file),
     fragmentId: family.fragmentIdOf(file),
   });
-  s = {
+  const made: FileSlot = {
     file,
     id,
     fragment,
@@ -197,9 +223,17 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     asked: false,
     changed: false,
     tried: null,
+    applying: 0,
+    again: null,
+    restore: 'no',
+    restoreRun: 0,
+    restoreAt: 0,
+    restoreFailures: 0,
+    shown: [],
+    ofLastGood: false,
   };
-  self.slots.set(file, s);
-  return s;
+  self.slots.set(file, made);
+  return made;
 }
 
 /** `reuseSlots`: give up one slot no referenced file uses. */
@@ -227,9 +261,34 @@ export function applyFileSlot(
   s.state = 'done';
   s.changed = false;
   s.job++;
-  s.tried = text;
-  return s.controller.apply(text);
+  s.again = null;
+  noteApply(s, text);
+  return applyText(self, s, text);
 }
+
+/** `text` goes to the controller: a last-good text on its way back stops and speaks no more. */
+function noteApply(s: FileSlot, text: string): void {
+  s.tried = text;
+  if (s.restore === 'running') s.restore = 'wanted';
+}
+
+/** An apply of the user's; one the device loss ended waits for the new device. */
+async function applyText(self: FileSlots, s: FileSlot, text: string): Promise<ApplyOutcome> {
+  const { job } = s;
+  const before = self.d.device();
+  s.applying++;
+  try {
+    const o = await s.controller.apply(text);
+    if (o.status === 'gpu-failed' && s.job === job && deviceLost(self, before)) s.again = text;
+    return o;
+  } finally {
+    s.applying--;
+  }
+}
+
+/** Whether an apply that started on `before` could not have worked. */
+const deviceLost = (self: FileSlots, before: GPUDevice | null) =>
+  before === null || self.d.device() !== before;
 
 /**
  * PB07 (Q131 follow-up): the slot of `file` is no longer needed (the file was renamed away): its
@@ -310,12 +369,14 @@ export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
 
 const now = (self: FileSlots) => (self.d.now ?? Date.now)();
 
+const backoff = (failures: number) =>
+  Math.min(FILE_SLOT_RETRY_MS * 2 ** failures, FILE_SLOT_RETRY_MAX_MS);
+
 /** The auto-load failed for a reason that is not the code: try again after a backoff. */
 function waitSlot(self: FileSlots, s: FileSlot, needsDevice: boolean): void {
   s.state = 'wait';
   s.needsDevice = needsDevice;
-  s.retryAt = now(self) + Math.min(FILE_SLOT_RETRY_MS * 2 ** s.failures, FILE_SLOT_RETRY_MAX_MS);
-  s.failures++;
+  s.retryAt = now(self) + backoff(s.failures++);
 }
 
 /** Whether the folder lists no `file` (a listing that fails says nothing: false). */
@@ -385,7 +446,9 @@ async function applyFileText(
   const mine = () => s.state === 'loading' && s.job === job;
   const unread = self.loadErrors.delete(s.file);
   // (a text that runs is applied again after a failed edit: that edit's diagnostics go)
-  const runs = s.fragment.revision() !== null && d.appliedText?.(s.id) === text;
+  const device = d.device();
+  const runs =
+    device !== null && s.fragment.current(device) !== null && d.appliedText?.(s.id) === text;
   if (self.family.fileFirst && runs && s.tried === text) {
     s.state = 'done'; // runs already (the restored source)
     if (unread) d.onDiagnostics(s.id, []);
@@ -395,7 +458,7 @@ async function applyFileText(
   const run = async (): Promise<ApplyOutcome['status']> => {
     // an editor apply that arrived while the guard saved: it wins (no older text over it)
     if (!mine() || self.disposed) return 'stale';
-    s.tried = text;
+    noteApply(s, text);
     try {
       return (await s.controller.apply(text)).status;
     } catch {
@@ -417,8 +480,7 @@ async function applyFileText(
   }
   // the code's own failure (or a newer apply / teardown owns the slot): no retry
   const codeFailed =
-    status === 'compile-failed' ||
-    (status === 'gpu-failed' && before !== null && d.device() === before);
+    status === 'compile-failed' || (status === 'gpu-failed' && !deviceLost(self, before));
   if (codeFailed || status === 'stale' || status === 'disposed') s.state = 'done';
   else waitSlot(self, s, true); // device lost / recovering, compiler host down (F4)
 }
@@ -440,10 +502,56 @@ export function retryMissingFileSlot(self: FileSlots, file: string): void {
   if (s?.state === 'missing') s.state = 'idle';
 }
 
+/**
+ * The host has a new device: every slot's pipeline is gone. What arrived while the device was lost
+ * (a file that waits, an apply of the user) goes first; the last-good text is built only where that
+ * does not run, and never hides what is said about the newer text (`restoreSlot`).
+ */
+export function restoreFileSlots(self: FileSlots): void {
+  for (const s of self.slots.values()) {
+    s.restore = 'wanted';
+    s.restoreAt = 0;
+    s.restoreFailures = 0;
+    if (s.state === 'wait' && s.needsDevice) s.retryAt = 0;
+  }
+}
+
+/** Build the last-good text of `s` on this device, unless something newer runs or is on its way. */
+async function restoreSlot(self: FileSlots, s: FileSlot): Promise<void> {
+  const { d } = self;
+  const device = d.device();
+  if (device === null || s.state === 'loading' || s.applying > 0) return;
+  const text = d.appliedText?.(s.id);
+  if (text === undefined || s.fragment.current(device) !== null) {
+    s.restore = 'no';
+    return;
+  }
+  if (s.restoreAt > 0 && now(self) < s.restoreAt) return;
+  s.restore = 'running';
+  const run = ++s.restoreRun;
+  const status = await s.controller.apply(text).then(
+    (o) => o.status,
+    () => 'host-error' as const,
+  );
+  if (s.restore !== 'running' || s.restoreRun !== run) return; // a newer apply or device
+  const codeFailed =
+    status === 'compile-failed' || (status === 'gpu-failed' && !deviceLost(self, device));
+  s.restore = status === 'applied' || status === 'disposed' || codeFailed ? 'no' : 'wanted';
+  if (status === 'host-error') s.restoreAt = now(self) + backoff(s.restoreFailures++);
+}
+
 /** Frame boundary: swap staged pipelines in (every slot); start the retries that are due. */
 export function swapFileSlots(self: FileSlots): void {
   for (const s of self.slots.values()) s.fragment.swap();
   if (self.disposed) return;
+  if (self.d.device() !== null)
+    for (const s of self.slots.values()) {
+      const text = s.again;
+      if (text === null) continue;
+      s.again = null;
+      s.state = 'loading';
+      void applyFileText(self, s, text, ++s.job);
+    }
   let t: number | null = null;
   for (const s of self.slots.values()) {
     if (s.state !== 'wait' || !self.referenced.has(s.file)) continue;
@@ -451,6 +559,7 @@ export function swapFileSlots(self: FileSlots): void {
     t ??= now(self);
     if (t >= s.retryAt) void autoLoad(self, s);
   }
+  for (const s of self.slots.values()) if (s.restore === 'wanted') void restoreSlot(self, s);
 }
 
 /**

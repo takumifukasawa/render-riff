@@ -1568,6 +1568,8 @@ describe('engine service last-good restore (R401)', () => {
       };
     }
 
+    afterEach(() => vi.unstubAllGlobals());
+
     it.each(folders)(
       'S1: %s: a saved source whose file is gone and unused does not block the export and leaves last-good',
       async (folder) => {
@@ -1599,6 +1601,41 @@ describe('engine service last-good restore (R401)', () => {
         expect(problems.map((p) => 'source' in p && p.source)).toEqual([`${folder}/s.glsl`]);
         expect(s.messages(`${name}.old`)).toEqual([]);
         expect(s.messages(`${name}.s`)).toEqual(['nope']);
+        s.service.dispose();
+      },
+    );
+
+    it.each(['post', 'materials'] as const)(
+      'C1: %s: an edit during a device loss is what runs after it; a broken file keeps its diagnostic',
+      async (folder) => {
+        const id = `${FOLDERS[folder]}.s`;
+        const s = await start({});
+        const lose = () => void (s.host.dev = null);
+        const recover = () => {
+          s.host.dev = device();
+          for (const h of s.host.restoreHandlers) h.cb(s.host.dev);
+        };
+        const running = () => {
+          s.hud();
+          return s.lg.saved.at(-1)!.sources[id];
+        };
+        lose();
+        s.change(folder, 's.glsl', 'two');
+        await s.frames();
+        recover();
+        await s.frames();
+        expect([running(), s.messages(id)]).toEqual(['two', []]);
+        s.change(folder, 's.glsl', 'broken');
+        await s.frames();
+        lose();
+        await s.frames();
+        recover();
+        await s.frames();
+        expect([running(), s.messages(id)]).toEqual(['two', ['nope']]);
+        const slots = folder === 'post' ? s.service.postPasses()! : s.service.materials()!;
+        const built = slots.builds;
+        await s.frames();
+        expect(slots.builds).toBe(built);
         s.service.dispose();
       },
     );
