@@ -128,7 +128,8 @@ type PostEntry = {
   pass: { remove: () => void; place: PostPlace; on: boolean } | null;
   /** It was there at the start: the previous page's live values are its own. */
   readonly fromStart: boolean;
-  gone: boolean;
+  /** Its file was deleted: `drawn` one frame more unless another file came in (a rename). */
+  gone: false | 'new' | 'drawn';
   /** Why the file is not used as it is (its text). */
   problem: string | null;
   /** Values its shader does not take, params that cannot be live. */
@@ -178,6 +179,8 @@ export type PostPasses = {
   listed: boolean;
   /** Something `refresh` looks at changed. */
   dirty: boolean;
+  /** A pass came in since the last frame. */
+  added: boolean;
 };
 
 export function createPostPasses(d: PostPassesDeps): PostPasses {
@@ -218,6 +221,7 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     named: '',
     listed: d.sketch === undefined,
     dirty: false,
+    added: false,
   };
   return self;
 }
@@ -301,7 +305,7 @@ export function removedPostFile(self: PostPasses, file: string): void {
   }
   if (self.waiting.delete(id)) self.d.onDiagnostics(filePath(file), []);
   const e = self.entries.get(id);
-  if (e) e.gone = true;
+  if (e) e.gone = 'new';
   self.dirty = true;
 }
 
@@ -309,7 +313,8 @@ function takeFile(self: PostPasses, file: string, text: string, fromStart: boole
   const id = postIdOfFile(file)!;
   self.dirty = true;
   let e = self.entries.get(id);
-  if (!e) {
+  // (also one that went and came back within a frame: its place may be taken)
+  if (!e || e.gone) {
     let used = 0;
     for (const x of self.entries.values()) if (!x.gone) used++;
     if (used >= MAX_POST_FILES) {
@@ -318,9 +323,13 @@ function takeFile(self: PostPasses, file: string, text: string, fromStart: boole
         self.d.onDiagnostics(filePath(file), [hostDiagnostic(file, message)]);
       }
       self.waiting.set(id, text);
+      if (e) e.shown = ''; // what is shown now is the line above
       return;
     }
-    self.entries.set(id, (e = createEntry(self, id, fromStart)));
+    if (!e) {
+      self.entries.set(id, (e = createEntry(self, id, fromStart)));
+      self.added = true;
+    }
   }
   e.gone = false;
   const r = parsePostFile(file, text);
@@ -387,12 +396,12 @@ function removeEntry(self: PostPasses, e: PostEntry): void {
 
 /** Frame boundary: pipelines swap in; the graph and the live params follow the files. */
 export function framePostPasses(self: PostPasses): void {
-  if (self.dirty) followFiles(self);
+  const again = self.dirty && followFiles(self);
   if (self.gone.size > 0) reportGoneShaders(self);
   swapFileSlots(self.slots);
   followShaders(self);
   if (self.dirty) {
-    self.dirty = false;
+    self.dirty = again;
     refresh(self);
     syncFileSlots(self.slots, shadersInUse(self));
     tellShaders(self);
@@ -400,16 +409,28 @@ export function framePostPasses(self: PostPasses): void {
   if (self.entries.size > 0) placePasses(self);
 }
 
-/** The deleted files' passes go, and files that waited for a place come in. */
-function followFiles(self: PostPasses): void {
-  for (const e of [...self.entries.values()]) if (e.gone) removeEntry(self, e);
+/**
+ * The deleted files' passes go, and files that waited for a place come in. A rename is a deletion
+ * and a new file in two messages: a frame between the two still draws the old pass. True = look
+ * again at the next frame.
+ */
+function followFiles(self: PostPasses): boolean {
+  let again = false;
+  for (const e of [...self.entries.values()]) {
+    if (e.gone === 'new' && !self.added) {
+      e.gone = 'drawn';
+      again = true;
+    } else if (e.gone) removeEntry(self, e);
+  }
   for (const id of [...self.waiting.keys()].sort()) {
-    if (self.entries.size >= MAX_POST_FILES) return;
+    if (self.entries.size >= MAX_POST_FILES) break;
     const text = self.waiting.get(id)!;
     self.waiting.delete(id);
     self.d.onDiagnostics(filePath(postFileName(id)), []);
     takeFile(self, postFileName(id), text, false);
   }
+  self.added = false;
+  return again;
 }
 
 /** A shader's declaration goes live with its pipeline; a pass a throw had stopped tries again. */

@@ -99,6 +99,26 @@ describe('folder watch (G5P3a)', () => {
     await t.until(['changed a.glsl 2', 'changed a.glsl 3']);
   });
 
+  it('G5R C2: a rename reports the old name and the new one together, in this order', async () => {
+    mkdirSync(at(''));
+    write('a.glsl', '1');
+    const t = await start();
+    const when: number[] = [];
+    const push = t.log.push.bind(t.log);
+    t.log.push = (...c) => (when.push(performance.now()), push(...c));
+    renameSync(at('a.glsl'), at('b.glsl'));
+    await list(t.w); // a scan that finds both
+    expect(t.seen()).toEqual([]);
+    await t.until(['removed a.glsl', 'added b.glsl 1']);
+    expect(when[1]! - when[0]!).toBeLessThan(5);
+    // a new file waits for one scan only, whatever goes meanwhile
+    renameSync(at('b.glsl'), at('c.glsl'));
+    await list(t.w);
+    write('d.glsl', '1');
+    rmSync(at('c.glsl'));
+    await t.until(['removed a.glsl', 'added b.glsl 1', 'removed b.glsl', 'added d.glsl 1']);
+  });
+
   it('temp, hidden and foreign names are never reported, nor is a folder with a good name', async () => {
     mkdirSync(at(''));
     const t = await start();

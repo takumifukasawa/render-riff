@@ -8,6 +8,8 @@
  * - An atomic save (temp file + rename) is one `changed`: the scan sees the text only.
  * - A deletion is reported by the second scan in a row that misses the file, so an editor that moves
  *   the old file away before it writes the new one makes no `removed` + `added`.
+ * - A rename is a file that went and one that came in the same scan: the new one is held back until
+ *   the old one's `removed`, and both are reported together (never both files at once, G5R).
  * - Opening or closing any OS watch can lose events on macOS, so that starts a scan as well.
  * - The app's own saves (`saveSketchFiles`) are taken over without a report.
  * - The project folder is watched too: that is how a folder that does not exist yet, or one that is
@@ -48,6 +50,8 @@ export type FolderWatch = {
   readonly known: Map<string, string>;
   /** Known files the last scan did not find. */
   readonly missing: Set<string>;
+  /** New files held back once, for the files missing since the same scan. */
+  readonly held: Set<string>;
   rootWatcher: FSWatcher | null;
   watcher: FSWatcher | null;
   /** The folder `watcher` runs on (a folder made again under the same name is another one). */
@@ -76,6 +80,7 @@ export function createFolderWatch(
     onChange,
     known: new Map(),
     missing: new Set(),
+    held: new Set(),
     rootWatcher: null,
     watcher: null,
     watched: '',
@@ -268,12 +273,16 @@ async function scan(self: FolderWatch): Promise<void> {
   if (self.disposed) return;
 
   let again = false;
+  let went = false;
   const changes: FolderChange[] = [];
   const present = new Set(names);
   for (const file of [...known.keys()].sort(byName)) {
     if (present.has(file)) missing.delete(file);
     else if (busy(file) || !missing.has(file)) {
-      if (!busy(file)) missing.add(file);
+      if (!busy(file)) {
+        missing.add(file);
+        went = true;
+      }
       again = true;
     } else {
       missing.delete(file);
@@ -288,9 +297,16 @@ async function scan(self: FolderWatch): Promise<void> {
     }
     const text = texts[i];
     if (text == null || known.get(file) === text) return;
+    if (went && !known.has(file) && !self.held.has(file)) {
+      self.held.add(file);
+      again = true;
+      return;
+    }
+    self.held.delete(file);
     changes.push({ folder, file, kind: known.has(file) ? 'changed' : 'added', text });
     known.set(file, text);
   });
+  for (const file of self.held) if (!present.has(file)) self.held.delete(file);
   if (again) schedule(self);
   if (self.listed) for (const c of changes) self.onChange(c);
 }

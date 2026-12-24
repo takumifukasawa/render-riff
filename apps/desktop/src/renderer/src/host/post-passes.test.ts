@@ -364,6 +364,8 @@ describe('post passes (G5P3)', () => {
     t.remove('a.post.json');
     expect(t.on()).toEqual(['a']); // until the frame boundary
     framePostPasses(t.p);
+    expect(t.on()).toEqual(['a']); // one more frame: it may be a rename
+    framePostPasses(t.p);
     expect(t.order()).not.toContain('post:a');
     expect(t.p.histories.passes.size).toBe(0);
     expect(t.params.set('post.a.amount', 1)).toBe(false);
@@ -458,6 +460,45 @@ describe('post passes (G5P3)', () => {
     expect(t.messages('post/p26.post.json')).toEqual([]);
   });
 
+  it('C10: removed, another added, back again, all within a frame: still 16 passes', async () => {
+    const files: Record<string, string> = { 's.glsl': AMOUNT };
+    for (let i = 0; i < 16; i++) files[`p${i}.post.json`] = json(`p${i}`);
+    const t = setup(files);
+    await t.settle();
+    t.remove('p0.post.json');
+    t.write('q.post.json', json('q'));
+    t.write('p0.post.json', json('p0'));
+    await t.settle();
+    expect(t.on()).toHaveLength(16);
+    expect(t.on()).toContain('q');
+    expect(t.messages('post/p0.post.json')).toEqual([expect.stringMatching(/^too many/)]);
+    t.remove('p1.post.json');
+    await t.settle();
+    expect(t.on()).toHaveLength(16);
+    expect(t.on()).toContain('p0');
+    expect(t.messages('post/p0.post.json')).toEqual([]);
+  });
+
+  it('C2: a rename, reported together: every frame draws exactly one of the two passes', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.remove('a.post.json');
+    t.write('b.post.json', json('b'));
+    framePostPasses(t.p);
+    expect(t.on()).toEqual(['b']);
+    // a frame between the two messages
+    t.remove('b.post.json');
+    framePostPasses(t.p);
+    expect(t.on()).toEqual(['b']);
+    t.write('c.post.json', json('c'));
+    framePostPasses(t.p);
+    expect(t.on()).toEqual(['c']);
+    t.remove('c.post.json');
+    framePostPasses(t.p);
+    framePostPasses(t.p);
+    expect(t.on()).toEqual([]);
+  });
+
   it('the fifth pass that reads prev does not run until another one gives its history back', async () => {
     const files: Record<string, string> = { 's.glsl': 'prev', 'plain.glsl': '' };
     for (const id of 'abcde') files[`${id}.post.json`] = json(id);
@@ -517,11 +558,13 @@ describe('post passes (G5P3)', () => {
     expect(t.messages('post.x')).toEqual([]);
   });
 
-  it('C3: a compile that fails after its pass went says nothing', async () => {
+  it('C3: a shader edited after its last pass went says nothing', async () => {
     const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
     await t.settle();
-    t.write('s.glsl', 'broken');
     t.remove('a.post.json');
+    framePostPasses(t.p);
+    framePostPasses(t.p);
+    t.write('s.glsl', 'broken');
     await t.settle();
     expect([t.log, t.messages('post.s')]).toEqual([[], []]);
   });
