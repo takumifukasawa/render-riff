@@ -12,7 +12,7 @@
  * loaded through the sketch files API and applied. `swapFileSlots` runs at every host frame
  * boundary.
  * R411 (review 4b A3 / F4): at most `limit` slots; a file over it gets one error diagnostic on its
- * function id and no slot. An auto-load that could not read the file (diagnostic on the id), or
+ * function id and no slot, unless a slot out of use can go (`reuseSlots`). An auto-load that could not read the file (diagnostic on the id), or
  * whose apply failed for a reason other than the code (the device was lost / recovering, the
  * compiler host was down), waits and is tried again at a frame boundary after a backoff (once the
  * device is back), not on every scene change. A compile failure or a pipeline error on a live
@@ -28,6 +28,7 @@ import {
   type ApplyController,
   type ApplyOutcome,
 } from '../live/apply-controller';
+import { freeSavedSlot, hasSpareSlot } from './file-slots-room';
 
 /** What a family of file-backed slots is. */
 export type FileSlotFamily = {
@@ -59,9 +60,11 @@ export type FileSlotFamily = {
   readonly fileFirst: boolean;
   /**
    * When every slot is taken, one that no referenced file uses is given up for a new file, and the
-   * over-limit diagnostic of a file goes when the scene stops using it.
+   * over-limit diagnostic of a file goes when the scene stops using it. `true`: at once, and what is
+   * said about a file nothing uses is hidden (`fileFirst` families: the file has the text). `'saved'`:
+   * only one whose texts are all on disk (file-slots-room.ts), so the new file waits for a read.
    */
-  readonly reuseSlots: boolean;
+  readonly reuseSlots: true | 'saved';
 };
 
 export type FileSlot = {
@@ -156,6 +159,10 @@ export type FileSlots = {
   referenced: ReadonlySet<string>;
   /** Pipelines handed to the GPU to build since the start. */
   builds: number;
+  /** `reuseSlots: 'saved'`: the searches for a slot, one after the other. */
+  room: Promise<unknown>;
+  /** One for the referenced files without a slot is under way. */
+  seeking: boolean;
   disposed: boolean;
 };
 
@@ -168,6 +175,8 @@ export function createFileSlots(family: FileSlotFamily, d: FileSlotsDeps): FileS
     overLimit: new Set(),
     referenced: new Set(),
     builds: 0,
+    room: Promise.resolve(),
+    seeking: false,
     disposed: false,
   };
 }
@@ -244,16 +253,70 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
   return made;
 }
 
-/** `reuseSlots`: give up one slot no referenced file uses. */
+function giveUpSlot(self: FileSlots, s: FileSlot): void {
+  releaseFileSlot(self, s.file);
+  self.d.onReleased?.(s.id);
+}
+
+/** `reuseSlots: true`: give up one slot no referenced file uses. */
 function freeUnusedSlot(self: FileSlots): boolean {
-  if (!self.family.reuseSlots) return false;
+  if (self.family.reuseSlots !== true) return false;
   for (const s of self.slots.values()) {
     if (self.referenced.has(s.file) || s.state === 'loading') continue;
-    releaseFileSlot(self, s.file);
-    self.d.onReleased?.(s.id);
+    giveUpSlot(self, s);
     return true;
   }
   return false;
+}
+
+/** `reuseSlots: 'saved'`: whether a search for a slot may find one. */
+const mayFindRoom = (self: FileSlots) => self.family.reuseSlots === 'saved' && hasSpareSlot(self);
+
+/** The slot of `file` once there is room for it (null: there is none). Asked in order, answered in order. */
+function slotWithRoom(self: FileSlots, file: string): Promise<FileSlot | null> {
+  const found = self.room.then(async () => {
+    while (!self.disposed) {
+      const s = fileSlot(self, file);
+      if (s) return s;
+      if (!(await freeSavedSlot(self, (x) => giveUpSlot(self, x)))) break;
+    }
+    return null;
+  });
+  self.room = found;
+  return found;
+}
+
+/** Look for a slot for the referenced files that have none; refuse them when there is none. */
+function seekRoom(self: FileSlots): void {
+  if (self.seeking) return;
+  self.seeking = true;
+  self.room = self.room.then(async () => {
+    const freed =
+      self.slots.size < self.family.limit ||
+      (await freeSavedSlot(self, (x) => giveUpSlot(self, x)));
+    self.seeking = false;
+    if (self.disposed) return;
+    if (freed)
+      syncFileSlots(self, self.referenced); // (the next one seeks again)
+    else for (const file of self.referenced) if (!self.slots.has(file)) refuseFile(self, file);
+  });
+}
+
+/** A compile ended: its slot may be the one a refused file needs. */
+function compileEnded(self: FileSlots): void {
+  if (self.disposed || self.overLimit.size === 0 || !mayFindRoom(self)) return;
+  self.overLimit.clear();
+  seekRoom(self);
+}
+
+/** `file` gets no slot: said once. */
+function refuseFile(self: FileSlots, file: string): void {
+  const { family, d } = self;
+  if (!family.isFile(file) || self.overLimit.has(file)) return;
+  self.overLimit.add(file);
+  const message = family.overLimitMessage(file);
+  console.warn(`[${family.tag}] ${message}`);
+  d.onDiagnostics(family.idOf(file), hostDiagnostic(self, file, message));
 }
 
 /** Compile + apply `text` to function `id`; undefined = not an id of this family. */
@@ -264,14 +327,23 @@ export function applyFileSlot(
 ): Promise<ApplyOutcome> | undefined {
   const file = self.family.fileOf(id);
   if (!file || !self.family.isFile(file)) return undefined;
+  const refused = () => new Error(self.family.overLimitMessage(file));
   const s = fileSlot(self, file);
-  if (!s) throw new Error(self.family.overLimitMessage(file));
+  if (s) return applyToSlot(self, s, text);
+  if (!mayFindRoom(self)) throw refused();
+  return slotWithRoom(self, file).then((made) => {
+    if (!made) throw refused();
+    return applyToSlot(self, made, text);
+  });
+}
+
+function applyToSlot(self: FileSlots, s: FileSlot, text: string): Promise<ApplyOutcome> {
   s.state = 'done';
   s.changed = false;
   s.job++;
   s.again = null;
   s.hidden = false;
-  self.loadErrors.delete(file);
+  self.loadErrors.delete(s.file);
   noteApply(s, text);
   return applyText(self, s, text);
 }
@@ -293,6 +365,7 @@ async function applyText(self: FileSlots, s: FileSlot, text: string): Promise<Ap
     return o;
   } finally {
     s.applying--;
+    compileEnded(self);
   }
 }
 
@@ -365,23 +438,21 @@ export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
   const referenced = new Set(files);
   const before = self.referenced;
   self.referenced = referenced;
-  if (family.reuseSlots) {
-    for (const file of [...self.overLimit])
-      if (!referenced.has(file)) {
-        self.overLimit.delete(file);
-        d.onDiagnostics(family.idOf(file), []);
-      }
-    for (const file of before) if (!referenced.has(file)) hideFileSlot(self, file);
-  }
+  for (const file of [...self.overLimit])
+    if (!referenced.has(file)) {
+      self.overLimit.delete(file);
+      d.onDiagnostics(family.idOf(file), []);
+    }
+  const unused = [...before].filter((file) => !referenced.has(file));
+  if (family.reuseSlots === true) for (const file of unused) hideFileSlot(self, file);
+  // a refused file looks for room again when another one went out of use
+  else if (unused.length > 0 && mayFindRoom(self)) self.overLimit.clear();
   for (const file of referenced) {
     const s = fileSlot(self, file);
     if (!s) {
-      if (family.isFile(file) && !self.overLimit.has(file)) {
-        self.overLimit.add(file);
-        const message = family.overLimitMessage(file);
-        console.warn(`[${family.tag}] ${message}`);
-        d.onDiagnostics(family.idOf(file), hostDiagnostic(self, file, message));
-      }
+      if (!family.isFile(file) || self.overLimit.has(file)) continue;
+      if (mayFindRoom(self)) seekRoom(self);
+      else refuseFile(self, file);
       continue;
     }
     self.overLimit.delete(file);
@@ -447,6 +518,11 @@ async function isMissing(self: FileSlots, file: string): Promise<boolean> {
 }
 
 async function autoLoad(self: FileSlots, s: FileSlot): Promise<void> {
+  await loadFile(self, s);
+  compileEnded(self);
+}
+
+async function loadFile(self: FileSlots, s: FileSlot): Promise<void> {
   const { family, d } = self;
   s.asked = true;
   s.state = 'loading';
