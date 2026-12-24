@@ -165,7 +165,7 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
   const black = panic === 'blackout';
   // UI12 (decision 0017 Q137): the bar never wraps and its height is fixed; the status chips
   // shorten, then go into a More menu (kit ChipRow) when the transport buttons leave too little room
-  // (UD1: the project / scene names keep their width; HDR01: Play / Standalone / Stop shrink to icons)
+  // (UD1: the project / scene names give way last; HDR01: Play / Standalone / Stop shrink to icons)
   // (data text: a fixed slot for the disabled pass names; P404: the Play state in text)
   const chips: ChipSpec[] = [
     ...(iphone

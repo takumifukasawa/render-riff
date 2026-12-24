@@ -1254,9 +1254,9 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-chip-row {
   position: relative;
   display: flex;
-  /* wants the room of its full chips once measured, then shortens (nothing else in the header
-     shrinks, UD1), never below its More button */
-  flex: 1 1 var(--rr-chip-row-full, var(--vj-size-chip-row));
+  /* wants the room of its full chips once measured, then shortens before anything beside it
+     shrinks (UD1), never below its More button */
+  flex: 1 1000000 var(--rr-chip-row-full, var(--vj-size-chip-row));
   align-items: center;
   min-width: var(--vj-size-chip-row-min);
 }
@@ -1342,10 +1342,12 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
   }
 }
 /* UD1 (decision 0013 addendum 2026-12-25): the names take the width of their text up to a cap, past
-   it an ellipsis + tooltip; they never shrink, so the status chips shorten first (reverses HDR01) */
+   it an ellipsis + tooltip. The status chips shorten and go into More first (their shrink factor is
+   far higher; reverses HDR01); only then do the names give way, so no button is pushed out */
 .rr-header-muted,
 .rr-header-scene {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: var(--vj-size-header-name);
   color: var(--vj-panel-fg-muted);
 }
