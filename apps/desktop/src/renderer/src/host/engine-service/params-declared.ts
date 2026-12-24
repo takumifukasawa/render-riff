@@ -41,6 +41,7 @@ export function declaredParam(id: string, decl: ParamDecl, value: ParamValue): D
     type: decl.type,
     range,
     tuple: TUPLE[decl.type] ?? 0,
+    ...(decl.type === 'vec3' && decl.ui !== undefined ? { ui: decl.ui } : {}),
     ...(isMidiBindable(decl) ? { midi: true as const } : {}),
     ...(decl.type === 'enum' ? { options: [...decl.options] } : {}),
     value: Array.isArray(value) ? [...(value as readonly number[])] : value,

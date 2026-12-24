@@ -50,6 +50,19 @@ describe('params.declared', () => {
     expect(list[3]).toMatchObject({ type: 'enum', options: ['off', 'bypass'], value: 'off' });
   });
 
+  it('MT1: a vec3 its shader marks as a colour is listed with the mark', () => {
+    const reg = createParamRegistry();
+    const vec3 = { type: 'vec3', default: [0, 0, 0] } as const;
+    const decls = [
+      { ...vec3, id: 'glow', label: 'glow', ui: 'color' },
+      { ...vec3, id: 'dir', label: 'dir' },
+    ] as const;
+    registerParamSet(reg, createParamSet(defineParams('post.scan', decls)));
+    const [dir, glow] = listDeclaredParams({ registries: [reg], sets: [] });
+    expect(glow).toMatchObject({ id: 'post.scan.glow', type: 'vec3', ui: 'color' });
+    expect(dir).not.toHaveProperty('ui');
+  });
+
   it('FU3: a second id is listed after its param, marked `aliasOf`; one that leads nowhere is not', () => {
     const reg = createParamRegistry();
     registerParamSet(reg, bloom);

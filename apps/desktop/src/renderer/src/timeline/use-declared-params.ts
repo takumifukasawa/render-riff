@@ -74,7 +74,7 @@ export function useDeclaredParams(enabled: boolean): {
     if (enabled) refresh();
   }, [enabled, refresh, stage3?.open, fileParams, report]);
   const ids = useIdSet(useMemo(() => (list ?? []).map((p) => p.id), [list]));
-  const colorIds = useIdSet(useMemo(() => colourParamIds(list ?? [], report), [list, report]));
+  const colorIds = useIdSet(useMemo(() => colourParamIds(list ?? []), [list]));
   const params = useMemo(() => list && { list, ids, colorIds }, [list, ids, colorIds]);
   return { params, refresh };
 }

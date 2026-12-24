@@ -90,6 +90,8 @@ export interface Vec3Decl extends DeclBase {
   min?: number;
   max?: number;
   step?: number;
+  /** The three numbers are a linear RGB colour (display only: an editor says r g b, not x y z). */
+  ui?: 'color';
 }
 
 export type ParamDecl = FloatDecl | IntDecl | BoolDecl | EnumDecl | ColorDecl | Vec2Decl | Vec3Decl;

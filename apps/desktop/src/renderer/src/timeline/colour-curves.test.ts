@@ -3,7 +3,6 @@ import { afterEach, expect, it } from 'vitest';
 import type { MaterialDeclaration, MaterialParam } from '@render-riff/scene';
 import { createTimelineAsset, type TimelineAsset } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
-import type { MaterialsReport } from '../host/protocol/material-report';
 import { appSceneRegistry as registry } from '../scene/app-registry';
 import { colourParamIds, meshColourCurves } from './colour-curves';
 import { curveLabelOf } from './curve-draw';
@@ -20,28 +19,28 @@ const declaration: MaterialDeclaration = {
   doc: null,
   params: [vec3('glow', { ui: 'color' }), vec3('dir')],
 };
-const report: MaterialsReport = {
-  files: [],
-  project: ['a'],
-  materials: [{ id: 'a', state: 'ok', problem: null, shader: 'a.glsl', values: {}, declaration }],
-};
-const decl = (id: string, type: DeclaredParam['type'] = 'vec3'): DeclaredParam => ({
-  ...{ id, type, range: null, tuple: 3, value: [0, 0, 0] },
+const decl = (id: string, over: Partial<DeclaredParam> = {}): DeclaredParam => ({
+  ...{ id, type: 'vec3', range: null, tuple: 3, value: [0, 0, 0] },
+  ...over,
 });
 afterEach(() => {
   registry.materials = null;
 });
 
-it('params: declared as color, the built-in colours of a material, and its marked params', () => {
+it('params: declared as color, or marked by the shader of a material or a post pass', () => {
+  const ui = 'color' as const;
   const list = [
-    decl('bloom.tint', 'color'),
-    ...['color', 'emissive', 'glow', 'dir'].map((n) => decl(`material.a.${n}`)),
+    decl('bloom.tint', { type: 'color' }),
+    decl('material.a.color', { ui, range: { min: 0, max: 1 } }),
+    decl('material.a.emissive', { ui, range: { min: 0 } }),
+    decl('material.a.dir'),
+    decl('post.x.glow', { ui }),
     decl('post.x.color'),
+    decl('post.x.signed', { ui, range: { min: -1, max: 1 } }), // three number fields (M3e2)
   ];
-  expect(colourParamIds(list, report)).toEqual([
-    ...['bloom.tint', 'material.a.color', 'material.a.emissive', 'material.a.glow'],
+  expect(colourParamIds(list)).toEqual([
+    ...['bloom.tint', 'material.a.color', 'material.a.emissive', 'post.x.glow'],
   ]);
-  expect(colourParamIds(list, null)).not.toContain('material.a.glow');
 });
 
 it("a mesh's curves on a marked param are r g b in the rows and at the curve's end", () => {
