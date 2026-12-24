@@ -31,6 +31,7 @@ import {
 } from './timeline-core';
 import {
   createTimelineParamPort,
+  timelineHeldParams,
   timelineParamBase,
   timelineParamBases,
   type TimelineParamPort,
@@ -155,6 +156,16 @@ describe('timeline param write port (TL18, A2-1)', () => {
     expect(heldParam(r.set, 'gain')!.base).toBe(3);
     r.step(0.1);
     expect(r.gain()).toBe(16);
+  });
+
+  it('M3c: names the params it holds, only while a clip holds them', () => {
+    const r = rig({ intro: asset([gainTrack()]) });
+    expect(timelineHeldParams(r.port)).toEqual([]);
+    playAt(r, 1500);
+    expect(timelineHeldParams(r.port)).toEqual(['fx.gain']);
+    setTimelineCorePlaying(r.core, false);
+    r.step();
+    expect(timelineHeldParams(r.port)).toEqual([]);
   });
 
   it('FU3: two ids of one param are one entry: one hold, saved under the canonical id', () => {

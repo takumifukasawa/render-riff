@@ -283,9 +283,16 @@
         "apps/desktop/src/renderer/src/api/output/{material*,folder-docs,shader-docs}.ts",
         "apps/desktop/src/renderer/src/host/material-*.ts",
         "apps/desktop/src/shared/{project-doc-folders,project-material-refs}.ts",
+        "apps/desktop/src/renderer/src/{material-editor,doc-edit}/**",
+        "apps/desktop/src/renderer/src/selection/material-selection.ts",
         "packages/scene/src/material-*.ts"
       ],
-      "specs": ["material-api.spec.ts", "material-params.spec.ts", "materials.spec.ts"]
+      "specs": [
+        "material-editor.spec.ts",
+        "material-api.spec.ts",
+        "material-params.spec.ts",
+        "materials.spec.ts"
+      ]
     },
     {
       "name": "post / grade",

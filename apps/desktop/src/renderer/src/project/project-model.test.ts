@@ -322,6 +322,17 @@ describe('itemAction (the one activation seam: double-click / Enter, PB04)', () 
       path: 'luts/warm.cube',
     });
     expect(itemAction(item('Zed/inner/deep.cube'))).toBeNull();
+    const [wash] = visibleItems(
+      [
+        { path: 'wash.material.json', kind: 'file' },
+        { path: 'materials/wash.material.json', kind: 'file' },
+      ] as never,
+      { folder: '', query: 'wash', filter: 'all' },
+      ctx(),
+      [],
+    ).filter((i) => i.materialId !== undefined);
+    expect(wash).toMatchObject({ path: 'materials/wash.material.json', inert: false });
+    expect(itemAction(wash!)).toEqual({ kind: 'select-material', id: 'wash' });
     expect(itemAction(item('scenes/main.scene.json'))).toBeNull(); // already open
     expect(itemAction(item('scenes/other.scene.json'))).toEqual({
       kind: 'open-scene',

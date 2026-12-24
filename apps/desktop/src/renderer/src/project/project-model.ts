@@ -23,6 +23,7 @@ import type { RecordingInfo } from '../../../shared/capture';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import { isSceneName } from '@render-riff/scene';
 import type { EditableFunction } from '../editor/functions/registry';
+import { materialIdOfPath } from '../selection/material-selection';
 
 /** The asset types of the filter, the icons and the colour strips (asset-types.tsx). */
 export type AssetType =
@@ -53,7 +54,7 @@ export type ProjectItem = {
   reason?: string;
   /** Modification time, ms since epoch (list view). */
   mtimeMs?: number;
-  /** Extra text after the type (a recording's length). */
+  /** Shown instead of the type (a recording's length, a material). */
   detail?: string;
   /** Shader / SDF items with an editable function: the function id (activating shows it). */
   functionId?: string;
@@ -70,6 +71,8 @@ export type ProjectItem = {
   projectName?: string;
   /** Recordings of the virtual folder: the file name in the app's recordings folder. */
   recordingFile?: string;
+  /** M3c: `materials/<id>.material.json`: choosing it shows the material in the Inspector. */
+  materialId?: string;
 };
 
 type FunctionInfo = Pick<EditableFunction, 'id' | 'label' | 'sketch' | 'file'>;
@@ -227,6 +230,16 @@ function fileItem(entry: ProjectTreeEntry, folder: string, ctx: ItemContext): Pr
         : 'drag it onto a timeline to use it as the audio',
     };
   }
+  const materialId = materialIdOfPath(path);
+  if (materialId !== null)
+    return {
+      ...base,
+      kind: 'other',
+      assetType: 'other',
+      inert: false,
+      detail: 'Material',
+      materialId,
+    };
   if (IMAGE_EXTENSIONS.some((x) => lower.endsWith(x)))
     return {
       ...base,
@@ -407,6 +420,7 @@ export function resolveFolder(entries: readonly ProjectTreeEntry[], folder: stri
 export type ItemActionKind =
   | { kind: 'open-folder'; path: string }
   | { kind: 'select-function'; id: string }
+  | { kind: 'select-material'; id: string }
   | { kind: 'load-lut'; path: string }
   | { kind: 'open-scene'; path: string }
   | { kind: 'play-recording'; file: string };
@@ -415,11 +429,12 @@ export type ItemActionKind =
  * What activating an item does (PB04, UE5: double-click / Enter; a single click only selects);
  * null = nothing (the tooltip says why). Q122: folder = open it, shader = its function in the
  * Code tab, LUT = applied to a Post Process Volume, scene = open it (PB03), app recording = the
- * capture playback clip.
+ * capture playback clip, a material = its values in the Inspector (M3c; a single click too).
  */
 export function itemAction(item: ProjectItem): ItemActionKind | null {
   if (item.kind === 'dir') return { kind: 'open-folder', path: item.path };
   if (item.functionId !== undefined) return { kind: 'select-function', id: item.functionId };
+  if (item.materialId !== undefined) return { kind: 'select-material', id: item.materialId };
   if (item.lutPath !== undefined) return { kind: 'load-lut', path: item.lutPath };
   if (item.scenePath !== undefined && !item.open)
     return { kind: 'open-scene', path: item.scenePath };

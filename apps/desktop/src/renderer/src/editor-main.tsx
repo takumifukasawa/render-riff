@@ -13,6 +13,7 @@ import { bootRecord } from './timeline/record-boot';
 import { bootSelectionLink } from './selection/selection-link-boot';
 import { bootSceneTab } from './scene-view/scene-tab-boot';
 import { bootPlay, onPlayLink, preparePlayStore } from './play/play-boot';
+import { pageMaterialEdit } from './material-editor/page';
 import { bootGameTab } from './game-view/game-tab-boot';
 import { startEditorDocumentCommands } from './editor-commands';
 
@@ -38,6 +39,8 @@ bootSceneTab();
 bootPlay();
 // P404 PIE: the Game view tab's link to the output (size requests, frame port)
 bootGameTab();
+// M3c: the live values of the materials (mesh rows, + Track, Record) and the material screen's store
+pageMaterialEdit();
 // AI02 (decision 0021 D): the document commands (scene / play / project) live as long as the page,
 // so the external API's commands.list does not depend on React or on the open panels
 startEditorDocumentCommands();

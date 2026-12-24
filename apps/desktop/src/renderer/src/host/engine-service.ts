@@ -243,7 +243,11 @@ import {
   sceneSnapshotTimelineMirror,
   snapshotTimelineMirror,
 } from './engine-service/timeline-mirror';
-import { timelineParamBase, timelineParamBases } from './engine-service/timeline-params';
+import {
+  timelineHeldParams,
+  timelineParamBase,
+  timelineParamBases,
+} from './engine-service/timeline-params';
 import { timelineCoreFired } from './engine-service/timeline-core';
 import type { TimelineFileEntry } from '../../../shared/timeline-files';
 import type { OutputSurfaces, SurfaceName } from './surfaces';
@@ -1814,6 +1818,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const every = d.setInterval ?? ((cb, ms) => setInterval(cb, ms));
   every(() => {
     const s = getStatsEngine(engine);
+    const held = timelineHeldParams(ctx.timelineParams);
     endpoint.emit({
       type: 'hud.tick',
       engine: {
@@ -1827,6 +1832,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           'grade.lut.path': ctx.lut.path,
           'grade.lut.error': ctx.lut.error,
         },
+        ...(held.length > 0 ? { held } : {}),
         lastGood: { state: ctx.restore.state, skipped: [...ctx.restore.skipped] },
         reseeds: s.reseeds,
       },

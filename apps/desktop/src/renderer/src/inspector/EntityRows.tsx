@@ -249,11 +249,11 @@ export function SceneNumber(p: {
 
 const AXES = ['x', 'y', 'z'] as const;
 
-function Axes(p: { children: ReactNode }) {
+export function Axes(p: { children: ReactNode }) {
   return <div className="rr-axes">{p.children}</div>;
 }
 
-function Axis(p: { name: string; children: ReactNode }) {
+export function Axis(p: { name: string; children: ReactNode }) {
   // a <div>, not a <label>: a click on the axis name would press the field's first button (vernia-ui's ◂)
   return (
     <div className="rr-row">
@@ -1877,7 +1877,7 @@ function EntityKeyMarker(p: {
   const fieldKey =
     pathKey === null
       ? null
-      : `${id}\u0001${pathKey}\u0001${appSceneRegistry.materials?.revision() ?? 0}`;
+      : `${id}\u0001${pathKey}\u0001${appSceneRegistry.materials?.declarations() ?? 0}`;
   const [made, setMade] = useState<{ key: string | null; field: MarkerField | null }>({
     key: null,
     field: null,

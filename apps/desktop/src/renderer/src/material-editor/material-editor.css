@@ -1,0 +1,40 @@
+/* M3c: the material screen of the Inspector. A row has the columns of a mesh row (dot | field |
+   ... | Menu, particles-overrides.css) and one more for the file's value, always reserved, so a
+   live value that differs moves nothing (layout.md). */
+.rr-material-file {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 4em;
+  min-height: 1lh;
+  color: var(--vj-panel-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rr-material-file[data-swatch] {
+  width: 1.2em;
+}
+/* a vector: the axes, and the file's value on a line of its own */
+.rr-material-vector {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+/* the file has no value: the default is shown, dimmed */
+.rr-material-value[data-default] > .rr-override-field {
+  --vn-text: var(--vj-panel-fg-inert);
+}
+.rr-material-name {
+  flex: 1 1 0;
+}
+.rr-material-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--vj-space-1);
+  padding: var(--vj-space-2);
+}
+.rr-material-problem {
+  display: block;
+  overflow-wrap: anywhere;
+}
