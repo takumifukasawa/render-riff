@@ -104,6 +104,7 @@ describe('SB05 trust prompt', () => {
   it('asks the editor once before the first load; a denial loads no files and says why', async () => {
     const first = begin('schema');
     await expect.poll(() => toEditor.length).toBe(1);
+    expect(await safety.denied()).toBe(false); // not answered yet
     const ask = toEditor[0]!.payload as ScriptTrustAsk;
     expect(toEditor[0]!.channel).toBe(CHANNELS.scriptsTrustAsk);
     expect(ask).toMatchObject({ project: 'proj', files: 1 });
@@ -140,6 +141,7 @@ describe('SB05 trust prompt', () => {
     expect(trustOf(await readTrustStore(trustFile), realpathSync(root))).toBe('deny');
     expect((await begin('play')).files).toEqual([]);
     expect(toEditor).toHaveLength(2);
+    expect(await safety.denied()).toBe(true); // MS1: the export asks
   });
 
   it('File > Run Project Scripts asks again; allowed, the scripts load', async () => {
@@ -155,6 +157,7 @@ describe('SB05 trust prompt', () => {
     expect(outputCalls).toContain(`send ${CHANNELS.scriptsChanged}`);
     const b = await begin('schema');
     expect(b.files).toEqual(['scripts/spin.ts']);
+    expect(await safety.denied()).toBe(false);
     expect(trustOf(await readTrustStore(trustFile), realpathSync(root))).toBe('allow');
   });
 });

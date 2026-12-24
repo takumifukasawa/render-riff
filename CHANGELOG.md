@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Web player export (MS1): a project whose scripts were declined in the trust prompt is not exported any more; `export.check` / `export.run` and File > Export Web Player... say so under the scripts and name File > Run Project Scripts..., which asks again. Before, the declined scripts were exported and ran in the browser.
 - A packaged app ignores the environment variable `ELECTRON_RENDERER_URL` (MS1); before, it loaded that address in both windows with the app's own rights.
 - VFX effect files, fix (MS1): an edit, undo or redo no longer overwrites a change made to `vfx/<name>.vfx.json` outside the app that the app had not noticed yet. The outside text becomes the effect (one undo step) and the edit is refused: `vfx.apply` / `vfx.undo` / `vfx.redo` answer `busy` with `data.reason: 'conflict'`, as for materials and post passes. Repeat the edit to make it on the new text. An effect whose file was deleted is gone until the file is back; before, the next edit wrote it again.
 - Live values of materials and post passes (M3R2): a `materials/*.material.json` or `post/*.post.json` file edited while the output window is closed or reloading is drawn with its new values; before, `material.<id>.*` and `post.<id>.*` came back with the values the file had. A value that was moved live still comes back.

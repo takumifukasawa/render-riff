@@ -193,7 +193,9 @@ registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V o
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
 // F6-8: the web player export (File > Export Web Player..., API export.check / export.run)
-const exportHost = createExportHost(projectRoot);
+const exportHost = createExportHost(projectRoot, {
+  scriptsDenied: async () => (await scriptSafety?.denied()) ?? false,
+});
 registerExportIpc(exportHost, projectRoot, () =>
   askEditor(editorAsker, 'export.shadersNow', EXPORT_GATHER_TIMEOUT_MS),
 );
