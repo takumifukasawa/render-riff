@@ -2,16 +2,14 @@
  * The inspector's sections as plain data (U03, decision 0013 "bones" #3). Pure (tested): the
  * components (inspector/Inspector.tsx) only render these specs.
  *
- * - Full pass is GENERATED from the `params` declarations of the host post chain
- *   (host/post-params.ts): one row per declaration, grouped by the declaration's `group`, so a new
- *   declared param shows up by itself with its declared label, type and range. P401: Post / Grade
- *   (`post` / `grade` groups) are the Post Process Volume actor's section (PostProcessRows.tsx,
- *   generated from the same declarations, writing the scene); the global "Post Process" section
- *   only selects the winning volume.
+ * - P401 / FP1: the host post params (Post, Grade, Full pass; host/post-params.ts) are the Post
+ *   Process Volume actor's section (PostProcessRows.tsx, generated from their declarations, writing
+ *   the scene); the global "Post Process" section only selects the winning volume.
  * - Render / Output / MIDI / Editor look hold controls that are not params (commands, IPC): their
  *   rows are named here (label = what the search matches) and rendered by key.
- * - Lighting / Shadow (T415) are generated the same way from the stage-3 view's `lighting` /
- *   `shadow` declarations (the catalogue, `@render-riff/features`; values from the HUD's stage-3 params).
+ * - Lighting / Shadow (T415) are GENERATED from the stage-3 view's `lighting` / `shadow`
+ *   declarations: one row per declaration, grouped by the declaration's `group`, so a new declared
+ *   param shows up by itself with its declared label, type and range (the catalogue, `@render-riff/features`; values from the HUD's stage-3 params).
  * - SDF (T416) is generated the same way from the stage-3 view's `sdf` declarations (it was the
  *   reserved "SDF — 4c" section). The `reserved` field stays for later placeholders.
  * - The selection's sections come first (SC03: a scene entity's, entity-sections.ts), then the
@@ -108,23 +106,17 @@ export const STAGE3_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] =
   ['sdf', SDF_PARAMS], // T416
 ];
 
-/** Every param source of the generated global sections. */
+/** Every param source outside the plugins (the palette's param entries). */
 export const GLOBAL_PARAM_SOURCES: readonly (readonly [string, ParamSchema])[] = [
   ...POST_PARAM_SOURCES,
   ...STAGE3_PARAM_SOURCES,
 ];
 
-/** Declaration `group` -> section (id + title), in inspector order. */
 /**
- * P401: Post / Grade are no longer global sections: they are the Post Process Volume actor's
- * section (scene data, scene undo). The global "Post Process" section (`POST_VOLUME_SECTION`)
- * only names the winning volume and selects it (or adds one).
+ * P401: the global shortcut section to the winning Post Process Volume (first global section). The
+ * post params themselves (Post, Grade; FP1: Full pass) are that actor's section: scene data, scene
+ * undo.
  */
-export const PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
-  { group: 'fullpass', id: 'fullpass', title: 'Full pass' },
-];
-
-/** P401: the global shortcut section to the winning Post Process Volume (first global section). */
 export const POST_VOLUME_SECTION: SectionSpec = {
   id: 'post-volume',
   title: 'Post Process',
@@ -139,7 +131,7 @@ export const POST_VOLUME_SECTION: SectionSpec = {
         'grade',
         'volume',
         'lut',
-        ...POST_PARAM_SOURCES.filter(([ns]) => ns !== 'fullpass').flatMap(([ns, schema]) =>
+        ...POST_PARAM_SOURCES.flatMap(([ns, schema]) =>
           schema.params.flatMap((d) => [d.label, `${ns}.${d.id}`]),
         ),
       ],
@@ -147,7 +139,10 @@ export const POST_VOLUME_SECTION: SectionSpec = {
   ],
 };
 
-/** T415: generated sections placed after the fixed ones (where the reserved Lights 4b was). */
+/**
+ * T415: declaration `group` -> generated section (id + title), placed after the fixed ones (where
+ * the reserved Lights 4b was).
+ */
 export const LATE_PARAM_GROUP_SECTIONS: readonly { group: string; id: string; title: string }[] = [
   { group: 'lighting', id: 'lighting', title: 'Lighting' },
   { group: 'shadow', id: 'shadow', title: 'Shadow' },
@@ -195,12 +190,11 @@ export type SectionPlace = 'scene' | 'settings' | 'midi';
 /**
  * The one table that decides the place of every global section (plan inspector-scene-settings:
  * switching a section is one line). Scene = what belongs to looking at / shaping the scene;
- * Settings = the app and the project. Note: fullpass / lighting / shadow / sdf are live values
+ * Settings = the app and the project. Note: lighting / shadow / sdf are live values
  * (not saved in the scene file); see the plan's "調べた結果".
  */
 export const SECTION_PLACE: Readonly<Record<string, SectionPlace>> = {
   'post-volume': 'settings',
-  fullpass: 'settings',
   lighting: 'settings',
   shadow: 'settings',
   sdf: 'settings',
@@ -232,16 +226,14 @@ export function midiSections(targets?: MidiTargets): SectionSpec[] {
 
 /** Every global section from one definition, in the order of decision 0013. */
 function allGlobalSections(targets: MidiTargets = DEFAULT_MIDI_TARGETS): SectionSpec[] {
-  const rows = paramRows(GLOBAL_PARAM_SOURCES, targets);
+  const rows = paramRows(STAGE3_PARAM_SOURCES, targets);
   const section = (s: { group: string; id: string; title: string }): SectionSpec => ({
     id: s.id,
     title: s.title,
     rows: [...rows.filter((r) => r.decl.group === s.group), ...(EXTRA_ROWS[s.id] ?? [])],
   });
-  const generated = PARAM_GROUP_SECTIONS.map(section);
   return [
     POST_VOLUME_SECTION,
-    ...generated,
     {
       id: 'output',
       title: 'Output',

@@ -1,7 +1,7 @@
 /**
  * P401 (decision 0015 addendum Q68): the output side of the Post Process Volume. The winning
- * volume of the scene mirror authors the host post params (`bloom.*`, `tonemap.*`, `grade.*`) and
- * the grade LUT; the params stay the live values MIDI / the palette / the test hooks move.
+ * volume of the scene mirror authors the host post params (`bloom.*`, `tonemap.*`, `grade.*`,
+ * `fullpass.*`, `aa.*`) and the grade LUT; the params stay the live values MIDI / the palette / the test hooks move.
  * `syncPostVolume` runs right after every mirror change (snapshot, op batch, last-good restore)
  * and pushes only what the authored side changed (`stepPostVolumeSync`, packages/scene
  * post-process.ts: the param-ref rule), so a live move stays until the user edits that field and

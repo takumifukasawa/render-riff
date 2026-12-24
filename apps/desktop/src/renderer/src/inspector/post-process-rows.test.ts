@@ -6,7 +6,7 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { entitySectionSpecs } from './entity-sections';
 import { getComponentSections } from './EntityRows';
 import { filterSections, settingsSections, paramKey } from './inspector-model';
-import { POST_VOLUME_DECLS } from './PostProcessRows';
+import { digits, POST_VOLUME_DECLS } from './PostProcessRows';
 import { roleTypeOf } from '@render-riff/scene/src/test-builders';
 
 describe('Post Process Volume inspector (P401)', () => {
@@ -28,6 +28,28 @@ describe('Post Process Volume inspector (P401)', () => {
     expect(POST_VOLUME_DECLS.map((d) => d.id)).toEqual(POST_PROCESS_FIELDS.map((f) => f.id));
     const intensity = s.rows.find((r) => r.key === 'post-bloom-intensity')!;
     expect(intensity.label).toBe('intensity');
+  });
+
+  it('FP1: the full pass is after the grade rows, named without a heading, and only here', () => {
+    const s = entitySectionSpecs(volume, getComponentSections(), appSceneRegistry).find(
+      (x) => x.id === `entity-a-${POST_PROCESS_ACTOR}`,
+    )!;
+    const keys = s.rows.map((x) => x.key);
+    const at = keys.indexOf('post-fullpass-enabled');
+    expect(keys[at - 1]).toBe('post-grade-user3');
+    const rows = s.rows.filter((x) => x.key.startsWith('post-fullpass-'));
+    expect(rows).toHaveLength(12);
+    for (const x of rows) expect(x.label, x.key).toMatch(/^full pass/);
+    const r = filterSections([s, ...settingsSections()], 'fullpass.scale');
+    expect(r.map((x) => x.id)).toEqual([`entity-a-${POST_PROCESS_ACTOR}`, 'post-volume']);
+    expect(settingsSections().map((x) => x.id)).not.toContain('fullpass');
+  });
+
+  it('a value shows as many decimals as its step needs', () => {
+    const digitsOf = (id: string) => digits(POST_VOLUME_DECLS.find((d) => d.id === id)!.decl);
+    expect(digitsOf('fullpass.scale')).toBe(2); // steps of 0.25
+    expect(digitsOf('fullpass.p0')).toBe(3);
+    expect(digitsOf('bloom.levels')).toBe(0);
   });
 
   it('a search for a moved field finds the volume section and the global shortcut', () => {

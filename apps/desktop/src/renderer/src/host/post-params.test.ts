@@ -21,6 +21,7 @@ import {
 import {
   AA_PARAMS,
   BLOOM_PARAMS,
+  FULL_PASS_PARAM_DECLS,
   GRADE_PARAMS,
   TONEMAP_PARAMS,
   createPostParams,
@@ -164,11 +165,12 @@ describe('per-view bloom (V402)', () => {
 });
 
 describe('Post Process Volume fields = the post param declarations (P401)', () => {
-  it('every bloom / tonemap / grade param is a volume field with the same kind, default, options', () => {
+  it('every host post param is a volume field with the same kind, default, options', () => {
     const decls = [
       ...BLOOM_PARAMS.params.map((d) => [`bloom.${d.id}`, d] as const),
       ...TONEMAP_PARAMS.params.map((d) => [`tonemap.${d.id}`, d] as const),
       ...GRADE_PARAMS.params.map((d) => [`grade.${d.id}`, d] as const),
+      ...FULL_PASS_PARAM_DECLS.params.map((d) => [`fullpass.${d.id}`, d] as const),
       ...AA_PARAMS.params.map((d) => [`aa.${d.id}`, d] as const),
     ];
     expect(POST_PROCESS_FIELDS.map((f) => f.id)).toEqual(decls.map(([id]) => id));

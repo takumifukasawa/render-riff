@@ -2074,6 +2074,35 @@ describe('engine service scene mirror (SC01)', () => {
     expect(post()['tonemap.mode']).toBe('aces');
   });
 
+  it('FP1: the volume switches the full pass; opening Stage 3 right after keeps the new value', async () => {
+    const s = setup();
+    attachOutputSurfaces(s.surfaces, 'stage3', { width: 16, height: 9 } as HTMLCanvasElement);
+    const post = () => s.host.post.values();
+    s.client.send({
+      type: 'sceneDoc.snapshot',
+      name: 'main',
+      seq: 0,
+      scene: scene(volume()),
+      runtime: scene(),
+    });
+    await tick();
+    s.hud(); // the last known values: the pass is off
+    expect(post()['fullpass.enabled']).toBe(false);
+    const path = rolePathOf('postProcess', 'fullpass', 'enabled');
+    s.client.send({
+      type: 'sceneDoc.ops',
+      seq: 1,
+      layer: 'scene',
+      ops: [{ op: 'set', id: 'pp', path, value: true }],
+    });
+    await tick();
+    expect(post()['fullpass.enabled']).toBe(true);
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    expect(vi.mocked(createStage3Runtime)).toHaveBeenCalled();
+    expect(post()['fullpass.enabled']).toBe(true);
+  });
+
   it('F4R: a material only a script names is read and drawn; Stop gives the authored one back', async () => {
     const disk: Record<string, string> = {
       'a.material.json': JSON.stringify({ version: 1, id: 'a' }),

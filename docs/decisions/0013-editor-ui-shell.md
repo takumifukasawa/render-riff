@@ -102,7 +102,7 @@ Every stage added its controls to one operator row under the editor (`layout/Ope
 
 
 ## Addendum (P401, 2026-11-29): Post / Grade leave the global sections
-- The global sections are now: **Post Process** (shortcut), Full pass, Output, Render, MIDI, Editor look, then Lighting, Shadow, SDF. Post and Grade are the **Post Process Volume** actor's section (decision 0015 "Implemented (P401)"): scene data, scene undo, saved per scene.
+- The global sections are now: **Post Process** (shortcut), Full pass (FP1, 2026-12-25: in the Post Process Volume's section instead), Output, Render, MIDI, Editor look, then Lighting, Shadow, SDF. Post and Grade are the **Post Process Volume** actor's section (decision 0015 "Implemented (P401)"): scene data, scene undo, saved per scene.
 - **Adopted: a shortcut section, not a mirror.** The global "Post Process" section (`post-volume`) has one row: the winning volume's name + **Select** (selects it, so its section opens at the top), or "None (neutral post: bloom off)" + **Add** (adds a Post Process Volume and selects it). Its search keywords are the moved fields' labels and ids, so searching "bloom" / "vignette" still leads there.
 - Rejected: keeping Post / Grade as global sections that edit the winning volume (two places editing one value; a global section would silently edit whichever volume wins, and with none it has nothing to edit); removing the global entry altogether (the look's settings would be hard to find for someone who does not know they moved).
 

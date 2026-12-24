@@ -126,7 +126,12 @@ function v3DefaultCameraEntities(ids: typeof V3_DEFAULT_IDS): Record<string, unk
   ];
 }
 
-type V4PostField = { id: string; kind: 'bool' | 'float' | 'int' | 'enum' | 'color'; def: unknown };
+type V4PostField = {
+  id: string;
+  kind: 'bool' | 'float' | 'int' | 'enum' | 'color';
+  def: unknown;
+  options?: readonly string[];
+};
 const V4_TONEMAP_MODES = ['aces', 'narkowicz', 'neutral', 'none'];
 /** P401's Post Process Volume fields as v3 -> v4 wrote them (id, kind, default). */
 const V4_POST_FIELDS: readonly V4PostField[] = [
@@ -137,7 +142,7 @@ const V4_POST_FIELDS: readonly V4PostField[] = [
   ['bloom.spread', 'float', 0.7],
   ['bloom.tint', 'color', [1, 1, 1]],
   ['bloom.levels', 'int', 7],
-  ['tonemap.mode', 'enum', 'aces'],
+  ['tonemap.mode', 'enum', 'aces', V4_TONEMAP_MODES],
   ['tonemap.exposure', 'float', 0],
   ['grade.recolor.enabled', 'bool', false],
   ['grade.recolor.amount', 'float', 1],
@@ -154,9 +159,21 @@ const V4_POST_FIELDS: readonly V4PostField[] = [
   ['grade.user1', 'float', 0],
   ['grade.user2', 'float', 0],
   ['grade.user3', 'float', 0],
-  // T420: a field added later; the migrated default scene must equal the current default scene
+  // FP1, T420: fields added later; the migrated default scene must equal the current default scene
+  ['fullpass.enabled', 'bool', false],
+  ['fullpass.mode', 'enum', 'scene', ['scene', 'post']],
+  ['fullpass.blend', 'enum', 'replace', ['replace', 'add']],
+  ['fullpass.scale', 'float', 1],
+  ['fullpass.p0', 'float', 0],
+  ['fullpass.p1', 'float', 0],
+  ['fullpass.p2', 'float', 0],
+  ['fullpass.p3', 'float', 0],
+  ['fullpass.p4', 'float', 0],
+  ['fullpass.p5', 'float', 0],
+  ['fullpass.p6', 'float', 0],
+  ['fullpass.p7', 'float', 0],
   ['aa.fxaa', 'bool', false],
-].map(([id, kind, def]) => ({ id, kind, def }) as V4PostField);
+].map(([id, kind, def, options]) => ({ id, kind, def, options }) as V4PostField);
 
 function v4PostValueOk(f: V4PostField, v: unknown): boolean {
   switch (f.kind) {
@@ -167,7 +184,7 @@ function v4PostValueOk(f: V4PostField, v: unknown): boolean {
     case 'int':
       return typeof v === 'number' && Number.isInteger(v);
     case 'enum':
-      return typeof v === 'string' && V4_TONEMAP_MODES.includes(v);
+      return typeof v === 'string' && (f.options ?? []).includes(v);
     case 'color':
       return (
         Array.isArray(v) &&
