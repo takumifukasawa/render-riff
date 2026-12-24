@@ -45,7 +45,7 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - Timeline channel letters (MT1): when only the `"ui"` mark of a post shader's param changes, the panel shows the old letters until it asks `params.declared` again (a param comes or goes, the `+ Track` menu opens): no event tells the editor. A material that was never loaded has no declared params, so its tracks read x y z.
 - Renaming a material file ends its undo history and its live values go back to the file's; `remote.json` of the iPhone remote keeps the old id (`main/project-files.ts` moves MIDI slots and tracks only). Post passes behave the same.
 - No screen creates a material (only the API or a text editor does), and a `.material.json` that does not parse has no button that opens its text.
-- Tests missing: a design-ref picture of the material screen; arrow keys and Tab in the Project panel do not change the selected material. The design-ref tolerance does not see a wrong colour swatch (M3R1); unit tests cover it.
+- The design-ref tolerance does not see a wrong colour swatch (M3R1); unit tests cover it.
 
 ## 2026-12-24 A material no mesh uses is not told that its missing GLSL file now exists (M3b, M3c)
 - A material file that no mesh of the open scene uses names a GLSL file that does not exist. When the app itself writes that file, `doc.changed` is not sent, so the material screen keeps the old problem until the material is selected again. An outside write is told (folder watch). A material in use is told through `material.files` when what its shader declares or what is wrong with the shader changed; the second only since M3R2 (2026-12-24): before, a GLSL error that came or went with the same declaration was not told.

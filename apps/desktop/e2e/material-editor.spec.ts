@@ -89,6 +89,8 @@ test('M3c: a drag on a material moves every mesh of it, is saved once, and undon
       values: { level: 0.5, roughness: 0.4 },
     });
     expect(made).toMatchObject({ status: 'stored', errors: [] });
+    // a second material no mesh uses, for the keys in the Project panel
+    await client.result('material.create', { name: 'zinc' });
     const cube = (id: string, t: Vec3) =>
       testEntity({
         ...{ id, name: id, transform: { t, r: rot(), s: [0.6, 0.6, 0.6] } },
@@ -119,6 +121,41 @@ test('M3c: a drag on a material moves every mesh of it, is saved once, and undon
     await expect(editor.getByTestId('material-file')).toHaveText('wash.material.json');
     await expect(editor.getByTestId('material-users')).toHaveText('2 meshes');
     const level = editor.getByTestId('material-param-level');
+    await expect(level).toHaveAttribute('aria-valuenow', '0.5');
+
+    // Keys in the Project panel do what they do for every kind of file: arrows / Home / End move the
+    // panel's highlight and focus, Tab leaves the list; only Enter or a click chooses. So the
+    // Inspector keeps the material it shows.
+    const item = (file: string) => panel.locator(`[data-file-path="materials/${file}"]`);
+    const stillWash = async () =>
+      expect(editor.getByTestId('material-file')).toHaveText('wash.material.json');
+    const focusedIs = async (file: string) => {
+      await expect(item(file)).toBeFocused();
+      await expect(item(file)).toHaveAttribute('aria-selected', 'true');
+      await stillWash();
+    };
+    for (const [key, file] of [
+      ['End', 'zinc.material.json'],
+      ['ArrowLeft', 'wash.material.json'],
+      ['ArrowRight', 'zinc.material.json'],
+      ['Home', 'wash.glsl'],
+      ['ArrowRight', 'wash.material.json'],
+      ['ArrowRight', 'zinc.material.json'],
+    ] as const) {
+      await editor.keyboard.press(key);
+      await focusedIs(file);
+    }
+    // Tab: out of the list (one tab stop), Shift+Tab: back to the highlighted file
+    await editor.keyboard.press('Tab');
+    await expect(panel.getByRole('option').and(editor.locator(':focus'))).toHaveCount(0);
+    await stillWash();
+    await editor.keyboard.press('Shift+Tab');
+    await focusedIs('zinc.material.json');
+    // Enter does choose: the keys above reached this list
+    await editor.keyboard.press('Enter');
+    await expect(editor.getByTestId('material-file')).toHaveText('zinc.material.json');
+    await item('wash.material.json').click();
+    await stillWash();
     await expect(level).toHaveAttribute('aria-valuenow', '0.5');
 
     const shots = process.env['RENDER_RIFF_SHOTS'];

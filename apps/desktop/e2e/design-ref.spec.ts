@@ -154,6 +154,7 @@ test('design reference: every editor screen (real component, fixture data) match
       'details-particles',
       'vfx-values',
       'details-post',
+      'details-material',
       'details-keys',
       'settings',
       'midi',
@@ -174,6 +175,8 @@ test('design reference: every editor screen (real component, fixture data) match
     ])
       expect(frames, must).toContain(`screen-${must}-frame`);
     await blurPage(g);
+    // the material screen reads its file first
+    await expect(g.getByTestId('material-param-level')).toBeVisible();
     for (const id of frames) {
       const frame: Locator = g.getByTestId(id);
       await frame.scrollIntoViewIfNeeded();

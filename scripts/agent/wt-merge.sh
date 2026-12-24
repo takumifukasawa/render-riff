@@ -64,6 +64,14 @@ cleanup() {
       exit 1
     }
   fi
+  # crates/ changed by the merged branch: the gitignored WASM here is stale until it is built again.
+  if git diff --quiet "$1" HEAD -- crates; then :; else
+    echo "wt-merge: crates/ changed; build WASM"
+    bash scripts/build-wasm.sh || {
+      echo "wt-merge: build-wasm failed; the merge is done, the worktree is kept. Fix it, then: bash scripts/agent/wt-merge.sh --finish $name $task" >&2
+      exit 1
+    }
+  fi
   test -x node_modules/electron/dist/Electron.app/Contents/MacOS/Electron \
     || test -x node_modules/electron/dist/electron \
     || node node_modules/electron/install.js
