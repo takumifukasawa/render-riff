@@ -202,7 +202,7 @@ function useRecordView(selection: readonly SelectionItem[]): RecordView {
 function RecordRefusalNote({ selection }: { selection: readonly SelectionItem[] }) {
   useRecordState();
   const r = getAppRecordState().refusal;
-  if (!r || !selection.some((x) => x.id === r.entity)) return null;
+  if (!r || !selection.some((x) => x.kind === 'entity' && x.id === r.entity)) return null;
   return <Note testId="inspector-record-refusal">{recordRefusalText(r)}</Note>;
 }
 

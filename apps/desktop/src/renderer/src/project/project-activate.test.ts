@@ -16,6 +16,7 @@ function deps(over: Partial<ActivateDeps> = {}) {
   const d: ActivateDeps = {
     openFolder: (p) => void log.push(`folder ${p}`),
     showFunction: (id) => void log.push(`show ${id}`),
+    showMaterial: (id) => void log.push(`material ${id}`),
     applyLut: (p) => (log.push(`lut ${p}`), null),
     openScene: async (p) => (log.push(`open ${p}`), { ok: true, name: p }),
     play: async (f) => void log.push(`play ${f}`),
@@ -35,6 +36,12 @@ describe('activateProjectItem (PB04 + PF03)', () => {
       d,
     );
     expect(log).toEqual(['show f1']);
+  });
+
+  it('M3c: a material file is shown in the Inspector', async () => {
+    const { d, log } = deps();
+    await activateProjectItem(createActivateGuard(), item({ inert: false, materialId: 'm' }), d);
+    expect(log).toEqual(['material m']);
   });
 
   it('F6: an inert item says why (status line), nothing else happens', async () => {

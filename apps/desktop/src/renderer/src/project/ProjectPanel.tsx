@@ -94,6 +94,11 @@ import { moveRenamedFunctions } from './rename-functions';
 import { renameTimelines, timelineRefs } from './rename-timelines';
 import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
 import { flushEditorScene } from '../scene/scene-boot';
+import {
+  dropDeletedMaterial,
+  followRenamedMaterial,
+  selectMaterial,
+} from '../selection/material-selection';
 import { getAppSelection, getSelection } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { ASSET_TYPES, AssetIcon, FOLDER_COLOR, assetTypeInfo } from './asset-types';
@@ -255,6 +260,8 @@ function itemTitle(item: ProjectItem): string {
     return `${item.scenePath}: double-click to open this scene`;
   if (item.recordingFile !== undefined)
     return `${item.name}: double-click to make it the capture playback clip (plays it)`;
+  if (item.materialId !== undefined)
+    return `${item.path}: click to edit its values in the Inspector`;
   if (item.kind === 'sdf')
     return `${item.path}${item.reason ? `: ${item.reason}` : ''}; drag it into the scene, the Hierarchy or an SDF map field`;
   const where = item.folder === RECORDINGS_FOLDER ? item.name : item.path;
@@ -459,6 +466,7 @@ export function ProjectPanel({
         // PF03 F2: like the Inspector's Edit and the Frame Debugger: the Code tab comes forward
         execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
       },
+      showMaterial: (id) => selectMaterial(getAppSelection(), id),
       applyLut: (path) => applyLut(sceneView, path),
       openScene,
       play: capture ? (file) => capture.play({ file, loop: true }) : null,
@@ -654,6 +662,7 @@ export function ProjectPanel({
         }
         setEditing(null);
         const to = { from: ed.path, to: r.path };
+        followRenamedMaterial(getAppSelection(), to);
         // the open scene follows in memory: one undo step, saved by the autosave (flushed now)
         const open = store ? renameFileRefs(store, to) : { ok: true as const, count: 0 };
         if (open.ok && open.count > 0) await flushEditorScene();
@@ -719,6 +728,7 @@ export function ProjectPanel({
         const r = await files.trash([path]);
         if (!r.ok) return setOpError(r.reason);
         markGoneFunctions(path, null);
+        dropDeletedMaterial(getAppSelection(), path);
         setSelected(null);
         setOpStatus(`Moved ${path} to the trash`);
         await refresh();
@@ -901,7 +911,11 @@ export function ProjectPanel({
       // focus and selection are one (Tab / a click / the arrow keys): Enter acts on what has focus
       onFocus: () => setSelected(item.path),
       // PB04 (UE5 Content Browser): a click selects, a double-click acts
-      onClick: () => select(item, false),
+      onClick: () => {
+        select(item, false);
+        // M3c: the Inspector shows it (the focus passing over the file does not choose it)
+        if (item.materialId !== undefined) selectMaterial(getAppSelection(), item.materialId);
+      },
       onDoubleClick: () => {
         select(item, false);
         activate(item);
