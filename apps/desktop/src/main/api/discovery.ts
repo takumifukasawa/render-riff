@@ -6,9 +6,9 @@
  * PLAIN NODE: no Electron import (the bridge reads instances with `listApiInstances` outside the
  * app; `discovery.test.ts` checks the import list).
  *
- *   macOS / Linux  ~/.render-riff/instances/<pid>.json
- *   Windows        %LOCALAPPDATA%\render-riff\instances\<pid>.json
- *   env RENDER_RIFF_API=<dir> overrides (e2e / tests)
+ *   macOS / Linux  ~/.<app id>/instances/<pid>.json
+ *   Windows        %LOCALAPPDATA%\<app id>\instances\<pid>.json
+ *   an env variable the app names overrides the directory (e2e / tests)
  *
  * The file is readable by the user only (0600, directory 0700): the token in it is the defence.
  */
@@ -28,11 +28,25 @@ import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
-export const DISCOVERY_KIND = 'render-riff-instance';
 export const DISCOVERY_VERSION = 1;
 
+/** The names this file needs of an app (part of `ApiAppIdentity`, identity.ts). */
+export type DiscoveryIdentity = {
+  /** Lower-case name: the per-user folder and the Windows pipe prefix. */
+  readonly id: string;
+  /** `kind` of the discovery files; a file of another kind is ignored. */
+  readonly discoveryKind: string;
+  /** Socket files are `<prefix>-<pid>.sock`. Short: a socket path has a length limit. */
+  readonly socketPrefix: string;
+  readonly env: {
+    /** Overrides the discovery directory. */
+    readonly dir: string;
+  };
+};
+
 export type ApiInstance = {
-  kind: typeof DISCOVERY_KIND;
+  /** The app's `discoveryKind`. */
+  kind: string;
   version: typeof DISCOVERY_VERSION;
   pid: number;
   /** Unix socket path (macOS / Linux) or named pipe (`\\.\pipe\...`, Windows). */
@@ -52,17 +66,18 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** The per-user directory of the discovery files. */
 export function discoveryDir(
+  app: DiscoveryIdentity,
   env: Env = process.env,
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
 ): string {
-  const override = env['RENDER_RIFF_API'];
+  const override = env[app.env.dir];
   if (override) return resolve(override);
   if (platform === 'win32') {
     const local = env['LOCALAPPDATA'] || join(home, 'AppData', 'Local');
-    return join(local, 'render-riff', 'instances');
+    return join(local, app.id, 'instances');
   }
-  return join(home, '.render-riff', 'instances');
+  return join(home, `.${app.id}`, 'instances');
 }
 
 export function discoveryFile(dir: string, pid: number): string {
@@ -73,18 +88,20 @@ export function discoveryFile(dir: string, pid: number): string {
 const MAX_SOCKET_PATH = 100;
 
 /**
- * Where the endpoint listens: a short Unix socket path (`<tmp>/rr-<pid>.sock`, else
- * `/tmp/rr-<pid>.sock` when the temp dir is too long), or a named pipe on Windows (never TCP).
+ * Where the endpoint listens: a short Unix socket path (`<tmp>/<prefix>-<pid>.sock`, else
+ * the same name in `/tmp` when the temp dir is too long), or a named pipe on Windows (never TCP).
  */
 export function apiSocketPath(
+  app: DiscoveryIdentity,
   pid: number,
   platform: NodeJS.Platform = process.platform,
   tmp: string = tmpdir(),
   suffix: string = randomBytes(4).toString('hex'),
 ): string {
-  if (platform === 'win32') return `\\\\.\\pipe\\render-riff-${pid}-${suffix}`;
-  const p = join(tmp, `rr-${pid}.sock`);
-  return Buffer.byteLength(p) <= MAX_SOCKET_PATH ? p : `/tmp/rr-${pid}.sock`;
+  if (platform === 'win32') return `\\\\.\\pipe\\${app.id}-${pid}-${suffix}`;
+  const name = `${app.socketPrefix}-${pid}.sock`;
+  const p = join(tmp, name);
+  return Buffer.byteLength(p) <= MAX_SOCKET_PATH ? p : `/tmp/${name}`;
 }
 
 /** A fresh random token per run (never logged, never committed). */
@@ -108,11 +125,11 @@ export function removeApiInstance(file: string): void {
   rmSync(file, { force: true });
 }
 
-export function isApiInstance(v: unknown): v is ApiInstance {
+export function isApiInstance(app: DiscoveryIdentity, v: unknown): v is ApiInstance {
   if (typeof v !== 'object' || v === null) return false;
   const o = v as Record<string, unknown>;
   return (
-    o['kind'] === DISCOVERY_KIND &&
+    o['kind'] === app.discoveryKind &&
     o['version'] === DISCOVERY_VERSION &&
     Number.isSafeInteger(o['pid']) &&
     (o['pid'] as number) > 0 &&
@@ -142,7 +159,8 @@ export function pidAlive(pid: number): boolean {
  * removing it) is ignored, and removed when `prune` is set; unreadable / foreign files are ignored.
  */
 export function listApiInstances(
-  dir: string = discoveryDir(),
+  app: DiscoveryIdentity,
+  dir: string = discoveryDir(app),
   opts: { alive?: (pid: number) => boolean; prune?: boolean } = {},
 ): ApiInstance[] {
   const alive = opts.alive ?? pidAlive;
@@ -162,7 +180,7 @@ export function listApiInstances(
     } catch {
       continue;
     }
-    if (!isApiInstance(inst)) continue;
+    if (!isApiInstance(app, inst)) continue;
     if (!alive(inst.pid)) {
       if (opts.prune) removeApiInstance(file);
       continue;
@@ -188,7 +206,12 @@ export function socketAnswers(socket: string, timeoutMs = 1000): Promise<boolean
   });
 }
 
-const OWN_SOCKET = /^rr-\d+\.sock$/;
+/** The pid in the name of a socket file this app made, else null. */
+function ownSocketPid(app: DiscoveryIdentity, name: string): number | null {
+  const head = `${app.socketPrefix}-`;
+  const pid = name.startsWith(head) ? /^(\d+)\.sock$/.exec(name.slice(head.length)) : null;
+  return pid ? Number(pid[1]) : null;
+}
 
 /**
  * Startup housekeeping (0021 F): remove the discovery files (and their socket files) of instances
@@ -197,7 +220,8 @@ const OWN_SOCKET = /^rr-\d+\.sock$/;
  * removed. A file that cannot be removed is skipped (the bridge skips unanswering sockets too).
  */
 export async function pruneStaleApiInstances(
-  dir: string = discoveryDir(),
+  app: DiscoveryIdentity,
+  dir: string = discoveryDir(app),
   opts: {
     self?: number;
     alive?: (pid: number) => boolean;
@@ -222,11 +246,11 @@ export async function pruneStaleApiInstances(
     } catch {
       continue;
     }
-    if (!isApiInstance(inst) || inst.pid === opts.self) continue;
+    if (!isApiInstance(app, inst) || inst.pid === opts.self) continue;
     if (alive(inst.pid) && (await answers(inst.socket))) continue;
     try {
       removeApiInstance(file);
-      removeStaleSocketFile(inst.socket);
+      removeStaleSocketFile(app, inst.socket);
       removed.push(inst.pid);
     } catch {
       // someone else's / read-only: leave it
@@ -235,17 +259,18 @@ export async function pruneStaleApiInstances(
   return removed;
 }
 
-/** Remove a socket file we named (`rr-<pid>.sock`); named pipes and other names are left alone. */
-function removeStaleSocketFile(socket: string): void {
-  if (socket.startsWith('\\\\.\\pipe\\') || !OWN_SOCKET.test(basename(socket))) return;
+/** Remove a socket file we named (`<prefix>-<pid>.sock`); named pipes and other names are left alone. */
+function removeStaleSocketFile(app: DiscoveryIdentity, socket: string): void {
+  if (socket.startsWith('\\\\.\\pipe\\') || ownSocketPid(app, basename(socket)) === null) return;
   rmSync(socket, { force: true });
 }
 
 /**
- * `rr-<pid>.sock` files of dead processes left in the temp directories (a crash before the
+ * `<prefix>-<pid>.sock` files of dead processes left in the temp directories (a crash before the
  * discovery file was written leaves one nobody lists). Returns the files removed.
  */
 export function pruneDeadSockets(
+  app: DiscoveryIdentity,
   dirs: readonly string[] = [tmpdir(), '/tmp'],
   opts: { self?: number; alive?: (pid: number) => boolean } = {},
 ): string[] {
@@ -260,9 +285,8 @@ export function pruneDeadSockets(
       continue;
     }
     for (const name of names) {
-      if (!OWN_SOCKET.test(name)) continue;
-      const pid = Number(name.slice(3, -5));
-      if (pid === opts.self || alive(pid)) continue;
+      const pid = ownSocketPid(app, name);
+      if (pid === null || pid === opts.self || alive(pid)) continue;
       try {
         rmSync(join(dir, name), { force: true });
         removed.push(join(dir, name));

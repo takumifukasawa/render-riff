@@ -51,7 +51,7 @@ describe('method traits (S1a)', () => {
       'export.check': 'read -',
       'export.run': 'write undo:none live+file',
       'modules.list': 'read -',
-      'modules.set': 'write undo:none writesProject',
+      'modules.set': 'write undo:none writesProject+live',
       'params.list': 'read -',
       'params.set': 'write undo:none live dynamic',
       'remote.get': 'read -',

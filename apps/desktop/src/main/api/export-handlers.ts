@@ -13,7 +13,8 @@ import {
   type ExportWindowInfo,
 } from '../../shared/export/report';
 import type { ExportShaders } from '../../shared/export/shader-table';
-import { registerMainApiHandler, type ApiRouter } from './router';
+import type { ApiRouter } from './app-router';
+import { registerMainApiHandler } from './router';
 
 export type ExportHandlerDeps = {
   /**

@@ -37,6 +37,8 @@ export const STRUCTURAL_TESTS = [
   'packages/features/src/coverage.test.ts',
   // the focus rule (AGENTS.md): no Electron launch / spawn in the MCP server, scanned with readdirSync
   'tools/rr-mcp/src/no-launch.test.ts',
+  // S1b: reads the reusable API files (main, renderer, shared, tools/rr-mcp) by path
+  'apps/desktop/src/main/api/boundary.test.ts',
   // RR5: reads protocol.ts / preload-api.ts / channels.ts and e2e/areas.json (must stay type-only)
   'scripts/e2e-select.test.mjs',
   // TS08: the channels contract reads every main / preload source file

@@ -9,7 +9,8 @@ import {
 } from '../../shared/api/methods-project';
 import { AUDIO_DIR, type AudioSnapshot } from '../../shared/audio-files';
 import { createApiError } from '../../shared/api/protocol';
-import { registerMainApiHandler, type ApiRouter } from './router';
+import type { ApiRouter } from './app-router';
+import { registerMainApiHandler } from './router';
 
 export type ProjectHandlerDeps = {
   writeTypes: () => Promise<ProjectWriteTypesResult>;

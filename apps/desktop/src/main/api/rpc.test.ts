@@ -49,6 +49,7 @@ function session(dispatch = async (m: string, p: unknown): Promise<unknown> => (
   let closed = false;
   const s = createApiSession({
     token: 'tok',
+    helloMethod: 'rr.hello',
     hello: () => ({ hi: true }),
     dispatch,
     send: (line) => {
@@ -160,6 +161,7 @@ describe('API session: limits and audit (R702 C7 / S3)', () => {
     const out: unknown[] = [];
     const s = createApiSession({
       token: 'tok',
+      helloMethod: 'rr.hello',
       hello: () => 1,
       dispatch: () => new Promise((r) => gates.push(() => r('done'))),
       send: (l) => out.push(JSON.parse(l)),
@@ -185,6 +187,7 @@ describe('API session: limits and audit (R702 C7 / S3)', () => {
     const mk = () =>
       createApiSession({
         token: 'secret-token',
+        helloMethod: 'rr.hello',
         hello: () => 1,
         dispatch: async () => 1,
         send: () => {},

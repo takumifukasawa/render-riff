@@ -3,6 +3,7 @@ import type { AppRole } from '../../shared/app-windows';
 import { API_METHODS } from '../../shared/api/methods';
 import { API_INTERNAL } from '../../shared/api/methods-core';
 import type { ApiCall, ApiMethodSpec } from '../../shared/api/protocol';
+import { RENDER_RIFF_API_IDENTITY } from './app-identity';
 import { helloResult, readStatus, registerCoreHandlers } from './core-handlers';
 import {
   apiMethodPolicyFromEnv,
@@ -40,10 +41,13 @@ const codeOf = async (p: Promise<unknown>) => {
   }
 };
 
+const GONE = { editor: 'noEditor', output: 'noOutput' };
+
 function bridgeWithLog() {
   const sent: { role: AppRole; call: ApiCall }[] = [];
   const timers: (() => void)[] = [];
   const b = createWindowBridge({
+    gone: GONE,
     send: (role, call) => {
       sent.push({ role, call });
       return true;
@@ -119,7 +123,7 @@ describe('window bridge (AI01): IPC request / response with timeout', () => {
   });
 
   it('a send that fails (no window) is noEditor at once', async () => {
-    const b = createWindowBridge({ send: () => false });
+    const b = createWindowBridge({ gone: GONE, send: () => false });
     readyWindowBridge(b, 'editor');
     expect(await codeOf(callWindowBridge(b, 'editor', 'm', null))).toBe('noEditor');
     expect(b.ready.editor).toBe(false);
@@ -251,9 +255,9 @@ describe('method policy (F5-8, decision 0021 D / G for methods)', () => {
     traits: { access: 'write', undo: 'none', effects: ['writesProject'] },
   };
 
-  it('modules.set is marked writesProject; read methods are not', () => {
+  it('modules.set is marked writesProject and live; read methods are not', () => {
     const set = API_METHODS.find((m) => m.name === 'modules.set');
-    expect(set?.traits.effects).toEqual(['writesProject']);
+    expect(set?.traits.effects).toEqual(['writesProject', 'live']);
     expect(API_METHODS.find((m) => m.name === 'modules.list')?.traits.effects ?? []).toEqual([]);
   });
 
@@ -293,11 +297,19 @@ describe('method policy (F5-8, decision 0021 D / G for methods)', () => {
   });
 
   it('reads the policy from RENDER_RIFF_API_REFUSE (unknown names ignored)', () => {
-    expect(apiMethodPolicyFromEnv({})).toEqual({ refuse: [] });
-    expect(apiMethodPolicyFromEnv({ RENDER_RIFF_API_REFUSE: 'writesProject, nope' })).toEqual({
+    expect(apiMethodPolicyFromEnv(RENDER_RIFF_API_IDENTITY, {})).toEqual({ refuse: [] });
+    expect(
+      apiMethodPolicyFromEnv(RENDER_RIFF_API_IDENTITY, {
+        RENDER_RIFF_API_REFUSE: 'writesProject, nope',
+      }),
+    ).toEqual({
       refuse: ['writesProject'],
     });
-    expect(apiMethodPolicyFromEnv({ RENDER_RIFF_API_REFUSE: 'external,file, live' })).toEqual({
+    expect(
+      apiMethodPolicyFromEnv(RENDER_RIFF_API_IDENTITY, {
+        RENDER_RIFF_API_REFUSE: 'external,file, live',
+      }),
+    ).toEqual({
       refuse: ['live', 'file', 'external'],
     });
   });

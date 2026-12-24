@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { bridgeCall, closeBridge, createBridge, isReadOnlyMethod } from './bridge';
+import { RENDER_RIFF_API_IDENTITY } from '../../../apps/desktop/src/main/api/app-identity';
 import { API_METHODS } from '../../../apps/desktop/src/shared/api/methods';
 import type { ApiInstance } from '../../../apps/desktop/src/main/api/discovery';
+import { RENDER_RIFF_MCP } from './app';
 
 type Fake = {
   server: Server;
@@ -96,7 +98,13 @@ function describeInstance(pid: number, socket: string, startedAt: number): ApiIn
 const publish = (inst: ApiInstance) =>
   writeFileSync(join(dir, `${inst.pid}.json`), JSON.stringify(inst));
 
-const bridge = () => createBridge({ cwd: '/p', env: { RENDER_RIFF_API: dir } });
+const bridge = () =>
+  createBridge({
+    identity: RENDER_RIFF_API_IDENTITY,
+    app: RENDER_RIFF_MCP,
+    cwd: '/p',
+    env: { RENDER_RIFF_API: dir },
+  });
 
 describe('bridge', () => {
   it('parallel first calls share one connect (one socket)', async () => {
@@ -164,6 +172,26 @@ describe('bridge', () => {
     closeBridge(b);
   });
 
+  it('started at "/" with two apps running: the call lists them and connects to neither', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'rr-mcp-b-'));
+    const [one, two] = [sockPath(), sockPath()];
+    const apps = [await listen(one), await listen(two)];
+    publish(describeInstance(process.pid, one, 1));
+    publish(describeInstance(process.ppid, two, 2));
+    const b = createBridge({
+      identity: RENDER_RIFF_API_IDENTITY,
+      app: RENDER_RIFF_MCP,
+      cwd: '/',
+      env: { RENDER_RIFF_API: dir },
+    });
+    const err = (await bridgeCall(b, 'echo', {}).catch((e: Error) => e)) as Error;
+    expect(err).toMatchObject({ code: 'noInstance' });
+    expect(err.message).toContain(`pid ${process.pid} `);
+    expect(err.message).toContain(`pid ${process.ppid} `);
+    expect(err.message).toContain('--instance');
+    expect(apps.map((a) => a.connections)).toEqual([0, 0]);
+  });
+
   it('all sockets dead: noInstance naming the skipped pids', async () => {
     dir = mkdtempSync(join(tmpdir(), 'rr-mcp-b-'));
     publish(describeInstance(process.pid, sockPath(), 1));
@@ -229,7 +257,7 @@ describe('resend after a dropped connection', () => {
 
 describe('isReadOnlyMethod', () => {
   it('classifies the catalogue', () => {
-    const ro = API_METHODS.filter((m) => isReadOnlyMethod(m.name)).map((m) => m.name);
+    const ro = API_METHODS.filter((m) => isReadOnlyMethod(API_METHODS, m.name)).map((m) => m.name);
     expect(ro.sort()).toEqual(
       [
         'capture',
@@ -257,9 +285,9 @@ describe('isReadOnlyMethod', () => {
         'vfx.sample',
       ].sort(),
     );
-    expect(isReadOnlyMethod('scene.apply')).toBe(false);
-    expect(isReadOnlyMethod('commands.run')).toBe(false);
+    expect(isReadOnlyMethod(API_METHODS, 'scene.apply')).toBe(false);
+    expect(isReadOnlyMethod(API_METHODS, 'commands.run')).toBe(false);
     // not in the catalogue: never resent, whatever its name says
-    expect(isReadOnlyMethod('future.get')).toBe(false);
+    expect(isReadOnlyMethod(API_METHODS, 'future.get')).toBe(false);
   });
 });

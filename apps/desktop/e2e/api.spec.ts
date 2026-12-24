@@ -8,6 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { RENDER_RIFF_API_IDENTITY as APP } from '../src/main/api/app-identity';
 import {
   discoveryDir,
   discoveryFile,
@@ -57,7 +58,7 @@ test('the shared e2e app opens no endpoint (e2e runs keep it off unless a test a
   hook,
 }) => {
   const pid = hook.app.process().pid!;
-  expect(listApiInstances(discoveryDir()).some((i) => i.pid === pid)).toBe(false);
+  expect(listApiInstances(APP, discoveryDir(APP)).some((i) => i.pid === pid)).toBe(false);
 });
 
 test('opt-in app: discovery file, token, rr.hello, rr.status over a raw socket', async () => {
@@ -77,7 +78,7 @@ test('opt-in app: discovery file, token, rr.hello, rr.status over a raw socket',
       apiVersion: 1,
     });
     expect(inst.token).toMatch(/^[0-9a-f]{64}$/);
-    expect(listApiInstances(dir).map((i) => i.pid)).toEqual([pid]);
+    expect(listApiInstances(APP, dir).map((i) => i.pid)).toEqual([pid]);
 
     client = await rawClient(inst.socket);
     // refused before rr.hello

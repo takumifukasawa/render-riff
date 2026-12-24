@@ -72,7 +72,7 @@ function fake(): Promise<ApiInstance> {
 describe('rpc client', () => {
   it('hello, calls, error codes from error.data', async () => {
     const inst = await fake();
-    const c = await connectInstance(inst);
+    const c = await connectInstance(inst, 'rr.hello');
     expect(c.hello?.methods.map((m) => m.name)).toEqual(['rr.status']);
     expect(await callRpc(c, 'echo', { a: 1 })).toEqual({ a: 1 });
     const err = await callRpc(c, 'zzz').catch((e) => e);
@@ -83,13 +83,13 @@ describe('rpc client', () => {
 
   it('a wrong token is unauthorized', async () => {
     const inst = await fake();
-    const err = await connectInstance({ ...inst, token: 'wrong' }).catch((e) => e);
+    const err = await connectInstance({ ...inst, token: 'wrong' }, 'rr.hello').catch((e) => e);
     expect(err).toMatchObject({ code: 'unauthorized' });
   });
 
   it('a dead socket rejects the connect', async () => {
     const inst = await fake();
     server!.close();
-    await expect(connectInstance(inst)).rejects.toBeTruthy();
+    await expect(connectInstance(inst, 'rr.hello')).rejects.toBeTruthy();
   });
 });

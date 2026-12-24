@@ -1,47 +1,39 @@
 /**
- * The external API in the running app (F7, decision 0021 A / F / G): opens the local endpoint when
- * enabled (enable.ts), writes this instance's discovery file, routes calls to the windows over IPC
- * (`api:call` / `api:reply` / `api:ready`) and cleans up on quit. index.ts tells it when a window
- * reloads / crashes / closes (`windowGone`).
+ * The external API in the running app (F7, decision 0021 A / F / G), render-riff's composition of
+ * the reusable parts (S1b): the router with main's handlers and the line to the windows over IPC
+ * (`api:call` / `api:reply` / `api:ready`) always; the local endpoint and this instance's discovery
+ * file only when enabled (enable.ts), cleaned up on quit. index.ts tells it when a window reloads /
+ * crashes / closes (`windowGone`).
  *
  * Main-side methods of later modules register on `router` (`registerMainApiHandler`); window-side
  * ones in the window's registry (renderer/src/api/).
  */
-import { tmpdir } from 'node:os';
-import { dirname } from 'node:path';
 import { app, ipcMain, type BrowserWindow } from 'electron';
 import type { AppRole } from '../../shared/app-windows';
 import { API_METHODS } from '../../shared/api/methods';
 import type { AudioSnapshot } from '../../shared/audio-files';
 import type { ProjectWriteTypesResult } from '../../shared/api/methods-project';
-import { API_VERSION, isApiReply } from '../../shared/api/protocol';
+import { API_VERSION, isApiReply, type ApiErrorCode } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
+import { RENDER_RIFF_API_IDENTITY } from './app-identity';
+import type { ApiRouter } from './app-router';
 import { registerCaptureHandlers } from './capture-handlers';
 import { registerCommandsHandlers } from './commands-handlers';
+import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
+import { findWorktreeRoot } from './discovery';
+import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
+import { apiEndpointEnabled, apiMode } from './enable';
 import { registerExportHandlers, type ExportHandlerDeps } from './export-handlers';
 import { registerModulesHandlers, type ModulesHandlerDeps } from './modules-handlers';
+import { closeOpenedEndpoint, closeOpenedEndpointSync, openApiEndpoint } from './open-endpoint';
 import { registerProjectHandlers } from './project-handlers';
-import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
-import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
 import {
-  apiSocketPath,
-  createApiToken,
-  discoveryDir,
-  findWorktreeRoot,
-  pruneDeadSockets,
-  pruneStaleApiInstances,
-  removeApiInstance,
-  writeApiInstance,
-} from './discovery';
-import { apiEndpointEnabled, apiMode } from './enable';
-import {
-  removeSocketFileSync,
-  startApiEndpoint,
-  stopApiEndpoint,
-  type ApiEndpoint,
-} from './endpoint';
-import { apiMethodPolicyFromEnv, createApiRouter, routeApiCall, type ApiRouter } from './router';
+  apiMethodPolicyFromEnv,
+  createApiRouter,
+  routeApiCall,
+  type MethodRefusalText,
+} from './router';
 import {
   callWindowBridge,
   createWindowBridge,
@@ -87,10 +79,13 @@ async function captureEditorPage(
   return img.toPNG();
 }
 
-/** Set up the API if enabled (null = off: nothing listens, no discovery file). */
-export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
-  if (!apiEndpointEnabled(process.env, process.argv, app.isPackaged)) return null;
-  const bridge = createWindowBridge({
+const refusalText: MethodRefusalText = (method, effect) =>
+  `refused from the API by the method policy (decision 0021 G): ${method} has effect ${effect} (${RENDER_RIFF_API_IDENTITY.env.refuse})`;
+
+/** The router with every handler of main and the line to the windows. Opens nothing. */
+function createRouting(deps: ExternalApiDeps, core: CoreHandlerDeps): ExternalApi {
+  const bridge = createWindowBridge<AppRole>({
+    gone: { editor: 'noEditor', output: 'noOutput' } satisfies Record<AppRole, ApiErrorCode>,
     send: (role, call) => {
       const w = deps.live(role);
       if (!w || w.webContents.isDestroyed()) return false;
@@ -98,17 +93,13 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
       return true;
     },
   });
-  const router = createApiRouter({
+  const router: ApiRouter = createApiRouter<AppRole>({
     methods: API_METHODS,
-    policy: apiMethodPolicyFromEnv(process.env), // F5-8: method effects refused (0021 G)
+    policy: apiMethodPolicyFromEnv(RENDER_RIFF_API_IDENTITY, process.env), // F5-8 (0021 G)
+    refusalText,
     callWindow: (role, method, params, timeoutMs) =>
       callWindowBridge(bridge, role, method, params, timeoutMs),
   });
-  const core: CoreHandlerDeps = {
-    appVersion: app.getVersion(),
-    mode: apiMode(app.isPackaged),
-    projectRoot: deps.projectRoot,
-  };
   registerCoreHandlers(router, core);
   registerCommandsHandlers(router);
   registerDocumentHandlers(router);
@@ -122,76 +113,46 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi | null {
     if (isApiReply(reply)) replyWindowBridge(bridge, role, reply);
   });
   guardedOn(ipcMain, CHANNELS.apiReady, (role) => readyWindowBridge(bridge, role));
-
-  const token = createApiToken();
-  const path = apiSocketPath(process.pid);
-  const dir = discoveryDir();
-  let endpoint: ApiEndpoint | null = null;
-  let file: string | null = null;
-  let quitting = false;
-
-  // housekeeping first (0021 F): files / sockets of crashed instances; best effort, never fatal.
-  // Then listen: a path that cannot be prepared rejects here (endpoint off, the app goes on).
-  void (async () => {
-    try {
-      const gone = await pruneStaleApiInstances(dir, { self: process.pid });
-      const socks = pruneDeadSockets([dirname(path), tmpdir(), '/tmp'], { self: process.pid });
-      if (gone.length + socks.length > 0)
-        deps.log(`[api] removed ${gone.length} stale instance(s), ${socks.length} stale socket(s)`);
-    } catch (e) {
-      deps.log(`[api] stale instance cleanup failed: ${String(e)}`);
-    }
-    return startApiEndpoint({
-      path,
-      token,
-      hello: () => helloResult(router, core),
-      dispatch: withApiCallLog(router, (method, params) => routeApiCall(router, method, params)),
-      log: deps.log,
-      audit: createApiCallLog(router),
-    });
-  })().then(
-    (ep) => {
-      if (quitting) {
-        void stopApiEndpoint(ep);
-        return;
-      }
-      endpoint = ep;
-      file = writeApiInstance(dir, {
-        kind: 'render-riff-instance',
-        version: 1,
-        pid: process.pid,
-        socket: path,
-        token,
-        projectRoot: deps.projectRoot(),
-        worktreeRoot: app.isPackaged ? null : findWorktreeRoot(app.getAppPath()),
-        appVersion: core.appVersion,
-        apiVersion: API_VERSION,
-        mode: core.mode,
-        startedAt: Date.now(),
-      });
-      // never the token: only where the instance is described
-      deps.log(`[api] listening (discovery ${file})`);
-    },
-    (e: unknown) => deps.log(`[api] endpoint failed to start: ${String(e)}`),
-  );
-
-  const cleanupSync = () => {
-    if (file) removeApiInstance(file);
-    file = null;
-    removeSocketFileSync(path);
-  };
-  app.on('will-quit', () => {
-    quitting = true;
-    if (file) removeApiInstance(file);
-    file = null;
-    if (endpoint) void stopApiEndpoint(endpoint);
-    endpoint = null;
-  });
-  process.on('exit', cleanupSync);
-
   return {
     router,
     windowGone: (role) => goneWindowBridge(bridge, role),
     windowRestored: (role) => readyWindowBridge(bridge, role),
   };
+}
+
+/** Let other processes in: the socket and this instance's discovery file, until the app quits. */
+function openEndpoint(router: ApiRouter, deps: ExternalApiDeps, core: CoreHandlerDeps): void {
+  const opened = openApiEndpoint({
+    identity: RENDER_RIFF_API_IDENTITY,
+    hello: () => helloResult(router, core),
+    dispatch: withApiCallLog(router, (method, params) => routeApiCall(router, method, params)),
+    audit: createApiCallLog(router),
+    describe: () => ({
+      projectRoot: deps.projectRoot(),
+      worktreeRoot: app.isPackaged ? null : findWorktreeRoot(app.getAppPath()),
+      appVersion: core.appVersion,
+      apiVersion: API_VERSION,
+      mode: core.mode,
+    }),
+    log: deps.log,
+  });
+  app.on('will-quit', () => void closeOpenedEndpoint(opened));
+  process.on('exit', () => closeOpenedEndpointSync(opened));
+}
+
+/**
+ * Set up the API. The router always exists, so main can call its methods in-process
+ * (`routeApiCall`); the endpoint opens only when enabled (enable.ts). Off: nothing listens, no
+ * discovery file.
+ */
+export function setupExternalApi(deps: ExternalApiDeps): ExternalApi {
+  const core: CoreHandlerDeps = {
+    appVersion: app.getVersion(),
+    mode: apiMode(app.isPackaged),
+    projectRoot: deps.projectRoot,
+  };
+  const api = createRouting(deps, core);
+  if (apiEndpointEnabled(RENDER_RIFF_API_IDENTITY, process.env, process.argv, app.isPackaged))
+    openEndpoint(api.router, deps, core);
+  return api;
 }

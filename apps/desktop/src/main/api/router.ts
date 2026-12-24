@@ -1,84 +1,101 @@
 /**
  * The routing table of the external API (decision 0021 A1): every public method has a target
- * (`editor` | `output` | `main`, from the catalogue in shared/api/methods.ts). Window methods go
- * over IPC (window-bridge.ts); main methods run the handler registered here. The method list of
- * `rr.hello` (name + schema hash) comes from the same table. Plain Node, no Electron.
+ * (`main` or the role of a window, from the app's catalogue). Window methods go over IPC
+ * (window-bridge.ts); main methods run the handler registered here. The method list of the hello
+ * (name + schema hash) comes from the same table. It works without the endpoint: main itself can
+ * call `routeApiCall` (S1b). Plain Node, no Electron.
  */
 import { createHash } from 'node:crypto';
-import type { AppRole } from '../../shared/app-windows';
-import { methodTable } from '../../shared/api/methods';
 import {
+  API_MAIN_TARGET,
   API_METHOD_EFFECTS,
   createApiError,
+  methodTable,
+  type ApiHello,
   type ApiMethodEffect,
   type ApiMethodSpec,
-} from '../../shared/api/protocol';
+} from '../../shared/api/contract';
+import type { ApiAppIdentity } from './identity';
 
 export type MainApiHandler = (params: unknown) => unknown;
 
 /**
  * F5-8 (decision 0021 D / G for methods): the method effects main refuses from the API, like the
- * commands' effect policy. Default: none (`modules.set` and other project-writing methods run).
+ * commands' effect policy. Default: none.
  */
 export type ApiMethodPolicy = { readonly refuse: readonly ApiMethodEffect[] };
 
 export const DEFAULT_API_METHOD_POLICY: ApiMethodPolicy = { refuse: [] };
 
 /**
- * `RENDER_RIFF_API_REFUSE=writesProject,live,file,external` (any of them): the effects to refuse
- * (unknown names ignored).
+ * The app's `env.refuse` variable = `writesProject,live,file,external` (any of them): the effects
+ * to refuse (unknown names ignored).
  */
 export function apiMethodPolicyFromEnv(
+  app: Pick<ApiAppIdentity, 'env'>,
   env: Readonly<Record<string, string | undefined>>,
 ): ApiMethodPolicy {
-  const names = (env['RENDER_RIFF_API_REFUSE'] ?? '').split(',').map((n) => n.trim());
+  const names = (env[app.env.refuse] ?? '').split(',').map((n) => n.trim());
   return { refuse: API_METHOD_EFFECTS.filter((e) => names.includes(e)) };
 }
+
+/** The `disabled` reason of a refused method. */
+export type MethodRefusalText = (method: string, effect: ApiMethodEffect) => string;
+
+const DEFAULT_REFUSAL_TEXT: MethodRefusalText = (method, effect) =>
+  `refused from the API by the method policy: ${method} has effect ${effect}`;
 
 /**
  * Why the policy refuses `spec` (the `disabled` reason), else null. A `dynamic` method declares its
  * worst case, so it is refused as a whole.
  */
-export function methodRefusal(spec: ApiMethodSpec, policy: ApiMethodPolicy): string | null {
+export function methodRefusal(
+  spec: ApiMethodSpec,
+  policy: ApiMethodPolicy,
+  text: MethodRefusalText = DEFAULT_REFUSAL_TEXT,
+): string | null {
   const hit = spec.traits.effects?.find((e) => policy.refuse.includes(e));
-  return hit === undefined
-    ? null
-    : `refused from the API by the method policy (decision 0021 G): ${spec.name} has effect ${hit} (RENDER_RIFF_API_REFUSE)`;
+  return hit === undefined ? null : text(spec.name, hit);
 }
 
-export type ApiRouterDeps = {
-  methods: readonly ApiMethodSpec[];
+/** `Role`: the app's window roles (the method targets besides `main`). */
+export type ApiRouterDeps<Role extends string> = {
+  methods: readonly ApiMethodSpec<Role | typeof API_MAIN_TARGET>[];
   /** Default `DEFAULT_API_METHOD_POLICY` (nothing refused). */
   policy?: ApiMethodPolicy;
-  callWindow: (
-    role: AppRole,
-    method: string,
-    params: unknown,
-    timeoutMs?: number,
-  ) => Promise<unknown>;
+  /** The app's wording of a refusal (default: a plain one). */
+  refusalText?: MethodRefusalText;
+  callWindow: (role: Role, method: string, params: unknown, timeoutMs?: number) => Promise<unknown>;
 };
 
-export type ApiRouter = {
-  readonly table: ReadonlyMap<string, ApiMethodSpec>;
+export type ApiRouter<Role extends string> = {
+  readonly table: ReadonlyMap<string, ApiMethodSpec<Role | typeof API_MAIN_TARGET>>;
   readonly main: Map<string, MainApiHandler>;
-  readonly callWindow: ApiRouterDeps['callWindow'];
+  readonly callWindow: ApiRouterDeps<Role>['callWindow'];
   readonly policy: ApiMethodPolicy;
+  readonly refusalText: MethodRefusalText;
 };
 
-export function createApiRouter(deps: ApiRouterDeps): ApiRouter {
+export function createApiRouter<Role extends string>(deps: ApiRouterDeps<Role>): ApiRouter<Role> {
   return {
     table: methodTable(deps.methods),
     main: new Map(),
     callWindow: deps.callWindow,
     policy: deps.policy ?? DEFAULT_API_METHOD_POLICY,
+    refusalText: deps.refusalText ?? DEFAULT_REFUSAL_TEXT,
   };
 }
 
 /** Register the handler of a `target: 'main'` method of the catalogue. */
-export function registerMainApiHandler(r: ApiRouter, name: string, fn: MainApiHandler): void {
+export function registerMainApiHandler<Role extends string>(
+  r: ApiRouter<Role>,
+  name: string,
+  fn: MainApiHandler,
+): void {
   const spec = r.table.get(name);
   if (!spec) throw new Error(`API method ${name} is not in the catalogue`);
-  if (spec.target !== 'main') throw new Error(`API method ${name} is routed to ${spec.target}`);
+  if (spec.target !== API_MAIN_TARGET)
+    throw new Error(`API method ${name} is routed to ${spec.target}`);
   if (r.main.has(name)) throw new Error(`API method ${name} registered twice`);
   r.main.set(name, fn);
 }
@@ -97,8 +114,8 @@ export function unknownParamKey(spec: ApiMethodSpec, params: unknown): string | 
 }
 
 /** Run one public method where its route says; rejects with ApiErrors. */
-export async function routeApiCall(
-  r: ApiRouter,
+export async function routeApiCall<Role extends string>(
+  r: ApiRouter<Role>,
   method: string,
   params: unknown,
 ): Promise<unknown> {
@@ -106,14 +123,14 @@ export async function routeApiCall(
   if (!spec) throw createApiError('unknownMethod', `unknown method ${method}`);
   const extra = unknownParamKey(spec, params);
   if (extra !== null) throw createApiError('invalid', `unknown param ${extra}`, { path: [extra] });
-  const refused = methodRefusal(spec, r.policy);
+  const refused = methodRefusal(spec, r.policy, r.refusalText);
   if (refused !== null) throw createApiError('disabled', refused, { reason: refused });
-  if (spec.target === 'main') {
+  if (spec.target === API_MAIN_TARGET) {
     const fn = r.main.get(method);
     if (!fn) throw createApiError('unknownMethod', `method ${method} has no handler in main`);
     return fn(params);
   }
-  return r.callWindow(spec.target, method, params, spec.timeoutMs);
+  return r.callWindow(spec.target as Role, method, params, spec.timeoutMs);
 }
 
 /** JSON with sorted object keys (stable across key order in the source). */
@@ -130,7 +147,7 @@ export function stableJson(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** Hash of a method's params / result schemas (what `rr.hello` lists). */
+/** Hash of a method's params / result schemas (what the hello lists). */
 export function schemaHash(spec: ApiMethodSpec): string {
   return createHash('sha256')
     .update(stableJson({ params: spec.params, result: spec.result }))
@@ -138,7 +155,21 @@ export function schemaHash(spec: ApiMethodSpec): string {
     .slice(0, 16);
 }
 
-/** `rr.hello`'s method list. */
-export function methodList(r: ApiRouter): { name: string; hash: string }[] {
+/** The hello's method list. */
+export function methodList<Role extends string>(
+  r: ApiRouter<Role>,
+): { name: string; hash: string }[] {
   return [...r.table.values()].map((m) => ({ name: m.name, hash: schemaHash(m) }));
+}
+
+/** The hello's answer (the session sends it once the token matched). */
+export function helloOf<Role extends string, Name extends string, Mode extends string>(
+  r: ApiRouter<Role>,
+  app: { name: Name; version: string; mode: Mode; apiVersion: number },
+): ApiHello<Name, Mode> {
+  return {
+    app: { name: app.name, version: app.version, mode: app.mode },
+    apiVersion: app.apiVersion,
+    methods: methodList(r),
+  };
 }

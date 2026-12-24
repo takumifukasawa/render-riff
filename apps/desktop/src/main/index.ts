@@ -85,6 +85,7 @@ import {
   IPHONE_MODULE,
   REMOTE_MODULE,
 } from '@render-riff/scene';
+import { RENDER_RIFF_API_IDENTITY } from './api/app-identity';
 import { apiEndpointEnabled } from './api/enable';
 import { setupExternalApi, type ExternalApi } from './api/setup';
 import {
@@ -191,7 +192,7 @@ let capture: ReturnType<typeof setupCapture> | null = null;
 const moduleGate = createModuleGate();
 /** SB05: the project scripts' trust prompt, watchdog and crash-loop breaker (after ready). */
 let scriptSafety: ScriptSafety | null = null;
-/** AI01 (decision 0021): the external API (null = off: packaged / e2e unless asked). */
+/** AI01 (decision 0021): the external API (null until ready; its endpoint is off unless enabled). */
 let externalApi: ExternalApi | null = null;
 
 /**
@@ -530,7 +531,12 @@ void app.whenReady().then(async () => {
       // RV01: the sample project a first New Project copies is in the build
       checkSampleProject: () => checkSampleProjectDir(sampleDir()),
       // R702: the packaged app must not open the endpoint unless asked
-      apiEndpoint: apiEndpointEnabled(process.env, process.argv, app.isPackaged),
+      apiEndpoint: apiEndpointEnabled(
+        RENDER_RIFF_API_IDENTITY,
+        process.env,
+        process.argv,
+        app.isPackaged,
+      ),
       // SB02: the project scripts loader's main side works in this build (lexer bundled)
       checkScript: smokeScript,
       // SB04: the shipped type definitions can be written into a project

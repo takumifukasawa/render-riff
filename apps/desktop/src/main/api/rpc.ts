@@ -1,7 +1,7 @@
 /**
  * The external API's wire (decision 0021 B1): NDJSON framing (one JSON-RPC 2.0 message per line)
- * and one session per connection. A session refuses every request until a successful
- * `rr.hello {token}` (0021 G: the token is the main defence); a wrong token is answered and the
+ * and one session per connection. A session refuses every request until the app's hello method
+ * succeeded with `{token}` (0021 G: the token is the main defence); a wrong token is answered and the
  * connection closed. Batches are not supported (`invalidRequest`). Plain Node, no Electron.
  */
 import { timingSafeEqual } from 'node:crypto';
@@ -10,11 +10,12 @@ import {
   toApiErrorBody,
   createApiError,
   type ApiErrorBody,
-} from '../../shared/api/protocol';
+} from '../../shared/api/contract';
+import { shortMethodName } from './call-log';
 
 /** Longest accepted line (a request; scene ops can be large, captures are answers, not requests). */
 export const MAX_LINE_CHARS = 4 * 1024 * 1024;
-/** Longest line before `rr.hello` succeeded (a hello is tiny; an unauthenticated peer buffers little). */
+/** Longest line before the hello succeeded (a hello is tiny; an unauthenticated peer buffers little). */
 export const MAX_PREAUTH_LINE_CHARS = 4 * 1024;
 /** Requests of one connection running at once (each `capture` allocates a frame). */
 export const MAX_INFLIGHT_PER_CONNECTION = 8;
@@ -80,7 +81,9 @@ export function tokensEqual(expected: string, given: unknown): boolean {
 
 export type ApiSessionDeps = {
   token: string;
-  /** `rr.hello`'s result once the token matched. */
+  /** The method that opens the session (`{token}`). */
+  helloMethod: string;
+  /** Its result once the token matched. */
   hello: () => unknown;
   /** Every other method (the routing table); throws ApiErrors. */
   dispatch: (method: string, params: unknown) => Promise<unknown>;
@@ -89,7 +92,7 @@ export type ApiSessionDeps = {
   /** One line per call (method + outcome; never params or the token). */
   log?: (line: string) => void;
   /**
-   * Called for the calls `dispatch` never sees (`rr.hello`, refused unauthenticated calls), so the
+   * Called for the calls `dispatch` never sees (the hello, refused unauthenticated calls), so the
    * editor Console can show them (0021 G). Never gets params or the token.
    */
   audit?: (method: string, outcome: string, ok: boolean) => void;
@@ -150,18 +153,18 @@ export async function execLineApiSession(s: ApiSession, line: string): Promise<v
     if (hasId) reply(s, msg);
   };
 
-  if (method === 'rr.hello') {
+  if (method === s.helloMethod) {
     const token = (params as { token?: unknown } | undefined)?.token;
     if (!tokensEqual(s.token, token)) {
-      s.log?.('[api] rr.hello refused (wrong token)');
-      s.audit?.('rr.hello', 'unauthorized', false);
+      s.log?.(`[api] ${method} refused (wrong token)`);
+      s.audit?.(method, 'unauthorized', false);
       answer(rpcError(id, { code: 'unauthorized', message: 'wrong token' }));
       closeApiSession(s);
       return;
     }
     s.authed = true;
-    s.log?.('[api] rr.hello ok');
-    s.audit?.('rr.hello', 'ok', true);
+    s.log?.(`[api] ${method} ok`);
+    s.audit?.(method, 'ok', true);
     try {
       answer(rpcResult(id, await s.hello()));
     } catch (e) {
@@ -170,11 +173,11 @@ export async function execLineApiSession(s: ApiSession, line: string): Promise<v
     return;
   }
   if (!s.authed) {
-    s.audit?.(method.length > 60 ? `${method.slice(0, 57)}...` : method, 'unauthorized', false);
+    s.audit?.(shortMethodName(method), 'unauthorized', false);
     answer(
       rpcError(id, {
         code: 'unauthorized',
-        message: 'call rr.hello {token} first (the token is in the discovery file)',
+        message: `call ${s.helloMethod} {token} first (the token is in the discovery file)`,
       }),
     );
     return;

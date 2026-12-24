@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { RENDER_RIFF_API_IDENTITY as APP } from './app-identity';
 import {
   apiSocketPath,
   createApiToken,
@@ -51,18 +52,18 @@ const inst = (pid: number, startedAt = 1): ApiInstance => ({
 
 describe('discovery files (AI01, decision 0021 F)', () => {
   it('the directory is fixed per user, overridable by RENDER_RIFF_API', () => {
-    expect(discoveryDir({}, 'darwin', '/h/u')).toBe('/h/u/.render-riff/instances');
-    expect(discoveryDir({}, 'linux', '/h/v')).toBe('/h/v/.render-riff/instances');
-    expect(discoveryDir({ LOCALAPPDATA: 'C:\\L' }, 'win32', 'C:\\U')).toMatch(
+    expect(discoveryDir(APP, {}, 'darwin', '/h/u')).toBe('/h/u/.render-riff/instances');
+    expect(discoveryDir(APP, {}, 'linux', '/h/v')).toBe('/h/v/.render-riff/instances');
+    expect(discoveryDir(APP, { LOCALAPPDATA: 'C:\\L' }, 'win32', 'C:\\U')).toMatch(
       /render-riff[\\/]instances$/,
     );
-    expect(discoveryDir({ RENDER_RIFF_API: '/x/y' }, 'darwin', '/h/u')).toBe('/x/y');
+    expect(discoveryDir(APP, { RENDER_RIFF_API: '/x/y' }, 'darwin', '/h/u')).toBe('/x/y');
   });
 
   it('socket: short Unix path, named pipe on Windows, never TCP', () => {
-    expect(apiSocketPath(42, 'darwin', '/var/T', 'ab')).toBe('/var/T/rr-42.sock');
-    expect(apiSocketPath(42, 'darwin', `/${'x'.repeat(120)}`, 'ab')).toBe('/tmp/rr-42.sock');
-    expect(apiSocketPath(42, 'win32', 'C:\\T', 'ab')).toBe('\\\\.\\pipe\\render-riff-42-ab');
+    expect(apiSocketPath(APP, 42, 'darwin', '/var/T', 'ab')).toBe('/var/T/rr-42.sock');
+    expect(apiSocketPath(APP, 42, 'darwin', `/${'x'.repeat(120)}`, 'ab')).toBe('/tmp/rr-42.sock');
+    expect(apiSocketPath(APP, 42, 'win32', 'C:\\T', 'ab')).toBe('\\\\.\\pipe\\render-riff-42-ab');
   });
 
   it('tokens are random, 256-bit hex', () => {
@@ -79,10 +80,10 @@ describe('discovery files (AI01, decision 0021 F)', () => {
       expect(statSync(file).mode & 0o777).toBe(0o600);
       expect(statSync(dir).mode & 0o777).toBe(0o700);
     }
-    expect(listApiInstances(dir).map((i) => i.pid)).toEqual([process.pid]);
+    expect(listApiInstances(APP, dir).map((i) => i.pid)).toEqual([process.pid]);
     removeApiInstance(file);
     removeApiInstance(file); // already gone: fine
-    expect(listApiInstances(dir)).toEqual([]);
+    expect(listApiInstances(APP, dir)).toEqual([]);
   });
 
   it('ignores stale files (dead pid) and prunes them on request', () => {
@@ -90,9 +91,9 @@ describe('discovery files (AI01, decision 0021 F)', () => {
     writeApiInstance(dir, inst(111, 1));
     writeApiInstance(dir, inst(222, 2));
     const alive = (pid: number) => pid === 222;
-    expect(listApiInstances(dir, { alive }).map((i) => i.pid)).toEqual([222]);
+    expect(listApiInstances(APP, dir, { alive }).map((i) => i.pid)).toEqual([222]);
     expect(readFileSync(join(dir, '111.json'), 'utf8')).toContain('111');
-    listApiInstances(dir, { alive, prune: true });
+    listApiInstances(APP, dir, { alive, prune: true });
     expect(() => readFileSync(join(dir, '111.json'))).toThrow();
   });
 
@@ -100,7 +101,7 @@ describe('discovery files (AI01, decision 0021 F)', () => {
     const dir = tempDir();
     // pid 2^22 + 12345: above every default pid_max, never a live process
     writeApiInstance(dir, inst(4_206_649));
-    expect(listApiInstances(dir)).toEqual([]);
+    expect(listApiInstances(APP, dir)).toEqual([]);
   });
 
   it('ignores foreign / broken files and sorts newest first', () => {
@@ -110,8 +111,8 @@ describe('discovery files (AI01, decision 0021 F)', () => {
     writeFileSync(join(dir, 'notes.txt'), 'x');
     writeApiInstance(dir, inst(10, 5));
     writeApiInstance(dir, inst(11, 9));
-    expect(listApiInstances(dir, { alive: () => true }).map((i) => i.pid)).toEqual([11, 10]);
-    expect(listApiInstances(join(dir, 'missing'))).toEqual([]);
+    expect(listApiInstances(APP, dir, { alive: () => true }).map((i) => i.pid)).toEqual([11, 10]);
+    expect(listApiInstances(APP, join(dir, 'missing'))).toEqual([]);
   });
 
   it('prunes stale instances at startup: dead pid, or a reused pid whose socket does not answer (R702 C4)', async () => {
@@ -127,7 +128,7 @@ describe('discovery files (AI01, decision 0021 F)', () => {
     const reused = mk(222);
     const live = mk(333);
     const self = mk(444);
-    const removed = await pruneStaleApiInstances(dir, {
+    const removed = await pruneStaleApiInstances(APP, dir, {
       self: 444,
       alive: (pid) => pid !== 111,
       answers: async (s) => s === live,
@@ -159,7 +160,7 @@ describe('discovery files (AI01, decision 0021 F)', () => {
     const dir = tempDir();
     for (const n of ['rr-5.sock', 'rr-6.sock', 'rr-7.sock', 'other.sock'])
       writeFileSync(join(dir, n), '');
-    const removed = pruneDeadSockets([dir], { self: 7, alive: (p) => p === 6 });
+    const removed = pruneDeadSockets(APP, [dir], { self: 7, alive: (p) => p === 6 });
     if (process.platform === 'win32') return expect(removed).toEqual([]);
     expect(removed).toEqual([join(dir, 'rr-5.sock')]);
     expect(existsSync(join(dir, 'rr-6.sock'))).toBe(true);

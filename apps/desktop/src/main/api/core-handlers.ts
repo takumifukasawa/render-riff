@@ -13,7 +13,9 @@ import {
   type OutputStatusPart,
 } from '../../shared/api/methods-core';
 import { API_VERSION } from '../../shared/api/protocol';
-import { methodList, registerMainApiHandler, type ApiRouter } from './router';
+import { RENDER_RIFF_API_IDENTITY } from './app-identity';
+import type { ApiRouter } from './app-router';
+import { helloOf, registerMainApiHandler } from './router';
 
 /** How long `rr.status` waits for each window's part. */
 export const STATUS_PART_TIMEOUT_MS = 3000;
@@ -25,11 +27,12 @@ export type CoreHandlerDeps = {
 };
 
 export function helloResult(r: ApiRouter, deps: CoreHandlerDeps): ApiHelloResult {
-  return {
-    app: { name: 'render-riff', version: deps.appVersion, mode: deps.mode },
+  return helloOf(r, {
+    name: RENDER_RIFF_API_IDENTITY.id,
+    version: deps.appVersion,
+    mode: deps.mode,
     apiVersion: API_VERSION,
-    methods: methodList(r),
-  };
+  });
 }
 
 async function part<T>(p: Promise<unknown>): Promise<T | null> {
