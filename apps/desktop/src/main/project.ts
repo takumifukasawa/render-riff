@@ -9,7 +9,7 @@
 import { app } from 'electron';
 import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { ProjectInfo } from '../shared/project-switch';
+import type { ProjectInfo, ProjectNote } from '../shared/project-switch';
 import {
   createSwitchGate,
   ensureProjectFile,
@@ -31,6 +31,7 @@ import {
 } from './project-import';
 import { createProjectFromSample, removeCreatedProject } from './project-new';
 import { projectsPath, readProjectsSync } from './projects-file';
+import { migrateSceneSurface } from './surface-migration';
 
 let resolved: { root: string; source: ProjectRootSource } | null = null;
 let opened: Promise<ProjectOpen | null> | null = null;
@@ -51,11 +52,20 @@ export function projectRoot(): string {
   return resolveOnce().root;
 }
 
-/** At start: write project.json into a project folder that has none (name = folder name). */
+let notes: ProjectNote[] = [];
+
+/**
+ * At start, before a window reads the project: write project.json into a project folder that has
+ * none (name = folder name), then turn an edited `scene.surface` into a material (M2c).
+ */
 export function openProjectAtStart(): Promise<void> {
   const root = projectRoot();
   opened = ensureProjectFile(root).then(
-    (o) => o,
+    async (o) => {
+      notes = await migrateSceneSurface(root);
+      for (const n of notes) console.log(`[project] ${n.message}`);
+      return o;
+    },
     (e: unknown) => {
       console.log(`[project] could not open ${root}: ${String(e)}`);
       return null;
@@ -72,6 +82,7 @@ export async function projectInfo(): Promise<ProjectInfo> {
     root,
     name: o?.project.name ?? root,
     showPicker: shouldShowPicker({ packaged: app.isPackaged, source, env: process.env }),
+    ...(notes.length > 0 ? { notes } : {}),
   };
 }
 

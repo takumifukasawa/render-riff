@@ -116,7 +116,7 @@ describe('smoke', () => {
       log,
     });
     expect(code).toBe(0);
-    expect(seen).toEqual(['acceleration:true', 'surface:true', 'map:true']);
+    expect(seen).toEqual(['acceleration:true', 'material.default:true', 'map:true']);
     expect(log.mock.calls[0]?.[0]).toContain('surface=ok map=ok');
   });
 

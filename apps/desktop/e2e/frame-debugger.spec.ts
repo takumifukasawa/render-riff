@@ -7,8 +7,11 @@
 //  - a scene cube whose surface() writes emissive 4.0 reads ~4.0 in the snapshot after
 //    `scene-meshes` (raw float under the mouse, A1 idea); the G-buffer Normal channel of the same
 //    pixel (surface normal +X) reads ~(1, 0, 0);
-//  - the `scene.surface` link switches the Code tab to that function; "Open large" shows the same
+//  - the link of the material's function switches the Code tab to that function; "Open large" shows the same
 //    capture as a centre tab; "Full size" reads the target again at full resolution.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Entity, SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
@@ -16,6 +19,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';
 import { timingOn } from './perf';
+import { seedSketchRoot } from './sketch-root';
 import { activateTab, dockTab, toLayout } from './ui';
 import { classifyVsyncs } from '../../../scripts/vsync.mjs';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -39,7 +43,7 @@ const cube = (id: string, t: Vec3): Entity =>
     transform: { t, r: rot(), s: [0.8, 0.8, 0.8] },
     role: 'mesh',
     sub: 'cube',
-    data: { color: [0.8, 0.7, 0.6] },
+    data: { color: [0.8, 0.7, 0.6], material: 'glow' },
     components: [],
   });
 
@@ -60,7 +64,14 @@ test.describe.configure({ mode: 'serial' });
 
 test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal, function link, open large, full size @timing', async () => {
   test.setTimeout(300_000);
-  const app = await launchApp();
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-d401-sketch-')));
+  mkdirSync(join(sketchRoot, 'materials'), { recursive: true });
+  writeFileSync(join(sketchRoot, 'materials/glow.glsl'), GLOW_PLUS_X);
+  writeFileSync(
+    join(sketchRoot, 'materials/glow.material.json'),
+    JSON.stringify({ version: 1, id: 'glow', shader: 'glow.glsl' }),
+  );
+  const app = await launchApp({ sketchRoot });
   try {
     const { editor, page } = app.hook;
     await expect
@@ -86,16 +97,13 @@ test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal
     await expect
       .poll(async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).count)
       .toBe(1);
-    const applied = await page.evaluate(
-      (t) => window.__renderRiffTest!.userPass.apply('scene.surface', t),
-      GLOW_PLUS_X,
-    );
-    expect(applied.status).toBe('applied');
     await expect
       .poll(
-        async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).userSurface,
+        async () =>
+          (await page.evaluate(() => window.__renderRiffTest!.materials!.stats()))?.builds,
+        { timeout: 30_000 },
       )
-      .toBe(true);
+      .toBe(1);
     await page.waitForTimeout(300);
     const uv = (await page.evaluate((w) => window.__renderRiffStage3!.project(w, 'game'), centre))!;
 
@@ -224,14 +232,15 @@ test('D401: capture one game-view frame: pass list, HDR readout, G-buffer normal
     await expect.poll(async () => Number((await readout(large))?.[0])).toBeGreaterThan(0.99);
 
     // --- the user function link switches the Code tab -------------------------------------------
-    const link = details.locator('[data-fn="scene.surface"]');
+    const link = details.locator('[data-fn="material.glow"]');
     await expect(link).toBeVisible();
     await link.click();
     await expect(dockTab(editor, 'Code')).toHaveClass(/dv-active-tab/);
     await expect
       .poll(() => editor.evaluate(() => window.__renderRiffTest!.functions!.active()))
-      .toBe('scene.surface');
+      .toBe('material.glow');
   } finally {
     await app.close();
+    rmSync(sketchRoot, { recursive: true, force: true });
   }
 });

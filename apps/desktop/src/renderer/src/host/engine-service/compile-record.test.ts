@@ -137,11 +137,11 @@ describe('compile record (F6-3)', () => {
   it('reports a host error / a rejected compile as failed', async () => {
     const rec = createCompileRecord();
     const compile = recordingCompile(rec, async (r) => {
-      if (r.fragmentId === 'surface') throw new Error('utility gone');
+      if (r.fragmentId === 'material.a') throw new Error('utility gone');
       return { ...(await fakeCompile(r)), result: null, hostError: 'crashed' };
     });
     await compile(req('field/f', 'fieldUpdate', 'x')).catch(() => {});
-    await expect(compile(req('materials/surface.glsl', 'surface', 'x'))).rejects.toThrow(
+    await expect(compile(req('materials/a.glsl', 'material.a', 'x'))).rejects.toThrow(
       'utility gone',
     );
     const { table, problems } = await shaderTableOf(rec);
@@ -190,7 +190,8 @@ describe('not-applied functions (F6-3)', () => {
       ['sdf.ball', 'ball'],
       ['material.a', 'a'],
       ['vfxModule.lift', 'lift'],
-      ['scene.surface', 'never saved'],
+      ['material.b', 'never saved'],
+      ['scene.surface', 'an old last-good entry: no such function'],
     ]);
     const problems = await notAppliedProblems(applied, read, {});
     expect(problems).toEqual([
@@ -201,8 +202,8 @@ describe('not-applied functions (F6-3)', () => {
       }),
       expect.objectContaining({
         type: 'not-applied',
-        functionId: 'scene.surface',
-        file: 'materials/surface.glsl',
+        functionId: 'material.b',
+        file: 'materials/b.glsl',
       }),
     ]);
   });

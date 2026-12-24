@@ -33,6 +33,10 @@ describe('error strip model (U04)', () => {
     expect(diagnosticLocation(d({ range: { from: 6, to: 10 } }), null)).toBe(
       'sketches/default/acceleration.glsl',
     );
+    // M2c: its own position wins (a file the output compiled; the editor may hold another text)
+    expect(
+      diagnosticLocation(d({ range: { from: 6, to: 10 }, position: { line: 9, col: 1 } }), ''),
+    ).toBe('sketches/default/acceleration.glsl:9');
     expect(diagnosticLocation(d(), text)).toBe('sketches/default/acceleration.glsl');
   });
 

@@ -29,13 +29,17 @@ void main() {
 }
 `;
 
-/** Default text of the `surface()` slot (identity: the mesh colour, roughness 0.5, metallic 0). */
-export const DEFAULT_SURFACE_GLSL = `// surface(): the material of every scene mesh, written to the G-buffer and lit by the
-// scene's light entities (deferred). s.albedo = the mesh colour (linear), s.roughness = 0.5,
-// s.metallic = 0, s.emissive = 0 (linear, may be > 1: glows through bloom), s.normal = the world
-// normal (unit). Also visible: vWorldPos, vObjectPos (-0.5..0.5 on the cube), vNormal, vColor,
-// time, deltaTime, timelineTime, timelineDeltaTime, resolution, rrMidi(i), rrAudio(i); rrParam(i)
-// reads 0 for now.
+/**
+ * The text a new material shader starts from (slot `surface`, `materials/<name>.glsl`): the
+ * material's values as they are. M2c: also what an unedited file of the former `scene.surface`
+ * function holds, comments apart (main/surface-migration.ts compares: keep the code as it is).
+ */
+export const DEFAULT_SURFACE_GLSL = `// surface(): the look of the meshes whose material (<id>.material.json) names this file, written
+// to the G-buffer and lit by the scene's light entities (deferred). s holds the material's values:
+// s.albedo = color (linear), s.roughness, s.metallic, s.emissive (linear, may be > 1: glows
+// through bloom); s.normal = the world normal (unit). Also visible: vWorldPos, vObjectPos
+// (-0.5..0.5), vNormal, vColor, time, deltaTime, timelineTime, timelineDeltaTime, resolution,
+// rrMidi(i), rrAudio(i). Params of its own: an rr-material comment at the top of the file.
 // No texture() / derivatives in a slot.
 Surface surface(Surface s) {
     return s;
@@ -73,11 +77,10 @@ float map(vec3 p) {
 
 /**
  * The slot an app editable function id edits (X1-4 mapping; the ids are `editor/functions/
- * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2) and `sdf.<map file>` by
- * pattern. Undefined = not a slot function.
+ * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2), `sdf.<map file>` and
+ * `material.<shader file>` (M2c) by pattern. Undefined = not a slot function.
  */
 export const FUNCTION_SLOTS: Readonly<Record<string, SlotId>> = {
-  'scene.surface': 'surface',
   'post.grade': 'grade',
   'post.fullpass': 'fullPass',
   'free-particles.acceleration': 'lane.acceleration',
@@ -88,5 +91,6 @@ export function slotOfFunctionId(id: string): SlotId | undefined {
   if (Object.hasOwn(FUNCTION_SLOTS, id)) return FUNCTION_SLOTS[id];
   if (/^vfxModule\.[^./]+$/.test(id)) return 'vfx.customModule';
   if (/^sdf\.[^./]+$/.test(id)) return 'sdf.map';
+  if (/^material\.[^./]+$/.test(id)) return 'surface';
   return undefined;
 }

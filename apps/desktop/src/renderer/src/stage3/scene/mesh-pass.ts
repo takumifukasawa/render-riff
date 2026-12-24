@@ -18,15 +18,8 @@
  * fragment (`MESH_FRAGMENT_WGSL`) reads its record. This is the contract of the shader-compiler's
  * `fragmentMaterial` template (material.rs) too: M2b, a mesh whose material names a GLSL file is drawn
  * with that file's pipeline (`materials`, host/material-files.ts), with the built-in one until it
- * compiled once and during the panic bypass (the record keeps the values). The `surface()` live-coding slot (T414, template
- * `fragmentSurface`, decision 0011 #8) replaces only the fragment stage: its pipeline is built by
- * `buildSurfacePipeline` (same vertex module, layout and targets) through the user-fragment
- * revision protocol and handed in as `surface()`; it draws the meshes whose material has no GLSL
- * file, unless `bypassUser()` (panic
- * bypass skips user code: the built-in material draws, with the entity's values). That template
- * does not read the record: only the colour (`vColor`) reaches it, roughness / metallic / emissive
- * start from its defaults (it goes away in M2c). Velocity = camera motion only
- * (`prevViewProj`; per-instance previous matrices are not kept yet).
+ * compiled once and during the panic bypass (the record keeps the values).
+ * Velocity = camera motion only (`prevViewProj`; per-instance previous matrices are not kept yet).
  * Bindings: group 0 = the Camera block (vertex + fragment), group 1 = the fragment `Frame`
  * uniform (render-graph `fragment-contract.ts`, `FRAGMENT_FRAME_BYTES` = 192 B: resolution, time, dt, ...),
  * group 2 = the material records (fragment).
@@ -232,14 +225,6 @@ function meshPipelineDescriptor(
   };
 }
 
-/** The `surface()` slot's pipeline builder (user-fragment `build` option). */
-export function buildSurfacePipeline(
-  device: GPUDevice,
-  fragment: GPUShaderModule,
-): Promise<GPURenderPipeline> {
-  return device.createRenderPipelineAsync(meshPipelineDescriptor(device, fragment, 'surface slot'));
-}
-
 /** M2b: a material file's pipeline builder (template `fragmentMaterial`): the same layout. */
 export function buildMaterialPipeline(
   device: GPUDevice,
@@ -251,8 +236,6 @@ export function buildMaterialPipeline(
 export interface MeshPassOptions {
   /** The scene to draw (the output's scene mirror); null = nothing. Read once per frame. */
   scene: () => MeshSceneSource | null;
-  /** The applied `surface()` pipeline on `device` (null = the built-in material). */
-  surface?: (device: GPUDevice) => GPURenderPipeline | null;
   /** M2b: the material files; absent = every mesh has the built-in material. */
   materials?: MeshMaterialSource | undefined;
   /** Panic bypass: user code is skipped (the built-in material draws). */
@@ -268,8 +251,6 @@ export interface MeshPassStats {
   uploads: number;
   /** Instance capacity of the GPU buffer. */
   capacity: number;
-  /** The last draw used the user's `surface()` pipeline. */
-  userSurface: boolean;
   /** Draw calls of the last view, and the pipeline changes between them (first one included). */
   draws: number;
   pipelines: number;
@@ -296,7 +277,6 @@ export type MeshPass = Pass & {
   uploads: number;
   bind: GPUBindGroup | null;
   bindCamera: GPUBuffer | null;
-  userSurface: boolean;
   draws: number;
   pipelines: number;
   /** T415: depth-only pipeline + the light camera's bind group. */
@@ -330,7 +310,6 @@ export function createMeshPass(o: MeshPassOptions): MeshPass {
     uploads: 0,
     bind: null,
     bindCamera: null,
-    userSurface: false,
     draws: 0,
     pipelines: 0,
     shadowPipeline: null,
@@ -351,7 +330,6 @@ export function statsMeshPass(self: MeshPass): MeshPassStats {
     rebuilds: self.instances.rebuilds,
     uploads: self.uploads,
     capacity: self.capacity,
-    userSurface: self.userSurface,
     draws: self.draws,
     pipelines: self.pipelines,
   };
@@ -464,8 +442,6 @@ export function encodeMeshPass(
   if (n === 0 || !self.pipeline || !self.bind || !self.inst || !self.verts || !self.frameBind)
     return;
   const bypass = self.o.bypassUser?.() ?? false;
-  const surface = bypass ? null : (self.o.surface?.(ctx.device) ?? null);
-  self.userSurface = surface !== null;
   const rp = beginGBufferPass(encoder, targets, 'scene meshes');
   rp.setBindGroup(0, self.bind);
   rp.setBindGroup(1, self.frameBind);
@@ -478,11 +454,9 @@ export function encodeMeshPass(
   for (const d of self.instances.draws) {
     if (d.first >= self.capacity) continue;
     const own =
-      d.shader === null
-        ? surface
-        : bypass
-          ? null
-          : (self.o.materials?.pipeline(d.shader, ctx.device) ?? null);
+      d.shader === null || bypass
+        ? null
+        : (self.o.materials?.pipeline(d.shader, ctx.device) ?? null);
     const pipeline = own ?? self.pipeline;
     if (pipeline !== bound) {
       rp.setPipeline(pipeline);

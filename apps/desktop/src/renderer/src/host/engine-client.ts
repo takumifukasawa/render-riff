@@ -20,6 +20,7 @@ const CACHED = [
   'midi.state',
   'remote.state',
   'sources.current',
+  'material.files',
   'captureDebug.open',
   'script.overrides',
   'script.values',

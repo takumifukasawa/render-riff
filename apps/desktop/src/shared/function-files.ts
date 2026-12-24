@@ -1,6 +1,6 @@
 /**
  * PB07 (decision 0016 Q130): which file each fixed editable function (the
- * field's `fieldUpdate`, the post `grade` / `fullpass`, the material `surface`) uses, stored per
+ * field's `fieldUpdate`, the post `grade` / `fullpass`) uses, stored per
  * project in `project.json` as `settings.functionFiles`: `{ "<function id>": "<sketch>/<file>" }`.
  * A function without an entry uses its built-in default path, so an older project (no entry, no
  * key) behaves exactly as before; a Rename of such a file in the Project panel writes the new path

@@ -870,6 +870,11 @@ export type EngineEvent =
    */
   | { type: 'sources.current'; sources: Record<string, string> }
   /**
+   * M2c: the GLSL files (names inside `materials/`) the materials in use name: on a change and to
+   * every window that connects. The editor lists a function `material.<name>` for each.
+   */
+  | { type: 'material.files'; files: string[] }
+  /**
    * G3-1b: effect `name` finished a change (apply / undo / redo / create / a file changed outside
    * the app), after its lanes were rebuilt: `vfx.get` already has the new `build`. `rev` = the
    * documents' change counter.

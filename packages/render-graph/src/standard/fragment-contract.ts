@@ -39,11 +39,9 @@ export const FRAGMENT_ENTRY = 'main';
 /** Fragment ids the compiler utility routes to the templates (`compileOptionsFor`). */
 export const GRADE_FRAGMENT = 'grade';
 export const FULL_PASS_FRAGMENT = 'fragmentPass';
-/** T414: the scene meshes' `surface()` slot (template `fragmentSurface`). */
-export const SURFACE_FRAGMENT = 'surface';
-/** The surface template's `Frame` block (binding 0) lives in this group; group 0 = Camera. */
+/** The mesh material templates' `Frame` block (binding 0) lives in this group; group 0 = Camera. */
 export const SURFACE_FRAME_GROUP = 1;
-/** Material defaults before `surface()` runs (built-in WGSL and the template agree). */
+/** The built-in material (what `surface()` starts from in `fragmentSurface`, retired in M2c). */
 export const SURFACE_DEFAULT_ROUGHNESS = 0.5;
 export const SURFACE_DEFAULT_METALLIC = 0;
 

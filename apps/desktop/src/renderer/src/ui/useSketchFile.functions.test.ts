@@ -32,6 +32,7 @@ function fakeApi() {
   const api = {
     load,
     save: vi.fn(() => Promise.resolve()),
+    watchFolder: () => () => {},
     onExternalChange: (f: typeof cb) => {
       cb = f;
       return () => {};
@@ -54,6 +55,8 @@ const probe: { setFn: (f: typeof A) => void; current: { conflict: boolean } } = 
   current: { conflict: false },
 };
 
+const files: [string, string, string][] = [];
+
 function Probe({ api, sessions }: { api: SketchApi; sessions: FunctionSessions }) {
   const [fn, set] = useState(A);
   const file = useSketchFile(fn.sketch, api, {
@@ -61,6 +64,7 @@ function Probe({ api, sessions }: { api: SketchApi; sessions: FunctionSessions }
     fallback: '// fallback',
     sessions,
     fnId: fn.id,
+    onFile: (event, id, text) => void files.push([event, id, text]),
   });
   useEffect(() => {
     probe.setFn = set;
@@ -139,6 +143,22 @@ describe('useSketchFile with editable functions', () => {
     type('mine');
     (probe.current as unknown as { save: (t: string) => void }).save('mine');
     expect(api.save).toHaveBeenLastCalledWith('vfx-pointcloud', 'mine', 'update.glsl');
+  });
+
+  it('M2c: says which file was loaded / saved, a save only once it is written', async () => {
+    files.length = 0;
+    const { api } = await mount();
+    await switchTo(B);
+    expect(files).toEqual([
+      ['load', 'a', 'disk A'],
+      ['load', 'b', 'disk B'],
+    ]);
+    const save = (t: string) =>
+      act(async () => (probe.current as unknown as { save: (t: string) => void }).save(t));
+    vi.mocked(api.save).mockRejectedValueOnce(new Error('read-only'));
+    await save('lost');
+    await save('mine');
+    expect(files.slice(2)).toEqual([['save', 'b', 'mine']]);
   });
 
   it('a parked edit meets an external change on return: conflict, edit kept', async () => {
