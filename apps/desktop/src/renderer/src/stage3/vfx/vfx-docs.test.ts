@@ -4,6 +4,8 @@ import {
   effectTemplate,
   serializeEffectFile,
   type EffectDef,
+  type VfxBinding,
+  type VfxEffectEntity,
 } from '@render-riff/vfx';
 import {
   applyVfxOps,
@@ -24,7 +26,15 @@ import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-
 import { existsSync } from 'node:fs';
 import { effectModulesLoader } from './module-files';
 
-function setup(opts: { fail?: boolean; lanes?: string[]; compile?: boolean } = {}) {
+function setup(
+  opts: {
+    fail?: boolean;
+    lanes?: string[];
+    compile?: boolean;
+    entities?: VfxEffectEntity[];
+    bindings?: VfxBinding[];
+  } = {},
+) {
   const ctl = { saveFails: false };
   const disk = new Map<string, string>([
     ['mine.vfx.json', serializeEffectFile(effectTemplate('mine'))],
@@ -63,10 +73,12 @@ function setup(opts: { fail?: boolean; lanes?: string[]; compile?: boolean } = {
       );
     },
     lanesOf: () => opts.lanes ?? ['a'],
-    bindings: () => [
-      { source: 'MIDI slot 3', id: 'vfx.a.life.min' },
-      { source: 'timeline show', id: 'vfx.a.throttle' },
-    ],
+    ...(opts.entities ? { entitiesOf: () => opts.entities! } : {}),
+    bindings: () =>
+      opts.bindings ?? [
+        { source: 'MIDI slot 3', id: 'vfx.a.life.min' },
+        { source: 'timeline show', id: 'vfx.a.throttle' },
+      ],
     log: (_l, m) => logs.push(m),
   });
   return { docs, disk, saves, rebuilds, logs, ctl };
@@ -167,6 +179,42 @@ describe('G1c vfx docs', () => {
         )
       ).warnings,
     ).toHaveLength(1);
+  });
+
+  it('S1 / S2: an edit of a range answers what it disconnects, once; without Stage 3 too', async () => {
+    const id = 'vfx.e1.g.value';
+    const { docs, logs } = setup({
+      lanes: [],
+      entities: [{ id: 'e1', params: { g: { value: 3 } } }, { id: 'e2' }],
+      bindings: [
+        { source: 'MIDI slot 0', id, midi: true },
+        { source: 'timeline show', id },
+      ],
+    });
+    await loadVfxDocs(docs);
+    const value = { id: 'g', module: 'Value', range: [0, 4], params: { value: 1 } };
+    const range = ['update', 'g', 'range'];
+    const added = await applyVfxOps(docs, 'mine', [{ op: 'insert', path: ['update'], value }]);
+    expect(added).toMatchObject({ status: 'stored', warnings: [] });
+    const narrow = { op: 'set' as const, path: range, value: [0, 2] };
+    const dropped = [
+      expect.stringMatching(/^entity e1: .*g\.value = 3 .*3 is out of range \[0, 2\]/),
+    ];
+    expect((await checkVfxOps(docs, 'mine', [narrow])).warnings).toEqual(dropped);
+    expect((await applyVfxOps(docs, 'mine', [narrow])).warnings).toEqual(dropped);
+    expect(logs).toEqual([]); // the lane says it in the Console
+    expect((await applyVfxOps(docs, 'mine', [{ ...narrow, value: [0, 1] }])).warnings).toEqual([]);
+    const off = [{ op: 'remove' as const, path: range }];
+    const deaf = [expect.stringMatching(/^MIDI slot 0: vfx\.e1\.g\.value has no range now/)];
+    expect((await checkVfxOps(docs, 'mine', off)).warnings).toEqual(deaf);
+    expect((await applyVfxOps(docs, 'mine', off)).warnings).toEqual(deaf);
+    expect(logs).toEqual([expect.stringContaining('MIDI slot 0')]);
+    const again = { op: 'set' as const, path: ['update', 'g', 'params', 'value'], value: 2 };
+    expect((await applyVfxOps(docs, 'mine', [again])).warnings).toEqual([]);
+    // the steps back and forth say it as well
+    await undoVfxDoc(docs, 'mine');
+    await undoVfxDoc(docs, 'mine');
+    expect((await redoVfxDoc(docs, 'mine'))!.warnings).toEqual(deaf);
   });
 
   it('an outside change rebuilds the lanes; an invalid one is a warning and rebuilds nothing', async () => {

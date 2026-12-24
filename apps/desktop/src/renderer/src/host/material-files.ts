@@ -13,9 +13,10 @@
  * of id `materials/<id>.material.json`; those of a GLSL file, of its function id. The editor may not
  * hold the text that was compiled (the file was never opened there), so those carry `position`.
  *
- * Outside edits arrive through the sketch files API (`changedMaterialFile`), for files that were
- * read. A file created or deleted later is not noticed: a missing material is looked for again
- * when the scene starts to use it anew, a missing GLSL file also when a material that names it changes.
+ * Outside edits arrive from the watch of the whole folder (`watchMaterials`, G5P3a): a missing file
+ * that is created is picked up at once; a deleted one keeps its last good version, with one
+ * diagnostic while the scene uses it, until it comes back. `default` is silent only while the meshes
+ * have the built-in look: a deleted one whose version is still drawn is reported like the others.
  * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx).
  * Plain data + functions.
  */
@@ -128,6 +129,10 @@ export type Materials = {
   overLimit: ReadonlySet<string>;
   /** The GLSL files last told to `onShaders` (joined). */
   shaders: string;
+  /** Shader files deleted while in use; true = the diagnostic is out. */
+  readonly gone: Map<string, boolean>;
+  /** Settles when the folder is watched: a file read after that is never stale. */
+  watching: Promise<void>;
   /** Something `refresh` looks at changed. */
   dirty: boolean;
   revision: number;
@@ -174,6 +179,8 @@ export function createMaterials(d: MaterialsDeps): Materials {
     referenced: new Set(),
     overLimit: new Set(),
     shaders: '',
+    gone: new Map(),
+    watching: Promise.resolve(),
     dirty: false,
     revision: 0,
     source: {
@@ -293,6 +300,7 @@ async function listed(sketch: SketchApi): Promise<ReadonlySet<string> | null> {
 async function readMaterials(self: Materials, read: readonly MaterialEntry[]): Promise<void> {
   const { sketch } = self.d;
   const jobs = read.map((e) => ++e.job);
+  await self.watching;
   const files = sketch ? await listed(sketch) : new Set<string>();
   await Promise.all(
     read.map(async (e, i) => {
@@ -304,12 +312,7 @@ async function readMaterials(self: Materials, read: readonly MaterialEntry[]): P
         self.dirty = true;
       };
       if (!sketch || (files && !files.has(e.fileName)))
-        return fail(
-          'missing',
-          e.id === DEFAULT_MATERIAL_ID || !sketch
-            ? null
-            : 'no such file: the built-in look is used',
-        );
+        return fail('missing', sketch ? missingProblem(e) : null);
       try {
         const text = await sketch.load(MATERIALS_DIR, e.fileName);
         if (mine()) takeText(self, e, text);
@@ -348,15 +351,101 @@ export function changedMaterialFile(self: Materials, file: string, text: string)
   return true;
 }
 
+/** What is said about a material without a file (null: nothing). */
+function missingProblem(e: MaterialEntry): string | null {
+  if (e.file) return 'the file is gone: its last version is used until it comes back';
+  return e.id === DEFAULT_MATERIAL_ID ? null : 'no such file: the built-in look is used';
+}
+
+/** `materials/<file>` was created (or came back). False = nothing here uses it. */
+export function addedMaterialFile(self: Materials, file: string, text: string): boolean {
+  self.gone.delete(file);
+  return changedMaterialFile(self, file, text);
+}
+
+/** `materials/<file>` was deleted: what is drawn stays. False = nothing here uses it. */
+export function removedMaterialFile(self: Materials, file: string): boolean {
+  const id = materialIdOfFile(file);
+  if (id === null) {
+    if (!self.slots.slots.has(file)) return false;
+    self.gone.set(file, false);
+    return true;
+  }
+  const e = self.entries.get(id);
+  if (!e) return false;
+  e.job++;
+  e.state = 'missing';
+  e.problem = self.referenced.has(id) ? missingProblem(e) : null;
+  e.readAt = -Infinity; // looked for again when the scene uses it anew
+  self.dirty = true;
+  return true;
+}
+
+/**
+ * The diagnostics of deleted shader files: put out once no load or apply of the file is in flight
+ * (its result would replace them), taken back when no material in use names the file any more.
+ */
+function reportGoneShaders(self: Materials): void {
+  for (const [file, shown] of self.gone) {
+    const s = self.slots.slots.get(file);
+    if (s && self.slots.referenced.has(file)) {
+      if (shown || s.state === 'loading') continue;
+      self.gone.set(file, true);
+      if (self.slots.loadErrors.has(file)) continue; // said so already: it never was read
+      const message = 'the file is gone: its last version is used until it comes back';
+      self.slots.loadErrors.set(file, message);
+      self.d.onDiagnostics(s.id, [hostDiagnostic(file, message)]);
+      continue;
+    }
+    self.gone.delete(file);
+    if (!s) continue;
+    s.state = 'missing'; // looked for again when a material names it anew
+    if (!shown) continue;
+    self.slots.loadErrors.delete(file);
+    self.d.onDiagnostics(s.id, []);
+  }
+}
+
+/** Follow `materials/` on disk. Returns the end of it. */
+export function watchMaterials(self: Materials): () => void {
+  const { sketch } = self.d;
+  if (!sketch) return () => {};
+  let end = () => {};
+  self.watching = new Promise((ready) => {
+    end = sketch.watchFolder(MATERIALS_DIR, {
+      onFiles: () => ready(), // the files are read when the scene names them
+      onChange: (c) => {
+        if (c.kind === 'removed') removedMaterialFile(self, c.file);
+        else if (c.kind === 'added') addedMaterialFile(self, c.file, c.text);
+        else changedMaterialFile(self, c.file, c.text);
+      },
+      onError: (message) => {
+        console.warn(`[material] ${MATERIALS_DIR}/ is not watched: ${message}`);
+        ready();
+      },
+    });
+  });
+  return () => end();
+}
+
 /** Compile + apply `text` to function `material.<name>`; undefined = not a material's id. */
 export const applyMaterial = (
   self: Materials,
   id: string,
   text: string,
-): Promise<ApplyOutcome> | undefined => applyFileSlot(self.slots, id, text);
+): Promise<ApplyOutcome> | undefined => {
+  const file = materialShaderFileOf(id);
+  if (file) {
+    // the text is the user's now
+    self.gone.delete(file);
+    self.slots.loadErrors.delete(file);
+  }
+  return applyFileSlot(self.slots, id, text);
+};
 
 /** Frame boundary: pipelines swap in, and what the meshes are drawn with is brought up to date. */
 export function frameMaterials(self: Materials): void {
+  reportGoneShaders(self);
   swapFileSlots(self.slots);
   for (const s of self.slots.slots.values()) {
     const rev = s.fragment.revision();

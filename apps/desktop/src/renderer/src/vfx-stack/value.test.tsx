@@ -229,6 +229,36 @@ describe('panel', () => {
     expect(applied()).not.toHaveBeenCalled();
   });
 
+  it('C3: a range dragged back while an edit of it is on its way is sent', async () => {
+    let done: (ok: boolean) => void = () => {};
+    applied().mockImplementationOnce(() => new Promise((r) => (done = r)));
+    const pointer = (type: string, x: number) =>
+      act(async () => {
+        const el = id('vfx-range-max')!;
+        el.setPointerCapture ??= () => {};
+        el.releasePointerCapture ??= () => {};
+        el.hasPointerCapture ??= () => true;
+        const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, button: 0 });
+        el.dispatchEvent(Object.assign(e, { pointerId: 1, pointerType: 'mouse' }));
+      });
+    const dragBack = async (to: number) => {
+      await pointer('pointerdown', 0);
+      await pointer('pointermove', 40);
+      await pointer('pointermove', to);
+      await pointer('pointerup', to);
+    };
+    draw(doc());
+    open('gain');
+    await dragBack(0);
+    expect(applied()).not.toHaveBeenCalled(); // the file's range, nothing on its way
+    await key(id('vfx-range-max')!, 'ArrowUp');
+    expect(applied()).toHaveBeenCalledTimes(1);
+    await dragBack(-10); // 4.1 -> 4
+    expect(applied()).toHaveBeenCalledTimes(2);
+    expect(applied().mock.lastCall![1]!.ops[0]).toMatchObject({ value: [2, 4] });
+    await act(async () => done(true));
+  });
+
   it('range: add, remove, edit; a refused one stays, invalid, until Esc', async () => {
     const plain: StackModule = { id: 'gain', module: 'Value', params: { value: 3 } };
     draw(doc([plain]));

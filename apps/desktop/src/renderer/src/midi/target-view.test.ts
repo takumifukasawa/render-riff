@@ -4,6 +4,7 @@ import { legacyVfxLaneEntity, type Scene } from '@render-riff/scene';
 import type { DeclaredParam } from '../host/protocol';
 import {
   midiCandidates,
+  midiTargetDeaf,
   midiTargetMissing,
   midiTargetText,
   targetLeafId,
@@ -62,6 +63,19 @@ describe('midiTargetMissing', () => {
     expect(midiTargetMissing(null, true, sceneOf())).toBeNull();
     expect(midiTargetMissing('vfx.gone.throttle', true, null)).toBeNull();
   });
+});
+
+it('S1: midiTargetDeaf: a VFX param the output has but MIDI cannot drive', () => {
+  const list = [
+    decl('vfx.e.g.value', { range: null, midi: undefined } as never),
+    decl('vfx.e.h.value'),
+    decl('vfx.e.out.blend', { type: 'enum', midi: undefined } as never),
+  ];
+  expect(midiTargetDeaf('vfx.e.g.value', list)).toMatch(/no range.*VFX panel/);
+  expect(midiTargetDeaf('vfx.e.out.blend', list)).toMatch(/not a param MIDI can drive/);
+  for (const id of ['vfx.e.h.value', 'vfx.e.gone.value', 'vfx.e.throttle', 'bloom.knee', null])
+    expect(midiTargetDeaf(id, list)).toBeNull();
+  expect(midiTargetDeaf('vfx.e.g.value', null)).toBeNull();
 });
 
 describe('midiCandidates', () => {

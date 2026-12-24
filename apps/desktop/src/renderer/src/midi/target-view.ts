@@ -56,6 +56,27 @@ export function midiTargetMissing(
   return r.ok ? null : r.warning;
 }
 
+/** The slot is on a param of a VFX module: its effect file decides whether MIDI can drive it. */
+export const isVfxModuleTarget = (id: string | null): id is string => {
+  const v = id === null ? null : vfxTargetOf(id);
+  return v !== null && v.entity !== FREE_PARTICLES_LANE && v.param !== THROTTLE_PARAM;
+};
+
+/**
+ * Why the slot does nothing though the output has its param: MIDI cannot drive it, as a `Value`
+ * whose range was removed (null: it can, or the output did not say).
+ */
+export function midiTargetDeaf(
+  id: string | null,
+  declared: readonly DeclaredParam[] | null,
+): string | null {
+  const p = isVfxModuleTarget(id) ? declared?.find((d) => d.id === id) : undefined;
+  if (!p || p.midi) return null;
+  return p.type === 'float' || p.type === 'int'
+    ? `${id} has no range, and MIDI needs one: add it in the VFX panel (a Value's range row), or pick another param`
+    : `${id} is not a param MIDI can drive: pick another one`;
+}
+
 /**
  * The params a slot can be put on, sorted as they come: the params outside the VFX lanes that are
  * on a slot by default or listed `bindable`, the first free-particles entity's second id, the

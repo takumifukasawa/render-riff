@@ -4,6 +4,8 @@
 // - two GLSL files at once; a declared param from the file's `values` and from an entity's `params`;
 // - an edited value reaches the picture and builds no pipeline;
 // - a broken GLSL edit keeps the picture and reports the file's line; the fix goes live;
+// - G5P3a: a material file created from outside shows up; a deleted GLSL file keeps the picture with
+//   one diagnostic, which goes when the file is back;
 // - panic bypass draws the built-in look with the values; a missing `default` says nothing.
 // M2c: a project with an edited `scene.surface` file opens with `default.material.json` and the look
 // that slot gave; its GLSL is edited in the Code tab (Apply = the picture, Save = the file) and a
@@ -75,6 +77,7 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
       yellow: place(0, 0.3),
       blue: place(0.6, 0.3),
       plain: place(0, -0.3),
+      late: place(0.6, -0.3),
     };
     const cube = (id: string, data: Record<string, unknown>) =>
       testEntity({
@@ -95,6 +98,7 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
           cube('yellow', { material: 'green', params: { tint: [1, 1, 0] } }),
           cube('blue', { material: 'blue' }),
           cube('plain', {}),
+          cube('late', { material: 'late' }), // no such file yet
         ],
       },
     ];
@@ -132,7 +136,7 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
     expect(await rm('green')).toEqual([0.3, 0]);
     expect(await rm('blue')).toEqual([0.5, 1]);
     const mesh = await page.evaluate(() => window.__renderRiffStage3!.meshes());
-    expect(mesh).toMatchObject({ count: 4, draws: 3, pipelines: 3 });
+    expect(mesh).toMatchObject({ count: 5, draws: 3, pipelines: 3 });
     expect((await stats()).builds).toBe(2);
     expect(await diagnostics('materials/default.material.json')).toEqual([]);
 
@@ -159,6 +163,28 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
     write('tint.glsl', TINT.replace('s.albedo = tint', 's.albedo = tint.zyx'));
     await expect.poll(() => albedo('yellow'), { timeout: 15_000 }).toEqual([0, 1, 1]);
     expect(await diagnostics('material.tint')).toEqual([]);
+
+    // created from outside: the material the mesh names, with its shader
+    const lateFile = 'materials/late.material.json';
+    expect(await diagnostics(lateFile)).toHaveLength(1);
+    expect(await albedo('late')).toEqual([0.8, 0.8, 0.8]);
+    material('late', 'late.glsl', {});
+    write('late.glsl', BLUE.replace('0.0, 0.0, 1.0', '1.0, 0.0, 1.0'));
+    await expect.poll(() => albedo('late'), { timeout: 15_000 }).toEqual([1, 0, 1]);
+    expect(await diagnostics(lateFile)).toEqual([]);
+    // its shader deleted: the picture stays, one diagnostic; back: it goes
+    const { builds } = await stats();
+    rmSync(join(sketchRoot, 'materials', 'late.glsl'));
+    await expect
+      .poll(async () => (await diagnostics('material.late')).map((x) => x.message), {
+        timeout: 15_000,
+      })
+      .toEqual([expect.stringMatching(/^the file is gone/)]);
+    expect(await albedo('late')).toEqual([1, 0, 1]);
+    write('late.glsl', BLUE.replace('0.0, 0.0, 1.0', '1.0, 0.0, 1.0'));
+    await expect.poll(() => diagnostics('material.late'), { timeout: 15_000 }).toEqual([]);
+    expect(await albedo('late')).toEqual([1, 0, 1]);
+    expect((await stats()).builds).toBe(builds);
 
     // panic bypass: the built-in look, with the values every material has
     const panic = (mode: 'bypass' | 'off') =>

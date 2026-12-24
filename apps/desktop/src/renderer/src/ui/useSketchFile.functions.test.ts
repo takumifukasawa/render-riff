@@ -32,6 +32,7 @@ function fakeApi() {
   const api = {
     load,
     save: vi.fn(() => Promise.resolve()),
+    watchFolder: () => () => {},
     onExternalChange: (f: typeof cb) => {
       cb = f;
       return () => {};

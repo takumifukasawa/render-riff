@@ -6,6 +6,8 @@ const m: PlayerManifest = {
   scene: 'main',
   files: [
     { path: 'audio/a.wav', kind: 'audio', hash: 'h', bytes: 10 },
+    { path: 'materials/a.material.json', kind: 'effect', hash: 'h', bytes: 1 },
+    { path: 'materials/look.cube', kind: 'lut', hash: 'h', bytes: 1 },
     { path: 'vfx/x.vfx.json', kind: 'effect', hash: 'h', bytes: 1 },
     { path: 'vfx/m.glsl', kind: 'glsl', hash: 'h', bytes: 1 },
     { path: 'vfx/sub/n.glsl', kind: 'glsl', hash: 'h', bytes: 1 },
@@ -37,6 +39,17 @@ describe('createWebParts', () => {
   it('functionFiles and list come from export.json', async () => {
     expect(await p.sketch.functionFiles()).toEqual({ 'post.grade': 'post/g.glsl' });
     expect(await p.sketch.list('vfx')).toEqual(['m.glsl', 'x.vfx.json']);
+  });
+  it('watchFolder answers the exported files of the folder once (G5P3a)', async () => {
+    const files = await new Promise((onFiles) =>
+      p.sketch.watchFolder('materials', { onFiles, onChange: () => {} }),
+    );
+    expect(files).toEqual([
+      { file: 'a.material.json', text: 'text of ./out/materials/a.material.json' },
+    ]);
+    expect(
+      await new Promise((r) => p.sketch.watchFolder('post', { onFiles: r, onChange() {} })),
+    ).toEqual([]);
   });
   it('scripts: a new generation lists the exported scripts; URLs point at the .js', async () => {
     const b = await p.scripts.begin({} as never);

@@ -15,6 +15,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Entity, Scene, SceneRegistry } from '@render-riff/scene';
 import type { DocOp, TimelineAsset } from '@render-riff/timeline';
 import { Button, NumberField, rectOf, TreePicker, type TreePickerState } from '../kit';
+import { keepOrigin } from '../api/origin';
 import type { DeclaredParam } from '../host/protocol';
 import { durationFramesOps } from './edit-detail';
 import type { EditTarget } from './edit-target';
@@ -360,10 +361,9 @@ export function TimelineEditBar({ addKeyRef, pickerRef, ...p }: TimelineEditBarP
       if (id) ids.add(id);
     }
     const need = { entities: [...ids], params: targets.some((t) => t.binding === null) };
-    return p.readValues(need).then(
-      (v) => latest.current.keyWith(tick, v),
-      () => latest.current.keyWith(tick, null),
-    );
+    // S1c: an API `timeline.addKey` stays the API's after the wait
+    const key = keepOrigin((v: KeyValues | null) => latest.current.keyWith(tick, v));
+    return p.readValues(need).then(key, () => key(null));
   };
 
   const canKey = targets.length > 0;

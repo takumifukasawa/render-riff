@@ -30,7 +30,7 @@ import { effectModulesLoader } from '../stage3/vfx/module-files';
 import { applyModuleText, applyVfxOps, readVfxDoc } from '../stage3/vfx/vfx-docs';
 import type { CompileRequest } from '../../../shared/compiler-protocol';
 import type { LastGood } from '../../../shared/last-good';
-import type { PreloadApi } from '../../../shared/preload-api';
+import type { FolderWatchHandlers, PreloadApi } from '../../../shared/preload-api';
 import type { Engine, EngineStatus } from '../engine/engine';
 import { resetActiveField } from '../stage3/field/active-field';
 import {
@@ -1199,6 +1199,7 @@ describe('engine service last-good restore (R401)', () => {
       load: vi.fn(async () => cube),
       save: vi.fn(async () => {}),
       onExternalChange: () => () => {},
+      watchFolder: () => () => {},
     } as unknown as PreloadApi['sketch'];
     const saved: LastGood[] = [];
     const lastGood = {
@@ -1337,6 +1338,7 @@ describe('engine service last-good restore (R401)', () => {
       }),
       save: vi.fn(async () => {}),
       onExternalChange: () => () => {},
+      watchFolder: () => () => {},
     } as unknown as PreloadApi['sketch'];
     return { api, loads };
   };
@@ -1442,13 +1444,16 @@ describe('engine service last-good restore (R401)', () => {
       'a.material.json': JSON.stringify({ version: 1, id: 'a', shader: 's.glsl' }),
       's.glsl': 'one',
     };
-    let changed: (c: { name: string; file?: string; text: string }) => void = () => {};
+    let watching: FolderWatchHandlers | undefined;
+    const changed = (text: string) =>
+      watching!.onChange({ folder: 'materials', file: 's.glsl', kind: 'changed', text });
     const api = {
       list: async () => Object.keys(disk),
       load: async (_n: string, file: string) => disk[file],
       save: async () => {},
-      onExternalChange: (cb: typeof changed) => {
-        changed = cb;
+      watchFolder: (_folder: string, on: FolderWatchHandlers) => {
+        watching = on;
+        on.onFiles([]);
         return () => {};
       },
     } as unknown as PreloadApi['sketch'];
@@ -1482,8 +1487,7 @@ describe('engine service last-good restore (R401)', () => {
     const sent = () => s.compile.mock.calls.map(([r]) => [r.sketchPath, r.fragmentId, r.code]);
     expect(sent()).toEqual([['materials/s.glsl', 'material.s', 'one']]);
     expect(lg.saved.some((x) => x.restoring && x.sources['material.s'] === 'one')).toBe(true);
-    changed({ name: 'materials', file: 's.glsl', text: 'two' });
-    changed({ name: 'vfx', file: 's.glsl', text: 'not a material' });
+    changed('two');
     await frames(s);
     expect(sent().slice(1)).toEqual([['materials/s.glsl', 'material.s', 'two']]);
     expect(s.service.materials()?.materials).toEqual([{ id: 'a', state: 'ok', shader: 's.glsl' }]);
@@ -1505,7 +1509,7 @@ describe('engine service last-good restore (R401)', () => {
     await again.s.service.restored;
     await frames(again.s);
     expect(again.s.compile).not.toHaveBeenCalled();
-    changed({ name: 'materials', file: 's.glsl', text: 'fixed' });
+    changed('fixed');
     await frames(again.s);
     expect(again.s.compile).toHaveBeenCalledTimes(1);
   });

@@ -36,18 +36,34 @@ export function createWebParts(base: string, m: PlayerManifest, f: FetchLike): W
       })),
     truncated: false,
   };
+  const filesIn = (name: string) =>
+    m.files
+      .map((x) => x.path)
+      .filter((p) => p.startsWith(`${name}/`) && !p.slice(name.length + 1).includes('/'))
+      .map((p) => p.slice(name.length + 1))
+      .sort();
+  const load = (name: string, file?: string) =>
+    fetchFolderText(base, `${name}/${file ?? DEFAULT_SKETCH_FILE}`, f);
   return {
     sketch: {
-      load: (name, file) => fetchFolderText(base, `${name}/${file ?? DEFAULT_SKETCH_FILE}`, f),
+      load: (name, file) => load(name, file),
       functionFiles: async () => ({ ...m.functionFiles }),
-      list: async (name) =>
-        m.files
-          .map((x) => x.path)
-          .filter((p) => p.startsWith(`${name}/`) && !p.slice(name.length + 1).includes('/'))
-          .map((p) => p.slice(name.length + 1))
-          .sort(),
+      list: async (name) => filesIn(name),
       save: () => Promise.reject(new Error('the player saves nothing')),
       onExternalChange: () => () => {},
+      // the exported files; they never change
+      watchFolder: (folder, on) => {
+        let open = true;
+        Promise.all(
+          filesIn(folder)
+            .filter((file) => /\.(glsl|(material|post)\.json)$/.test(file))
+            .map(async (file) => ({ file, text: await load(folder, file) })),
+        ).then(
+          (files) => open && on.onFiles(files),
+          (e: unknown) => open && on.onError?.(e instanceof Error ? e.message : String(e)),
+        );
+        return () => void (open = false);
+      },
     },
     scripts: {
       begin: async () => ({ gen: ++gen, files: [...m.scripts], edits: {}, diagnostics: [] }),

@@ -81,6 +81,7 @@ function setup(
     functionFiles: async () => ({}),
     save: async () => {},
     onExternalChange: () => () => {},
+    watchFolder: () => () => {},
   };
   const diags: string[] = [];
   const lists = new Map<string, readonly EditorDiagnostic[]>();

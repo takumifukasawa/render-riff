@@ -42,4 +42,5 @@ From the Fable review of the draft and the official docs, 2026-12-24. Check agai
 
 ## Known gap
 
-- A preset in `remote.json` that names `panic.mode` or `play.standalone` is still written when the API calls `remote.preset`: presets are authored by the user and shared with the Remote panel. Timeline tracks bound to such a param were not checked.
+- Closed (S1c, 2026-12-24, 0021 G): `panic.mode` and `play.standalone` could be written through `remote.preset`, and `play.standalone` through a timeline track added or changed with `timeline.apply` or a timeline command (while the Stage 3 view is open). A `panic.*` track is never evaluated (RA2), so a timeline could not black out the output.
+- Left: the API may play a timeline in which a person put a `play.standalone` track (allowed on purpose), and an AI that writes project files on disk (`remote.json`, timelines, scripts) is not checked.

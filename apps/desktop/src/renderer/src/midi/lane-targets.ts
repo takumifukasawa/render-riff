@@ -2,7 +2,7 @@
  * G1d / G-R2: the MIDI slot targets for the running VFX lanes. A default `vfx.<effect>.*` target
  * from before lanes were scene entities follows the lane entity that runs the effect
  * (`rewriteVfxParamIds`); one that cannot follow stays as it is and comes back as a warning
- * ("MIDI slot <n>: ..."). VM1: an assignment of the project's own (`custom`) names one entity: it
+ * ("MIDI slot <n>: ...", counted from 1 as in the MIDI panel). VM1: an assignment of the project's own (`custom`) names one entity: it
  * never moves to another one, and drives nothing while that entity runs no lane. Pure: the
  * output's stage-3 view binds these (`stage3-runtime.ts`), and the editor shows the same rewrite
  * from the HUD tick's lanes (`use-midi-targets.ts`).
@@ -34,11 +34,11 @@ export function midiTargetsForLanes<L extends MidiLane>(
     if (custom[slot]) {
       const x = vfxTargetOf(t)?.entity;
       if (x === undefined || x === FREE_PARTICLES_LANE || lanes.some((l) => l.id === x)) return t;
-      warnings.push(`MIDI slot ${slot}: ${t}: no entity "${x}" runs a VFX lane in this scene`);
+      warnings.push(`MIDI slot ${slot + 1}: ${t}: no entity "${x}" runs a VFX lane in this scene`);
       return null;
     }
     const r = rewriteVfxParamIds([t], scene, { freeParticles: true });
-    for (const w of r.warnings) warnings.push(`MIDI slot ${slot}: ${w}`);
+    for (const w of r.warnings) warnings.push(`MIDI slot ${slot + 1}: ${w}`);
     return r.ids[0]!;
   });
   return { targets: out, warnings };

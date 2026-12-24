@@ -28,8 +28,8 @@ import type {
   ParamsListResult,
   ParamsSetResult,
 } from '../../../../shared/api/methods-params';
-import { API_REFUSED_OUTPUT } from '../../../../shared/api/methods-commands';
 import { createApiError } from '../../../../shared/api/protocol';
+import { isOutputParam, outputRefusal } from '../output-params';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 
 /** What the handlers read (null: the engine service is not up). */
@@ -106,13 +106,6 @@ function resolveIn(regs: readonly ParamRegistry[], id: string): ResolvedParam | 
   return null;
 }
 
-/**
- * Bindable params that change the live output like a command with the `output` effect (panic,
- * `play.standalone`): refused from the API as the command is (0021 G). A new param of that kind
- * goes here.
- */
-const OUTPUT_PARAMS: ReadonlySet<string> = new Set(['panic.mode', 'play.standalone']);
-
 export function setParamApi(src: ParamsApiSources, params: unknown): ParamsSetResult {
   if (!isRecord(params) || typeof params['id'] !== 'string')
     throw createApiError('invalid', 'params.set takes {id, value | normalized}', { path: ['id'] });
@@ -131,10 +124,7 @@ export function setParamApi(src: ParamsApiSources, params: unknown): ParamsSetRe
       { path: ['id'] },
     );
   // the declared id, not the asked one: a second id (alias) must not get around it
-  if (OUTPUT_PARAMS.has(`${r.set.id}.${r.param}`))
-    throw createApiError('disabled', `${id}: ${API_REFUSED_OUTPUT}`, {
-      reason: API_REFUSED_OUTPUT,
-    });
+  if (isOutputParam(r)) throw outputRefusal(id);
   if (hasValue) {
     try {
       setParamAny(r.set, r.param, params['value'] as ParamValue, false, 'live');

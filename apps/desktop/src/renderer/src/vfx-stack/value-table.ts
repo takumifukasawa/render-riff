@@ -11,6 +11,8 @@
  *   with the entity or effect it was read from, so its numbers never stand under another name.
  * - `gen` grows with everything that makes an answer on its way stale (another target, closed,
  *   frozen, link down): such an answer is dropped.
+ * - An answer says the effect it was read from; one of another effect is dropped too (the scene edit
+ *   that gave the entity this effect may reach the output after the request).
  * - The answer's `revision` is not shown: opening and closing the table raise it too.
  */
 import { useSyncExternalStore } from 'react';
@@ -98,10 +100,10 @@ function pump(t: ValueTableStore): void {
   if (t.inFlight || !wanted(t)) return;
   const wait = t.sentAt + VALUE_TABLE_INTERVAL_MS - performance.now();
   if (wait > 0) t.timer = setTimeout(() => pump(t), Math.ceil(wait));
-  else void ask(t, t.state.target!.entity);
+  else void ask(t, t.state.target!);
 }
 
-async function ask(t: ValueTableStore, entity: string): Promise<void> {
+async function ask(t: ValueTableStore, { entity, name }: VfxLiveTarget): Promise<void> {
   const gen = t.gen;
   const reselect = t.reselect;
   t.reselect = false;
@@ -109,12 +111,15 @@ async function ask(t: ValueTableStore, entity: string): Promise<void> {
   t.sentAt = performance.now();
   let next: Partial<ValueTableState>;
   try {
-    next = stateOf(
-      await t.call({
-        method: 'sample',
-        params: { entity, wait: false, ...(reselect ? { reselect: true } : {}) },
-      }),
-    );
+    const reply = await t.call({
+      method: 'sample',
+      params: { entity, wait: false, ...(reselect ? { reselect: true } : {}) },
+    });
+    if (reply.ok && (reply.result as VfxSampleResult).effect !== name) {
+      // the entity was just given this effect, and its lane still ran the one before
+      next = {};
+      if (gen === t.gen) t.reselect ||= reselect;
+    } else next = stateOf(reply);
   } catch (e) {
     next = { note: { kind: 'lost', message: e instanceof Error ? e.message : String(e) } };
   }

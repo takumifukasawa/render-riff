@@ -45,6 +45,7 @@ const row = (i: number): VfxSampleRow => ({
 const TABLE: VfxSampleResult = {
   entity: TARGET.entity,
   lane: TARGET.entity,
+  effect: TARGET.name,
   status: 'ok',
   running: true,
   revision: 2,

@@ -12,6 +12,7 @@ import {
   flushTimelineDocs,
   type TimelineDocs,
 } from './docs';
+import { getParamAliases } from './param-aliases';
 
 let current: TimelineDocs | null = null;
 
@@ -25,6 +26,7 @@ export function bootTimelineDocs(
   const docs = createTimelineDocs({
     save: (name, text) => api.save(name, text),
     get: () => api.get(),
+    canonicalParam: (id) => getParamAliases().map.get(id) ?? id,
     log: (level, message) => appendConsoleLog(getConsoleLog(), { level, source: 'file', message }),
   });
   current = docs;

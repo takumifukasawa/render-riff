@@ -5,9 +5,20 @@ import {
   danglingVfxBindings,
   effectParamIds,
   effectTemplate,
+  midiLostByEdit,
+  overridesLostByEdit,
   serializeEffectFile,
   vfxBlocksInfo,
 } from './effect-api';
+import {
+  createParamSet,
+  getParam,
+  holdParam,
+  releaseParam,
+  writeHeldParam,
+} from '@render-riff/params';
+import { laneParamSchema } from './lane-params';
+import { resolveEffect } from './schema';
 import { BUILTIN_EFFECTS, builtinEffectFile } from './effects';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -67,6 +78,49 @@ describe('G1c effect api', () => {
     expect(w).toHaveLength(2);
     expect(w[0]).toMatch(/^MIDI slot 0: vfx\.a\.life\.min names no param of lane a/);
     expect(w[1]).toMatch(/^timeline show: vfx\.b\.life\.max/);
+  });
+
+  describe('S1 / S2: what a range edit disconnects', () => {
+    const withValue = (over: object) => {
+      const def = clone(effectTemplate('mine'));
+      def.update.unshift({ id: 'g', module: 'Value', params: { value: 1 }, ...over });
+      return resolveEffect(def);
+    };
+    const [none, small, wide] = [{}, { range: [0, 2] }, { range: [1, 3] }].map(withValue);
+    const slot = { source: 'MIDI slot 0', id: 'vfx.e1.g.value', midi: true as const };
+
+    it('a MIDI slot on a Value that lost its range; not again, and not a timeline track', () => {
+      const lost = (before: typeof none | null, after = none!, b: object = slot) =>
+        midiLostByEdit(['e1'], before ?? null, after, [b as typeof slot]);
+      expect(lost(wide)).toEqual([
+        expect.stringMatching(/^MIDI slot 0: vfx\.e1\.g\.value has no range now.*"range"/),
+      ]);
+      expect(lost(null)).toHaveLength(1);
+      expect(lost(withValue({ params: { value: { bind: 'time' } } }))).toHaveLength(1);
+      expect(lost(none)).toEqual([]);
+      expect(lost(wide, small)).toEqual([]);
+      expect(lost(wide, none, { source: 'timeline show track t', id: slot.id })).toEqual([]);
+      expect(lost(wide, none, { ...slot, id: 'vfx.e2.g.value' })).toEqual([]);
+    });
+
+    it('a timeline track writes a Value without a range', () => {
+      const set = createParamSet(laneParamSchema(none!));
+      holdParam(set, 'g.value');
+      writeHeldParam(set, 'g.value', 50);
+      expect(getParam(set, 'g.value')).toBe(50);
+      releaseParam(set, 'g.value');
+      expect(getParam(set, 'g.value')).toBe(1);
+    });
+
+    it('the values entities saved that fitted before and do not now', () => {
+      const users = [{ id: 'e1', params: { g: { value: 3 } }, throttle: 0.5 }, { id: 'e2' }];
+      expect(overridesLostByEdit(users, wide!, small!)).toEqual([
+        expect.stringMatching(/^entity e1: .*g\.value = 3 .*out of range \[0, 2\]/),
+      ]);
+      expect(overridesLostByEdit(users, wide!, none!)).toEqual([]);
+      expect(overridesLostByEdit(users, small!, small!)).toEqual([]); // dropped before
+      expect(overridesLostByEdit(users, null, small!)).toHaveLength(1);
+    });
   });
 
   it('dangling bindings: vfx.free-particles.pointSize / .opacity follow the render module (U10)', () => {

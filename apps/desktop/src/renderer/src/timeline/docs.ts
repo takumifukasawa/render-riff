@@ -21,11 +21,15 @@
  *   its history and shows a banner (`timelineDocBanner`) until a save or Reload from disk. A file
  *   deleted on disk drops its document unless it has unsaved edits.
  *
+ * S1c (0021 G): an edit, undo or redo made by a command the external API runs (api/origin.ts) that
+ * adds, removes or changes a track on a live-output param throws the API's refusal before it applies.
+ *
  * Every change is reported to the listeners (`subscribeTimelineDocs`) with the ops that reproduce
  * it on a mirror (TB3 sends them to the output; until then main's snapshots still feed it).
  */
 import {
   applyDoc,
+  applyDocOps,
   beginDocTx,
   cancelDocTx,
   canRedoDoc,
@@ -46,6 +50,8 @@ import {
   type DocTxMode,
   type TimelineAsset,
 } from '@render-riff/timeline';
+import { isFromApi } from '../api/origin';
+import { outputRefusal, outputTracksChanged } from '../api/output-params';
 import type {
   TimelineFileEntry,
   TimelineSnapshot,
@@ -68,6 +74,8 @@ export type TimelineDocsDeps = {
   save(name: string, text: string): Promise<TimelineWriteResult>;
   /** The current snapshot from main (Reload from disk). */
   get?(): Promise<TimelineSnapshot>;
+  /** The id a param is declared under (a track may name a second id, FU3). Absent: the id itself. */
+  canonicalParam?: (id: string) => string;
   log(level: 'info' | 'warn' | 'error', message: string): void;
   debounceMs?: number;
   setTimer?: (cb: () => void, ms: number) => unknown;
@@ -231,6 +239,20 @@ const noFile = (name: string): DocEditResult => ({
   error: { reason: 'op', opIndex: 0, path: [], message: `no timeline ${name}` },
 });
 
+/** The API's own edits leave the tracks on live-output params as they are (0021 G); throws. */
+function assertApiMay(
+  docs: TimelineDocs,
+  name: string,
+  before: unknown,
+  ops: readonly DocOp[],
+  trusted = false,
+): void {
+  if (!isFromApi()) return;
+  const r = applyDocOps(before, ops, { trusted });
+  if (r.ok && outputTracksChanged(before, r.doc, docs.deps.canonicalParam))
+    throw outputRefusal(`timeline "${name}", a track on a live-output param`);
+}
+
 /** Apply an edit (one undo step, or part of the open append transaction). */
 export function editTimelineDoc(
   docs: TimelineDocs,
@@ -240,6 +262,7 @@ export function editTimelineDoc(
 ): DocEditResult {
   const f = docs.files.get(name);
   if (!f?.history) return noFile(name);
+  assertApiMay(docs, name, f.history.doc, ops);
   const r = applyDoc(f.history, ops, label);
   if (r.ok && r.ops.length > 0) changed(docs, f, r.ops, 'edit');
   return r;
@@ -266,6 +289,7 @@ export function replaceTimelineDocTx(
 ): DocEditResult {
   const f = docs.files.get(name);
   if (!f?.history) return noFile(name);
+  if (f.history.tx) assertApiMay(docs, name, f.history.tx.start, ops);
   const r = replaceDocTx(f.history, ops);
   if (r.ok && r.ops.length > 0) changed(docs, f, r.ops, 'tx');
   return r;
@@ -323,14 +347,18 @@ export function cancelTimelineDocTx(docs: TimelineDocs, name: string): DocOp[] {
 
 export function undoTimelineDoc(docs: TimelineDocs, name: string): DocOp[] | null {
   const f = docs.files.get(name);
-  const ops = f?.history ? undoDoc(f.history) : null;
+  const h = f?.history;
+  if (h && canUndoDoc(h)) assertApiMay(docs, name, h.doc, h.undo.at(-1)!.inverse, true);
+  const ops = h ? undoDoc(h) : null;
   if (f && ops) changed(docs, f, ops, 'undo');
   return ops;
 }
 
 export function redoTimelineDoc(docs: TimelineDocs, name: string): DocOp[] | null {
   const f = docs.files.get(name);
-  const ops = f?.history ? redoDoc(f.history) : null;
+  const h = f?.history;
+  if (h && canRedoDoc(h)) assertApiMay(docs, name, h.doc, h.redo.at(-1)!.ops, true);
+  const ops = h ? redoDoc(h) : null;
   if (f && ops) changed(docs, f, ops, 'redo');
   return ops;
 }

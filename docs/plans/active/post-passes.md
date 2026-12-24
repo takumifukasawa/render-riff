@@ -1,6 +1,6 @@
 # G5 ユーザーのポストパス（`post/*.post.json`）
 
-状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2 は済み、P3a は M2b-2 の後に始める。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
+状態: 設計確定（2026-12-24、下書き → レビュー → ユーザーの回答）。P1、P1b、P2 は済み、P3a を実装中。関連: 決定 [0046](../../decisions/0046-user-post-passes.md)、[0043](../../decisions/0043-f4-effect-stacks.md) #1 / #9 / #12 / #14、[f4-node-graph.md](f4-node-graph.md) の P8 と G5 の行。
 
 目的: プロジェクトの `post/` に GLSL と JSON を置くだけで、自作のポストパスを決まった 3 か所に足せるようにする。値は MIDI、timeline、API から動かす。
 

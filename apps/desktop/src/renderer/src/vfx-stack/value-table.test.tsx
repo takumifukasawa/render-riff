@@ -41,6 +41,7 @@ const particle = (slot: number, extra: Partial<VfxSampleRow> = {}): VfxSampleRow
 const sample = (extra: Partial<VfxSampleResult> = {}): VfxSampleResult => ({
   entity: 'a',
   lane: 'a',
+  effect: 'fx',
   status: 'ok',
   running: true,
   revision: 3,
@@ -123,6 +124,21 @@ describe('when it asks', () => {
     expect(p.calls.length).toBeGreaterThanOrEqual(7);
     p.calls.slice(1).forEach((c, i) => expect(c.at - p.calls[i]!.at).toBeGreaterThanOrEqual(250));
     expect(p.most()).toBe(1);
+  });
+
+  it('C5: an answer read from the effect before is dropped, and its reselect asked again', async () => {
+    const p = setup();
+    await p.start();
+    await p.answer();
+    setTargetValueTable(p.t, { entity: 'a', name: 'next' });
+    reselectValueTable(p.t);
+    await p.wait(250);
+    await p.answer(sample({ effect: 'fx' }));
+    expect(p.t.state).toMatchObject({ table: null, note: { kind: 'none' } });
+    await p.wait(250);
+    expect(p.calls.at(-1)!.req.params).toMatchObject({ entity: 'a', reselect: true });
+    await p.answer(sample({ effect: 'next' }));
+    expect(p.t.state.table?.effect).toBe('next');
   });
 
   it('a slow answer is waited for, across a new target too', async () => {

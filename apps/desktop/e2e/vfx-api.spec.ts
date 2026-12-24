@@ -255,6 +255,7 @@ test('G1c: an AI makes an effect over MCP (no file to start from) and it draws; 
     expect(table, JSON.stringify(table).slice(0, 500)).toMatchObject({
       entity: ENTITY,
       lane: ENTITY,
+      effect: NAME,
       status: 'ok',
       running: true,
       capacity: 4096,
