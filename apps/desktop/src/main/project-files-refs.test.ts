@@ -114,3 +114,26 @@ describe('who uses the files of post/ (G5P4)', () => {
     expect(r.incomplete).toMatch(/post\/bad\.post\.json/);
   });
 });
+
+describe('who uses the files of materials/ (M2d)', () => {
+  it('the materials of a shader and the meshes of a material, per scene', async () => {
+    mkdirSync(join(root, 'materials'));
+    const doc = JSON.stringify({ version: 1, id: 'a', shader: 'tint.glsl' });
+    writeFileSync(join(root, 'materials', 'a.material.json'), doc);
+    const mesh = (name: string, data: Record<string, unknown>) =>
+      testEntity({ id: name, name, role: 'mesh', sub: 'cube', data });
+    writeScene('main', [mesh('Box', { material: 'a' }), mesh('Floor', {})]);
+    const { refs, incomplete } = await scanSceneRefs(root);
+    expect(refs).toEqual([
+      { path: 'materials/a.material.json', by: 'mesh "Box" in scene "main"', scene: 'main' },
+      {
+        path: 'materials/default.material.json',
+        by: 'every mesh without a material of its own (1) in scene "main"',
+        scene: 'main',
+        implicit: true,
+      },
+      { path: 'materials/tint.glsl', by: 'material "a"', scene: '' },
+    ]);
+    expect(incomplete).toBeNull();
+  });
+});

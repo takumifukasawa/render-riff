@@ -9,9 +9,9 @@ import {
   createFolderWatch,
   disposeFolderWatch,
   listFolderWatch,
-  MAX_FOLDER_FILES,
   type FolderWatch,
 } from './folder-watch';
+import { MAX_FOLDER_FILES } from '../shared/ipc-validation';
 import {
   createSketchFiles,
   disposeSketchFiles,

@@ -482,7 +482,7 @@ export function renameFileRefsProblem(s: EditorScene, item: RenamedItem): string
 
 /**
  * PB06 / PB07 (Q131): the open scene's references to a renamed project file / folder follow the
- * rename (SDF objects' maps, Post Process Volumes' LUTs; the same ops main applies to the saved
+ * rename (SDF objects' maps, Post Process Volumes' LUTs, meshes' materials; the same ops main applies to the saved
  * scenes, shared/project-rename-refs.ts), OUTSIDE the undo history: Undo does not revert the
  * reference (UE5: a rename is not undone by Ctrl+Z; rename again to go back), so it never leaves
  * an object pointing to a file that no longer exists. The autosave still writes the file. `count`

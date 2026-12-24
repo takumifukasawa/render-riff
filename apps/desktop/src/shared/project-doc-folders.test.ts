@@ -20,7 +20,7 @@ const things: DocFolder = {
 const rename = (from: string, to: string) => ({ from, to });
 const doc = { version: 1, id: 'a', shader: 's.glsl', extra: true };
 
-describe.each([DOC_FOLDERS[0]!, things])('documents of $folder/ (G5P4)', (f) => {
+describe.each([...DOC_FOLDERS, things])('documents of $folder/ (G5P4)', (f) => {
   const own = `a${f.suffix}`;
   const at = (name: string) => `${f.folder}/${name}`;
 
@@ -60,6 +60,10 @@ describe('the params of a post file (G5P4)', () => {
     expect(renamedParams(item)).toEqual({ from: 'post.a.', to: 'post.b.' });
     expect(renamedParams(rename('post/a.glsl', 'post/b.glsl'))).toBeNull();
     expect(docOfParam('post.a.mix')).toBe('post/a.post.json');
+    // a material has no live params: tracks on `params.<x>` are the entity's
+    expect(
+      renamedParams(rename('materials/a.material.json', 'materials/b.material.json')),
+    ).toBeNull();
     expect(docOfParam('post.exposure')).toBeNull(); // a built-in param
     expect(docOfParam('bloom.a.mix')).toBeNull();
     const track = (id: string, param: string) => ({ id, kind: 'param' as const, param, clips: [] });

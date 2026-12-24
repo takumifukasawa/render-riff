@@ -1,4 +1,4 @@
-<!-- harness:begin v=2.15.0 -->
+<!-- harness:begin v=2.16.0 -->
 # エージェント運用の共通ルール（agent-harness 管理領域）
 
 このブロックは agent-harness が管理する。直したい場合は直してよいが、`harness diff` で差分を確認し上流へ戻すこと（詳細: `.agents/skills/harness-maintain/SKILL.md`）。
@@ -28,7 +28,7 @@
 ## セッションの入口と出口
 
 - 作業を始めるとき（質問に答えるだけなら不要）: `.agents/skills/session-catchup/SKILL.md` の手順で現在地を掴む。全 doc を頭から読まない。スキルや `.harness/scripts/` が無ければ配布物が未インストール（clone 直後など。コミットしない）なので、`harness install` を回す。
-- 終了時・`/clear` 前・長い区切り: `.agents/skills/session-handoff/SKILL.md` の手順で `docs/handoff.md` を更新し、`harness status` の結果を報告する。
+- 終了時・`/clear` 前・長い区切り: `.agents/skills/session-handoff/SKILL.md` の手順で `docs/handoff.md`（計画のある機能ブランチの上ではその計画）を更新し、`harness status` の結果を報告する。
 
 ## 検証と報告
 

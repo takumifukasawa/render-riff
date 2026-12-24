@@ -19,7 +19,13 @@ export type ProjectTrashResult = { ok: true; paths: string[] } | { ok: false; re
  * Process Volume's LUT), found by main's scan of every `scenes/*.scene.json`; `by` names the user
  * and its scene. `incomplete` says why not every scene was read (null = all were).
  */
-export type ProjectFileRef = { path: string; by: string; scene: string };
+export type ProjectFileRef = {
+  path: string;
+  by: string;
+  scene: string;
+  /** M2d: used without being named (the `default` material): it cannot follow a rename. */
+  implicit?: true;
+};
 export type ProjectRefsResult = { refs: ProjectFileRef[]; incomplete: string | null };
 
 /** The project file: never renamed, moved to the trash or overwritten from the panel. */

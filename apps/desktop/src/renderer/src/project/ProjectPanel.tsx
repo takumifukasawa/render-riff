@@ -711,7 +711,7 @@ export function ProjectPanel({
         if (out.problems.length > 0) setOpError(out.problems.join(' '));
       });
     void allRefs().then((all) => {
-      const warning = renameWarning(ed.path, all.refs, all.incomplete);
+      const warning = renameWarning(ed.path, all.refs, all.incomplete, item.to);
       if (!warning) return void run();
       ask({
         message: warning,
@@ -735,7 +735,9 @@ export function ProjectPanel({
         await refresh();
       });
     void allRefs().then((all) => {
-      const question = deleteQuestion([{ path, dir }], all.refs, all.incomplete);
+      // M2d: a mesh that names no material uses `default` only when the project has it
+      const used = all.refs.filter((r) => !r.implicit || entries.some((e) => e.path === r.path));
+      const question = deleteQuestion([{ path, dir }], used, all.incomplete);
       if (!question) return void run();
       ask({ message: question, ok: 'Move to Trash', run, cancel: () => undefined });
     });

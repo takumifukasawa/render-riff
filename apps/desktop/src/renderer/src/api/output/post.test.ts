@@ -5,12 +5,6 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_POST_GLSL } from '@render-riff/features';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import { addGraphPass, createRenderGraph } from '@render-riff/render-graph';
-import {
-  compileOptionsFor,
-  type CompileRequest,
-  type CompileResponse,
-} from '../../../../shared/compiler-protocol';
-import type { SketchApi } from '../../../../shared/preload-api';
 import { createPostParams } from '../../host/post-params';
 import {
   changedPostFile,
@@ -20,75 +14,32 @@ import {
   statsPostPasses,
   watchPostPasses,
 } from '../../host/post-passes';
-import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
+import { createApiHandlerRegistry } from '../registry';
 import { POST_EXAMPLE } from './post-blocks';
 import { createPostDocs, registerOutputPostHandlers } from './post';
+import {
+  compileWith,
+  createDocDisk,
+  docCaller,
+  fakeDevice,
+  GPU_GLOBALS,
+  setOp as set,
+} from './testing/shader-docs-kit';
 
 const HALF = 'vec3 post(vec3 color, vec2 uv) { return color * 0.5; }\n';
 const pass = (id: string, rest: Record<string, unknown> = {}) =>
   `${JSON.stringify({ version: 1, id, shader: 'lines.glsl', point: 'final', ...rest }, null, 2)}\n`;
 
-const fakeDevice = () =>
-  ({
-    pushErrorScope: () => {},
-    popErrorScope: async () => null,
-    createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
-    createBindGroupLayout: () => ({}),
-    createPipelineLayout: () => ({}),
-    createSampler: () => ({}),
-    createTexture: () => ({ createView: () => ({}) }),
-    createRenderPipelineAsync: async () => ({}),
-  }) as unknown as GPUDevice;
-
 let sc: ReturnType<typeof loadShaderCompiler>;
 beforeAll(() => {
   if (!existsSync(wasmEntryPath)) throw new Error('build the wasm first: npm run build:wasm');
-  vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
-  vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 });
-  vi.stubGlobal('GPUTextureUsage', { COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 });
+  for (const [name, v] of Object.entries(GPU_GLOBALS)) vi.stubGlobal(name, v);
   sc = loadShaderCompiler(wasmEntryPath);
 });
 
-type Reply = { result?: Record<string, unknown>; error?: { code: string; message: string } };
-
 function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {}) {
-  const disk = new Map(Object.entries(files));
-  /** Called inside `replace`, before it compares: an edit from outside at the worst moment. */
-  const race: { edit: (() => void) | null; after?: () => void } = { edit: null };
-  const unreadable = new Set<string>();
-  const compile = async (req: CompileRequest): Promise<CompileResponse> => ({
-    sketchPath: req.sketchPath,
-    fragmentId: req.fragmentId,
-    revision: req.revision,
-    result: sc.compile(req.code, compileOptionsFor(req.fragmentId)),
-    hostError: null,
-    timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
-    wasmLoads: 1,
-  });
-  const sketch: SketchApi = {
-    list: async () => [...disk.keys()].sort(),
-    load: async (_dir, file) => {
-      if (unreadable.has(file!)) throw new Error('too large');
-      const t = disk.get(file!);
-      if (t === undefined) throw new Error('ENOENT');
-      return t;
-    },
-    functionFiles: async () => ({}),
-    save: () => Promise.reject(new Error('post.* saves with replace')),
-    replace: async (_dir, file, text, expected) => {
-      race.edit?.();
-      const current = disk.get(file) ?? null;
-      if (current !== expected) return { ok: false, current };
-      disk.set(file, text);
-      race.after?.();
-      return { ok: true };
-    },
-    onExternalChange: () => () => {},
-    watchFolder: (_folder, on) => {
-      on.onFiles([...disk].map(([file, text]) => ({ file, text })));
-      return () => {};
-    },
-  };
+  const { disk, race, unreadable, sketch } = createDocDisk(files);
+  const compile = compileWith(sc);
   const device = fakeDevice();
   const graph = createRenderGraph({ queues: ['post'] });
   for (const name of ['fullPass.scene', 'fullPass.post', 'gradeUser'])
@@ -109,23 +60,11 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
   const docs = createPostDocs({ sketch, compile, passes: () => passes, waitMs: 300 });
   const api = createApiHandlerRegistry('output');
   registerOutputPostHandlers(api, () => docs);
-  /** Call a method while the output draws frames. */
-  const raw = async (method: string, p: unknown = {}): Promise<Reply> => {
-    let done = false;
-    const answer = dispatchApiCall(api, { id: 1, method: `post.${method}`, params: p }).finally(
-      () => void (done = true),
-    );
-    while (!done) {
-      if (o.frames !== false) framePostPasses(passes);
-      await new Promise((r) => setTimeout(r, 1));
-    }
-    return (await answer) as Reply;
-  };
-  const call = async (method: string, p: unknown = {}) => {
-    const r = await raw(method, p);
-    if (r.error) throw new Error(`${r.error.code}: ${r.error.message}`);
-    return r.result!;
-  };
+  const { raw, call } = docCaller(
+    api,
+    'post',
+    o.frames === false ? null : () => framePostPasses(passes),
+  );
   return {
     disk,
     race,
@@ -146,8 +85,6 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
     builds: () => statsPostPasses(passes).builds,
   };
 }
-
-const set = (path: string[], value: unknown) => ({ op: 'set', path, value });
 
 describe('G5R: files that fail, change or stay behind', () => {
   it('C5: one file that cannot be read does not hide the others, and is not edited', async () => {

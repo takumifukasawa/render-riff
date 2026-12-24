@@ -22,15 +22,11 @@
 import { watch, type FSWatcher } from 'node:fs';
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { isFolderFile, isMisnamedFile, isWatchedFolder } from '../shared/folder-files';
+import { MAX_FOLDER_FILES } from '../shared/ipc-validation';
 import type { FolderChange, FolderFile, WatchedFolder } from '../shared/preload-api';
 import { assertRealInside, projectPath } from './project-root';
 import { readCapped, SKETCH_FILE, type SketchFiles } from './sketch-files';
 
-/**
- * Most files of one folder that are followed (a bound on memory, far above what a scene uses:
- * `materials/` 17 + 17, `post/` 34). Files over it are named once in the log and not reported.
- */
-export const MAX_FOLDER_FILES = 256;
 /** A folder that never stops changing is still scanned this often (ms). */
 const MAX_WAIT_MS = 1000;
 

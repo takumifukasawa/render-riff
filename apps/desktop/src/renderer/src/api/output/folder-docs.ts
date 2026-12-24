@@ -1,8 +1,8 @@
 /**
  * G5P4: the documents of a project folder that holds one JSON file per item, as the external API
- * edits them: `post/<name>.post.json` now, `materials/<id>.material.json` next (plan
- * f4-materials.md M2d). What a folder holds is data (`FolderDocFamily`), what a save does to the
- * running output is `FolderDocsDeps`; nothing here knows posts.
+ * edits them: `post/<name>.post.json`, `materials/<id>.material.json` (what both share about their
+ * shaders is shader-docs.ts). What a folder holds is data (`FolderDocFamily`), what a save does to
+ * the running output is `FolderDocsDeps`; nothing here knows posts.
  *
  * - The file on disk is the document. Every call reads it first; a text this module did not write
  *   is one undo step "Changed outside the app", as for effects.
@@ -47,6 +47,8 @@ export type FolderDocFamily<T> = {
   readonly serialize: (file: T) => string;
   /** Most items the output runs (`create` refuses more). */
   readonly maxFiles?: number;
+  /** Most files of the folder the app follows, shaders included (`create` refuses more). */
+  readonly maxFolderFiles?: number;
 };
 
 /** What became of a saved document in the output. */
@@ -280,11 +282,11 @@ async function checkDoc<T>(
   name: string,
   doc: unknown,
   before: T | null,
-  companions: FolderDocCompanions = new Map(),
+  companions: (next: T) => FolderDocCompanions = () => new Map(),
 ): Promise<Checked<T>> {
   const r = self.family.parse(self.family.fileOf(name), JSON.stringify(doc));
   if (!r.ok) return { ok: false, errors: [r.error] };
-  const { errors, warnings } = await self.deps.check(r.file, before, companions);
+  const { errors, warnings } = await self.deps.check(r.file, before, companions(r.file));
   return errors.length > 0 ? { ok: false, errors } : { ok: true, file: r.file, warnings };
 }
 
@@ -308,13 +310,15 @@ export async function checkFolderDoc<T>(
   self: FolderDocs<T>,
   name: string,
   ops: readonly DocOp[],
+  /** Texts to check the result with instead of the files on disk. */
+  companions?: (next: T) => FolderDocCompanions,
 ): Promise<{ ok: boolean; errors: string[]; warnings: string[] }> {
   checkName(self as Any, name);
   return serial(self, name, async () => {
     const d = await editable(self, name);
     const pre = applyCheckedDocOps(d.history.doc, ops, null);
     if (!pre.ok) return { ok: false, errors: [opMessage(pre.error)], warnings: [] };
-    const c = await checkDoc(self, name, pre.doc, d.file);
+    const c = await checkDoc(self, name, pre.doc, d.file, companions);
     return c.ok
       ? { ok: true, errors: [], warnings: c.warnings }
       : { ok: false, errors: c.errors, warnings: [] };
@@ -465,12 +469,19 @@ export async function createFolderDoc<T>(
         `${family.folder}/ has ${count} ${family.what} files, the most that run is ${family.maxFiles}; delete one first`,
         ['name'],
       );
+    let more = 1 + companions.size;
     for (const [f, text] of companions) {
       if (!have.includes(f.toLowerCase())) continue;
       const same = names.includes(f) && (await deps.sketch.load(family.folder, f)) === text;
       if (!same) throw taken(f, 'glsl');
+      more--;
     }
-    const c = await checkDoc(self, name, doc, null, companions);
+    if (family.maxFolderFiles !== undefined && have.length + more > family.maxFolderFiles)
+      throw refused(
+        `${family.folder}/ has ${have.length} files, the most that are followed is ${family.maxFolderFiles}; delete some first`,
+        ['name'],
+      );
+    const c = await checkDoc(self, name, doc, null, () => companions);
     if (!c.ok) throw refused(c.errors.join('; '), [], { problems: c.errors });
     for (const [f, text] of companions) {
       const w = await deps.sketch.replace(family.folder, f, text, null);

@@ -70,6 +70,7 @@ import { lineColAt } from '../../../shared/line-col';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { postShaderFileOf, postShaderFunctionId } from '../functions/function-table';
 import type { ApplyOutcome } from '../live/apply-controller';
+import type { ShaderDocState } from './shader-doc-state';
 import {
   applyFileSlot,
   changedFileSlot,
@@ -672,21 +673,8 @@ export function pendingPostPasses(self: PostPasses): string[] {
   return [...(self.listed ? [] : [`${POST_DIR}/`]), ...pendingFileSlots(self.slots, named)];
 }
 
-export type PostPassState = {
-  /**
-   * `pending`: a change of its files is not in the picture yet; `waiting`: over the limit;
-   * `failed`: its file, its shader or its draw fails (`errors`; what drew before may still draw).
-   */
-  state: 'pending' | 'waiting' | 'failed' | 'ready';
-  /** Of its shader's live pipeline (null: none yet). */
-  revision: number | null;
-  errors: string[];
-  /** Values that are ignored, params that cannot be live. */
-  warnings: string[];
-};
-
 /** G5P4: what became of the files of pass `id` (what the API answers after its own save). */
-export function statePostPass(self: PostPasses, id: string): PostPassState {
+export function statePostPass(self: PostPasses, id: string): ShaderDocState {
   const none = { revision: null, errors: [], warnings: [] };
   if (self.waiting.has(id)) return { ...none, state: 'waiting' };
   const e = self.entries.get(id);

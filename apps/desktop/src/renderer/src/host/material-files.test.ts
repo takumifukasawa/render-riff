@@ -18,6 +18,7 @@ import {
   watchMaterials,
 } from './material-files';
 import { restoreFileSlots } from './file-slots';
+import { savedMaterialFile, stateMaterial } from './material-state';
 
 const DECLARED = /params: (\w+)=([\d.]+)/;
 
@@ -481,6 +482,10 @@ describe('material files (M2b)', () => {
     };
     const both = [['nope'], [expect.stringMatching(/did not survive/)]];
     expect(await used('a', 'b')).toEqual(both);
+    expect(stateMaterial(t.m, 'b')).toMatchObject({
+      state: 'failed',
+      errors: [expect.stringMatching(/x\.glsl: .*did not survive/)],
+    });
     expect(await used()).toEqual([[], []]);
     expect(await used('a', 'b')).toEqual(both);
   });
@@ -719,5 +724,25 @@ describe('the watch of materials/ (G5P3a)', () => {
     t.change('a.material.json', json('a', { shader: 's.glsl' }));
     await t.settle();
     expect(t.messages('material.s')).toEqual(['cannot load materials/s.glsl: no such file']);
+  });
+});
+
+describe('files the app wrote itself (M2d)', () => {
+  it('read at once and listed at the next frame, whatever a listing under way says', async () => {
+    const t = setup({ 's.glsl': STRIPES });
+    watchMaterials(t.m);
+    t.watching()!.onFiles([]);
+    syncMaterials(t.m, ['late']);
+    await Promise.resolve(); // the folder is being listed: `late` is not in it yet
+    expect(stateMaterial(t.m, 'late').state).toBe('pending');
+    const text = json('late', { shader: 's.glsl' });
+    savedMaterialFile(t.m, 'late.material.json', text);
+    savedMaterialFile(t.m, 'spare.material.json', json('spare'));
+    await t.settle();
+    expect(t.reports.at(-1)!.project).toEqual(['late', 'spare']);
+    expect(t.of('late').shader).toBe('s.glsl');
+    expect(stateMaterial(t.m, 'late')).toMatchObject({ state: 'ready', errors: [] });
+    expect(stateMaterial(t.m, 'spare').state).toBe('unused');
+    expect(t.messages('materials/late.material.json')).toEqual([]);
   });
 });
