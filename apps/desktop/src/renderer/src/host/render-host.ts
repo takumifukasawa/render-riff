@@ -159,6 +159,7 @@ export {
   GRAPH_SCENE_FORMAT,
   PRESENT_MONITOR,
 } from './host-graph';
+import { isResting, releaseRestingView, timingsOfActiveViews } from './view-rest';
 
 /** A view the host renders each frame: one canvas, one camera. */
 export interface HostView {
@@ -168,6 +169,8 @@ export interface HostView {
   canvasSize(): Size;
   /** The canvas texture to present into; null = skip this view this frame. */
   output(): GPUTexture | null;
+  /** S1H: true = covered by another view: not drawn, `output` not called (view-rest.ts). */
+  resting?(): boolean;
   /** Camera data for the passes (`ctx.view.camera`). */
   camera(): unknown;
   /**
@@ -1007,11 +1010,11 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
     self.panic.mode() !== 'bypass' &&
     isGraphPassEnabled(g, ENCODE_FXAA) &&
     !graphErrors(g).some((e) => e.disabled && e.pass === ENCODE_FXAA);
-  for (const v of [...self.views]) {
+  const add = (v: HostView) => {
     try {
-      if (!viewDueRenderHost(self, v, f.timestamp)) continue;
+      if (!viewDueRenderHost(self, v, f.timestamp)) return;
       const output = v.output();
-      if (!output) continue;
+      if (!output) return;
       const monitor = v.monitor?.() ?? null;
       // one encode per view: from `graded` (post on) or from `scene` (the view skips `post`)
       const postOn = !v.queues || v.queues.includes('post');
@@ -1042,6 +1045,16 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
     } catch (e) {
       self.log.error(`[host] view ${v.name} failed`, e);
     }
+  };
+  const resting: HostView[] = [];
+  for (const v of [...self.views]) {
+    if (isResting(v)) resting.push(v);
+    else add(v);
+  }
+  // S1H: a resting view frees its targets, or stands in when nothing else draws (view-rest.ts)
+  for (const v of resting) {
+    if (views.length > 0) releaseRestingView(self, v.name);
+    else add(v);
   }
   if (views.length === 0) return;
   self.lastViews = views;
@@ -1184,7 +1197,11 @@ export function statsRenderHost(self: RenderHost): HostStats {
     postFallback: fallbackActiveRenderHost(self),
     ...failures(self),
     viewFrames: Object.fromEntries(self.views.map((v) => [v.name, self.viewRates.get(v)!.frames])),
-    timings: hostTimings(self.graph_ ? graphTimings(self.graph_) : null),
+    timings: timingsOfActiveViews(
+      hostTimings(self.graph_ ? graphTimings(self.graph_) : null),
+      self.views,
+      self.graph_ ? graphPasses(self.graph_) : [],
+    ),
     time: self.lastTime,
   };
 }

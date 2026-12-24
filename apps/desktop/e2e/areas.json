@@ -488,6 +488,14 @@
       ]
     },
     {
+      "name": "stage-1 view at rest",
+      "paths": [
+        "apps/desktop/src/renderer/src/host/view-rest.ts",
+        "apps/desktop/src/renderer/src/stage3/Stage3Output.tsx"
+      ],
+      "specs": ["stage1-rest.spec.ts", "failure.spec.ts", "stage3.spec.ts"]
+    },
+    {
       "name": "palette / commands",
       "paths": [
         "apps/desktop/src/renderer/src/palette/**",

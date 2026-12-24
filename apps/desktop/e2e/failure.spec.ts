@@ -98,9 +98,9 @@ test('device lost with the stage-3 view open: the view is rebuilt on the new dev
   await expect
     .poll(async () => (await hostStats(hook)).recovery.count, { timeout: 15_000 })
     .toBe(was + 1);
-  await expect
-    .poll(viewNames, { timeout: 30_000 })
-    .toEqual(expect.arrayContaining(['stage1', 'game']));
+  // S1H: the stage-1 view rests under the open stage-3 view, on the new device too
+  await expect.poll(viewNames, { timeout: 30_000 }).toContain('game');
+  expect(await viewNames()).not.toContain('stage1');
   await hook.waitFrames(10);
   const hs = await hostStats(hook);
   expect(hs.failedPasses).toEqual([]);

@@ -222,7 +222,7 @@ export type Engine = {
   /** Registered with the host (the frame loop calls `client.frame`). */
   attached: boolean;
   midiSource: (() => ArrayLike<number>) | null;
-  /** The lane neither steps nor draws (stage 3 is open; setFreeParticlesPausedEngine). */
+  /** The lane does not step and the view rests (stage 3 is open; setFreeParticlesPausedEngine). */
   freePaused: boolean;
   /** Pipelines swapped at a frame boundary, resolved after the graph submit. */
   readonly pendingSwaps: [ShaderKind, SlotEntry<unknown> | null][];
@@ -313,6 +313,7 @@ export function createEngine(opts: EngineOptions): Engine {
       canvasSize: () => ({ width: self.canvas?.width ?? 1, height: self.canvas?.height ?? 1 }),
       output: () => (self.gpu && !self.dead ? self.gpu.context.getCurrentTexture() : null),
       camera: () => null,
+      resting: () => self.freePaused,
     },
     frames: 0,
     fps: 0,
@@ -435,8 +436,9 @@ export async function readParticlesEngine(self: Engine, count: number): Promise<
 }
 
 /**
- * Rest / go on: while paused the stage-1 lane neither steps nor draws and its particles keep their
- * state; applies still go live. The stage-3 view pauses it for as long as it is open (FU3: the free
+ * Rest / go on: while paused the stage-1 lane does not step, its particles keep their state and the
+ * stage-1 view is not drawn (S1H, host/view-rest.ts); applies still go live, on the submit of the
+ * frame the other views draw. The stage-3 view pauses it for as long as it is open (FU3: the free
  * particles are lanes of its own there), whatever any Throttle is.
  */
 export function setFreeParticlesPausedEngine(self: Engine, paused: boolean): void {
