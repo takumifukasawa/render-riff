@@ -26,7 +26,7 @@ export type ApiEndpoint = {
 
 export type ApiEndpointOptions = Pick<
   ApiSessionDeps,
-  'token' | 'hello' | 'dispatch' | 'log' | 'audit' | 'maxInFlight'
+  'token' | 'helloMethod' | 'hello' | 'dispatch' | 'log' | 'audit' | 'maxInFlight'
 > & {
   path: string;
   /** Simultaneous connections (default API_MAX_CONNECTIONS); beyond it a connection is refused. */
@@ -57,6 +57,7 @@ export function startApiEndpoint(opts: ApiEndpointOptions): Promise<ApiEndpoint>
     const decoder = createLineDecoder(MAX_PREAUTH_LINE_CHARS);
     const session = createApiSession({
       token: opts.token,
+      helloMethod: opts.helloMethod,
       hello: opts.hello,
       dispatch: opts.dispatch,
       log: opts.log,
@@ -70,10 +71,15 @@ export function startApiEndpoint(opts: ApiEndpointOptions): Promise<ApiEndpoint>
     // an idle unauthenticated connection does not live forever
     const helloTimer = setTimeout(() => {
       if (session.authed || session.closed) return;
-      opts.log?.('[api] connection closed (no rr.hello in time)');
+      opts.log?.(`[api] connection closed (no ${opts.helloMethod} in time)`);
       if (!socket.destroyed)
         socket.write(
-          encodeLine(rpcError(null, { code: 'unauthorized', message: 'rr.hello deadline passed' })),
+          encodeLine(
+            rpcError(null, {
+              code: 'unauthorized',
+              message: `${opts.helloMethod} deadline passed`,
+            }),
+          ),
         );
       closeApiSession(session);
     }, helloTimeoutMs);

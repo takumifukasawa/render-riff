@@ -1,0 +1,124 @@
+/* VX3b2: the value table (ValueTable.tsx), between the stack and the error strip. Every line has a
+   fixed height and every number a fixed box, so neither a new status nor a new number moves
+   anything. */
+.rr-vfx-table {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  max-height: 60%;
+  min-height: var(--vj-control-h);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-vfx-table > .rr-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-bottom: 0;
+}
+.rr-vfx-table .rr-section-body:not([hidden]) {
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+}
+.rr-vfx-table .rr-section-body[hidden] {
+  display: none;
+}
+.rr-vfx-table-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-2);
+  padding: var(--vj-space-1) var(--vj-space-2);
+}
+.rr-vfx-table-reselect {
+  margin-left: auto;
+}
+.rr-vfx-table-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--vj-space-1);
+  box-sizing: border-box;
+  height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  color: var(--vj-panel-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rr-vfx-table-status[data-tone='warn'] {
+  background: var(--vj-state-warn-bg);
+  color: var(--vj-state-warn-fg);
+}
+.rr-vfx-table-status[data-tone='error'] {
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+}
+.rr-vfx-table-scroll {
+  flex: 0 1 calc(var(--vj-control-h) * 12);
+  height: calc(var(--vj-control-h) * 12);
+  border-top: var(--vj-border-w) solid var(--vj-panel-border);
+}
+.rr-vfx-table-why {
+  margin: 0;
+  padding: var(--vj-space-2);
+  color: var(--vj-panel-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.rr-vfx-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: var(--vj-font);
+  font-variant-numeric: tabular-nums;
+}
+.rr-vfx-table th,
+.rr-vfx-table td {
+  height: var(--vj-control-h);
+  padding: 0 var(--vj-space-2);
+  border-bottom: var(--vj-border-w) solid var(--vj-panel-border);
+  font-weight: var(--vj-type-weight-regular);
+  text-align: right;
+  white-space: nowrap;
+}
+.rr-vfx-table thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--vj-panel-header);
+}
+.rr-vfx-table-sub {
+  display: block;
+  color: var(--vj-panel-fg-muted);
+}
+/* the slot stays while the columns scroll; six digits fit */
+.rr-vfx-table tr > th:first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  min-width: 6ch;
+  border-right: var(--vj-border-w) solid var(--vj-panel-border);
+  background: var(--vj-panel-header);
+}
+.rr-vfx-table thead tr > th:first-child {
+  z-index: 2;
+}
+.rr-vfx-table-num {
+  display: inline-block;
+  /* CELL_CHARS (value-table-model.ts) */
+  width: 9ch;
+}
+.rr-vfx-table-num + .rr-vfx-table-num {
+  margin-left: var(--vj-space-1);
+}
+.rr-vfx-table-num[data-none] {
+  color: var(--vj-panel-fg-muted);
+}
+.rr-vfx-table tr:is([data-state='dead'], [data-state='empty']) > * {
+  color: var(--vj-state-inert-fg);
+}
+.rr-vfx-table tr[data-state='dead'] > td {
+  opacity: 0.6;
+}
+.rr-vfx-table-num[data-bad] {
+  background: var(--vj-state-danger-bg);
+  color: var(--vj-state-danger-fg);
+}

@@ -27,6 +27,7 @@ import {
   componentField,
   overrideFieldOfPath,
   rewriteVfxParamId,
+  unstoredDataValue,
   vfxOverrideWriteProblem,
   type Entity,
   type Scene,
@@ -399,7 +400,8 @@ function propertyTarget(
   const field = componentField(item.id, cc.property);
   const tuple = cc.channel !== undefined;
   const channel = cc.channel ?? 0;
-  const authored = authoredAt(item.data, keys);
+  // M1c: a mesh's colour / emissive has 3 channels also when the entity stores none
+  const authored = authoredAt(item.data, keys) ?? unstoredDataValue(item.type, keys);
   if (tuple && Array.isArray(authored) && channel >= authored.length) {
     cx.warnings.push(
       `${where}: ${cc.component}.${cc.property} has ${authored.length} channels, channel ${channel} is out of range; this curve is skipped`,

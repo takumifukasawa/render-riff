@@ -21,6 +21,7 @@ import {
   type TimelineTrack,
 } from '@render-riff/timeline';
 import { sceneRegistry, type Entity, type Scene, type SceneRegistry } from '@render-riff/scene';
+import { animatableProp } from './animatable-props';
 import { keyGlyphs, type KeyGlyph } from './key-glyph';
 
 export type RowKind =
@@ -136,7 +137,7 @@ export function isColorPropCurve(
   if (c.component === undefined || c.property === undefined) return false;
   const hash = c.component.lastIndexOf('#');
   const type = hash < 0 ? c.component : c.component.slice(0, hash);
-  return registry.components.get(type)?.props?.find((m) => m.key === c.property)?.kind === 'color';
+  return animatableProp(registry, type, c.property)?.kind === 'color';
 }
 
 /** The label of a channel row / curve letter: x y z w, or r g b a for a colour value. */
@@ -319,7 +320,7 @@ export function componentPropLabel(
   const hash = address.lastIndexOf('#');
   const type = hash < 0 ? address : address.slice(0, hash);
   const def = registry.components.get(type);
-  const meta = def?.props?.find((m) => m.key === property);
+  const meta = animatableProp(registry, type, property);
   return def && meta
     ? `${def.label}${hash < 0 ? '' : ` ${Number(address.slice(hash + 1)) + 1}`} ${meta.label}`
     : `${address} ${property}`;

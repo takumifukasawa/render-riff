@@ -156,3 +156,18 @@ describe('param fields', () => {
     expect(numberFieldSpec(param()).precision).toBeGreaterThan(0);
   });
 });
+
+describe('VX3b2: a refused edit', () => {
+  const st = { errors: ['update.drag.k: reads local.gain'], notice: null, get: GET, doc: DOC };
+  it('says that it was not applied, next to its own reason only', () => {
+    expect(errorStrip({ ...st, refused: 'apply' }, 0).refused).toBe('Edit not applied');
+    expect(errorStrip({ ...st, refused: 'undo' }, 0).refused).toBe('Undo not applied');
+    // the second entry is a problem of the file
+    expect(errorStrip({ ...st, refused: 'apply' }, 1).refused).toBeNull();
+    expect(errorStrip({ ...st, refused: null }, 0).refused).toBeNull();
+  });
+  it('without a located error the notice is the reason', () => {
+    const m = errorStrip({ errors: [], notice: 'gone', get: null, doc: DOC, refused: 'apply' }, 0);
+    expect(m).toMatchObject({ refused: 'Edit not applied', notice: 'gone' });
+  });
+});

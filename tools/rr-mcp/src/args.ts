@@ -1,4 +1,6 @@
 /** Command line of the bridge (decision 0021 E): MCP server over stdio, or `--call` for shells. */
+import type { ApiAppIdentity } from '../../../apps/desktop/src/main/api/identity';
+
 export type Mode =
   | { kind: 'serve' }
   | { kind: 'call'; method: string; params: unknown }
@@ -8,14 +10,26 @@ export type Mode =
 export type ParsedArgs =
   { ok: true; mode: Mode; instance: string | undefined } | { ok: false; message: string };
 
-export const USAGE = `rr-mcp: MCP (stdio) bridge to a running Render Riff app
-
-  rr-mcp                                  serve MCP over stdio (what Claude Code / Codex start)
-  rr-mcp --call <method> [json-params]    call one method, print the JSON result (exit 1 on error)
-  rr-mcp --instances                      list the running apps
-  --instance <pid|path>                   choose the app (a pid, or a path inside its worktree / project)
-Env RENDER_RIFF_API overrides the discovery directory. The bridge never launches the app
-(start one with: npm run dev:bg).`;
+/** The help text of `bin`, the bridge of `app`. */
+export function usageText(bin: string, app: ApiAppIdentity): string {
+  const line = (left: string, right: string) => `  ${left.padEnd(39)} ${right}`;
+  return [
+    `${bin}: MCP (stdio) bridge to a running ${app.displayName} app`,
+    '',
+    line(bin, 'serve MCP over stdio (what Claude Code / Codex start)'),
+    line(
+      `${bin} --call <method> [json-params]`,
+      'call one method, print the JSON result (exit 1 on error)',
+    ),
+    line(`${bin} --instances`, 'list the running apps'),
+    line(
+      '--instance <pid|path>',
+      'choose the app (a pid, or a path inside its worktree / project)',
+    ),
+    `Env ${app.env.dir} overrides the discovery directory. The bridge never launches the app`,
+    `(start one with: ${app.startCommand}).`,
+  ].join('\n');
+}
 
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   let instance: string | undefined;

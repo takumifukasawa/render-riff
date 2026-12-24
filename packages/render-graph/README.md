@@ -11,7 +11,8 @@ the `@render-riff/gpu-pass` contract only. Design and contracts: `docs/architect
   the post chain `declarePost(g, source, settings)` = `createBloomPass` -> `createTonemapPass` ->
   `createGradePass` (queue `post`, WGSL) and their CPU references (`post-math.ts`: tonemap curves,
   bright pass, Karis weight, Gaussian / level weights, the NaN / Inf guard). User passes between
-  them: `addPostPass(g, { point, priority, pass: createUserPostPass({ id, pipeline }) })`. See
+  them: `addPostPass(g, { point, priority, pass: createUserPostPass({ id, pipeline }) })`; one that
+  reads its last output also takes `history: addPostHistory(createPostHistories(), id)`. See
   `docs/architecture.md` "Post".
 
 ```ts

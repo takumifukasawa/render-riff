@@ -59,6 +59,12 @@ export interface PassContext<V = unknown> {
    */
   activeRect: ActiveRect;
   frame: FrameInfo;
+  /**
+   * Counts the frames of this view: one more than in the previous call = no frame of the view was
+   * left out in between. A frame in which a pass threw in `compute` / `encode` counts twice: its
+   * commands may have been dropped (a history written in it is not to be trusted).
+   */
+  viewRun: number;
   resources: PassResources;
 }
 
@@ -98,6 +104,8 @@ export interface GraphPass<V = unknown> {
   encode?(encoder: GPUCommandEncoder, ctx: PassContext<V>): void;
   /** Once per frame after the host submitted (map readbacks). */
   afterSubmit?(): void;
+  /** The view was removed (`releaseGraphView`): free what the pass keeps for it. */
+  releaseView?(view: string): void;
   destroy?(): void;
 }
 

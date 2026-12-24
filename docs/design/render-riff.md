@@ -39,6 +39,8 @@ ui-lab の Look bar の preset「Chosen 2026-12-15」（`apps/ui-lab/src/look/lo
 - **Inspector の Particles の行の上書きの印**: VFX パネルと同じ列に同じ意味の点を出し（輪だけの点 = 上書き、塗った点 = live 値が保存値と違う）、上書きした行は左端に行の高さの縦の棒も出す。塗った点が出ている間も棒で上書きと分かる。棒は文字の色で、アクセントの色を使わない（塗った点の橙と区別するため）。色の行で一部の成分だけを上書きしているときは、棒と輪を破線にする。どれも行の高さと欄の位置を変えない（`apps/desktop/src/renderer/src/inspector/particles-overrides.css`）。
 - **VFX の色の param の行**: `ColorField` と強さの数値欄を 1 つの値としてつなげて並べ、R / G / B の行はラベルの前の ▸ で開く（`apps/desktop/src/renderer/src/vfx-stack/ColorParam.tsx`）。
 - **VFX の `Value` の行**: module 名の後ろに、後の module から読む名前（`local.<名前>`）を等幅の灰の文字で出す。範囲は param の行と同じ列の `range` の行に `VectorField`（MIN / MAX）で出し、行の右端の × で外す。範囲が無いときは同じ箱に「Add range」のボタンを置き、行の高さを変えない（`apps/desktop/src/renderer/src/vfx-stack/ParamRows.tsx`）。
+- **VFX の値の表**: スタックと下端のエラーの行の間に置き、既定では見出しの 1 行だけを出す。開いたときの高さは状態によらず固定し、状態は表の上の 1 行に文で出す（行が無いときは表の場所にも折り返して全文を出す）。数値は 9 文字分の固定幅の箱に等幅で右寄せし、slot の列と見出しはスクロールしても残す。死んだ粒子の行は薄く、NaN / Infinity は danger の色、値が無いところは灰の「—」にする。`Value` の列は最後に並ぶので、「Values」で slot と `Value` の列だけにできる（`apps/desktop/src/renderer/src/vfx-stack/ValueTable.tsx`）。
+- **VFX パネルの拒否された編集**: 下端の行で、理由の前に「Edit not applied:」（Undo / Redo も同じ形）を出す。欄は元の値に戻るので、反映されなかったことを文で伝える（`apps/desktop/src/renderer/src/vfx-stack/VfxErrorStrip.tsx`）。
 
 ## 見て確かめる場所
 

@@ -23,6 +23,7 @@ import {
   type VfxLiveStore,
   type VfxLiveTarget,
 } from './live';
+import { getValueTable, type ValueTableStore } from './value-table';
 import { getVfxStack, type VfxStackDeps, type VfxStackStore } from './store';
 
 /** The panel's dock id (`shared/panels.ts`). */
@@ -62,6 +63,11 @@ export function connectPageInspectorVfxEffectList(l: VfxEffectList): () => void 
     ...pageVfxStackDeps(),
     isShown: () => panelPresence(PANEL_IDS.inspector) === 'shown',
   }));
+}
+
+/** VX3b2: the page's value table, on the same engine client. */
+export function pageValueTable(): ValueTableStore {
+  return getValueTable((req) => getEngineClient().request('vfx.call', req));
 }
 
 /** G3-7: the page's live-value store (`vfx.live` on the same engine client). */

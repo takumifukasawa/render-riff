@@ -27,6 +27,7 @@
  * Plain data + functions.
  */
 import { isAnimatableNumber, isPlainObject } from './checks';
+import { unstoredDataValue } from './mesh-material';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
 
 /** A field slot of a bound timeline (structural: `@render-riff/timeline`'s `TimelineFieldSlot`). */
@@ -335,7 +336,8 @@ export function timelineEntity(e: Entity, layer: TimelineLayer): Entity {
       const ci = comps.findIndex((c) => c.id === f.component);
       if (ci < 0) continue;
       const c = comps[ci]!;
-      const belowValue = readAt(c.data, f.keys);
+      // M1c: a mesh value the entity does not store is the material's, not 0
+      const belowValue = readAt(c.data, f.keys) ?? unstoredDataValue(c.type, f.keys);
       const v = f.tuple ? composeTuple(f, belowValue) : composeScalar(f, belowValue);
       if (v === undefined) continue;
       if (comps === e.components) comps = comps.slice();

@@ -27,6 +27,7 @@ import { SettingsPanel } from '../settings/SettingsPanel';
 import { MidiPanel } from '../midi/MidiPanel';
 import { ShowDeck } from '../show/ShowDeck';
 import { TimelineView } from '../timeline/TimelinePanel';
+import { VfxValuesFixture } from './vfx-fixture';
 import { timelineFixture } from './timeline-fixture';
 import { FOLDER_START, hudFixture, installFixtures, type Fixtures } from './fixtures';
 
@@ -298,6 +299,13 @@ export const SCREENS: Screen[] = [
     note: 'Particle lane actor.',
     size: 'panel',
     render: (f) => <Details id={f.ids.particles} />,
+  },
+  {
+    id: 'vfx-values',
+    title: 'VFX: a refused edit and the value table',
+    note: 'The stack folded, the strip after a refused removal, the table with alive, dead and empty rows, a NaN and a Value without a value.',
+    size: 'panel',
+    render: () => <VfxValuesFixture />,
   },
   {
     id: 'details-post',

@@ -10,7 +10,8 @@ import type {
   ModulesSetResult,
 } from '../../shared/api/methods-modules';
 import { createApiError } from '../../shared/api/protocol';
-import { registerMainApiHandler, type ApiRouter } from './router';
+import type { ApiRouter } from './app-router';
+import { registerMainApiHandler } from './router';
 
 export type ModulesHandlerDeps = {
   list: () => Promise<ModuleInfo[]>;

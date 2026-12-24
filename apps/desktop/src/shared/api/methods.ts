@@ -40,12 +40,4 @@ export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();
 
-/** The catalogue as a lookup table; a duplicate name is a programming error (throws). */
-export function methodTable(methods: readonly ApiMethodSpec[]): ReadonlyMap<string, ApiMethodSpec> {
-  const table = new Map<string, ApiMethodSpec>();
-  for (const m of methods) {
-    if (table.has(m.name)) throw new Error(`API method ${m.name} declared twice`);
-    table.set(m.name, m);
-  }
-  return table;
-}
+export { methodTable } from './contract';

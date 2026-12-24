@@ -22,7 +22,8 @@ import {
   writeCaptureStore,
   type CaptureStore,
 } from './capture-png';
-import { registerMainApiHandler, type ApiRouter } from './router';
+import type { ApiRouter } from './app-router';
+import { registerMainApiHandler } from './router';
 
 export type CaptureHandlerDeps = {
   /**

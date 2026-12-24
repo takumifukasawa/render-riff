@@ -177,6 +177,45 @@ describe('timeline layer: composition (A1-2)', () => {
     expect(c.data.cfg.size).toBe(1);
   });
 
+  it('M1c: a mesh value that is not stored composes over the material value; clear returns it', () => {
+    const bare = { id: 'm1', type: 'mesh', data: { kind: 'cube' } };
+    const stored = {
+      id: 'm1',
+      type: 'mesh',
+      data: { kind: 'cube', color: [0, 0.1, 0.2], params: { roughness: 1, emissive: [4, 5, 6] } },
+    };
+    const s = scene(ent('a', [bare]), ent('b', [stored]));
+    const layer = createTimelineLayer();
+    const of = (entity: string) => [
+      { entity, field: 'components.m1.data.color', size: 3 },
+      { entity, field: 'components.m1.data.params.emissive', size: 3 },
+      { entity, field: 'components.m1.data.params.roughness', size: 1, tuple: false },
+    ];
+    const tl = fakeTimeline([...of('a'), ...of('b')]);
+    bindTimelineLayer(layer, tl.source);
+    for (const at of [0, 3]) {
+      tl.set(at, [undefined, 1, undefined]);
+      tl.set(at + 1, [2, undefined, undefined]);
+      tl.set(at + 2, [0], 0.5);
+    }
+    tl.apply(layer);
+    const data = (id: string) =>
+      byId(effectiveTimeline(s, layer), id).components.find((c) => c.id === 'm1')!.data;
+    expect(data('a')).toEqual({
+      kind: 'cube',
+      color: [0.8, 1, 0.8],
+      params: { emissive: [2, 0, 0], roughness: 0.25 },
+    });
+    expect(data('b')).toEqual({
+      kind: 'cube',
+      color: [0, 1, 0.2],
+      params: { emissive: [2, 5, 6], roughness: 0.5 },
+    });
+    expect(bare.data).toEqual({ kind: 'cube' });
+    clearTimelineLayer(layer);
+    expect(effectiveTimeline(s, layer)).toBe(s);
+  });
+
   it('a non-number field switches to the clip value while w > 0 (A2-5, entity side)', () => {
     const s = scene(
       ent('a', [{ id: 'n1', type: 'nested', data: { mode: 'a', cfg: { size: 10 } } }]),
