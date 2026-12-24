@@ -29,6 +29,7 @@ import { ShowDeck } from '../show/ShowDeck';
 import { TimelineView } from '../timeline/TimelinePanel';
 import { VfxValuesFixture } from './vfx-fixture';
 import { timelineFixture } from './timeline-fixture';
+import { MaterialFixture } from './material-fixture';
 import { FOLDER_START, hudFixture, installFixtures, type Fixtures } from './fixtures';
 
 const noop = () => {};
@@ -390,6 +391,14 @@ export const SCREENS: Screen[] = [
         onDone={noop}
       />
     ),
+  },
+  // last: a screen added in between would move the frames below it (and their pictures)
+  {
+    id: 'details-material',
+    title: 'Details: Material file',
+    note: 'A selected material: file, shader, users, built-in values and the params of its shader.',
+    size: 'panel',
+    render: () => <MaterialFixture />,
   },
 ];
 
