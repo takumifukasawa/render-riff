@@ -68,6 +68,7 @@ import type { Engine } from '../engine/engine';
 import { setFreeParticlesPausedEngine } from '../engine/engine';
 import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
+import { followPostPassSets } from '../host/post-params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { EffectiveMidiTargets } from '../../../shared/project-midi';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
@@ -532,6 +533,8 @@ function buildStage3Runtime(
   registerParamSet(params, fieldCtl.pass.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
   for (const set of d.host.post.sets) registerParamSet(params, set);
+  // G5P3: the project's post passes (`post.<id>.*`), which come and go with their files
+  undo.push(followPostPassSets(d.host.post, params));
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
   registerParamSet(params, d.host.panic.set);
   // R416: `particles.reset` (a trigger the engine service polls); same ParamSet
@@ -553,9 +556,11 @@ function buildStage3Runtime(
   registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows the background weight (C401: the
   // composited cameras' blend weight; manual wins).
-  let follower = laneIdsVfxLayer(layer).includes('pointcloud')
-    ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
-    : null;
+  const followPointCloud = () =>
+    laneIdsVfxLayer(layer).includes('pointcloud')
+      ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
+      : null;
+  let follower = followPointCloud();
   undo.push(() => {
     if (follower) disposeViewThrottleFollower(follower);
   });
@@ -593,6 +598,7 @@ function buildStage3Runtime(
   // trigger sets excluded: the engine service resets those)
   const serviceSets = new Set<ParamSet>([
     ...d.host.post.sets,
+    ...d.host.post.passes.sets,
     d.host.panic.set,
     ...(d.particlesReset ? [d.particlesReset] : []),
     ...(d.sceneRestart ? [d.sceneRestart] : []),
@@ -685,10 +691,11 @@ function buildStage3Runtime(
     restart: () => {
       for (const { set, values } of startValues) applyParamValues(set, values);
       restartLaneParams(layer, laneStart);
-      // the PointCloud follower's "manual" memory: the restart's writes are not the operator's
+      // the PointCloud follower's "manual" memory: the restart's writes are not the operator's (the
+      // scene may have lost the lane since the view opened: the web player opens it before the scene)
       if (follower) {
         disposeViewThrottleFollower(follower);
-        follower = createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'));
+        follower = followPointCloud();
       }
       resetVfxLayer(layer);
       restartSceneCameras(c.cameras);

@@ -10,6 +10,7 @@ import {
   getFunctionRegistry,
   getFunctionSessions,
   syncMaterialFunctions,
+  syncPostFunctions,
   syncSdfMapFunctions,
   syncVfxModuleFunctions,
   effectModuleFilesOf,
@@ -161,7 +162,8 @@ function wireVfxModuleFunctions(
 
 /**
  * M2c: one editable function per GLSL file the materials in use name. The output reads the
- * material files, so it says which (`material.files`). Once per page.
+ * material files, so it says which (`material.files`); G5P3: so for the post passes (`post.files`).
+ * Once per page.
  */
 let materialsWired = false;
 function wireMaterials(registry: ReturnType<typeof getFunctionRegistry>, route: FunctionRoute) {
@@ -172,6 +174,10 @@ function wireMaterials(registry: ReturnType<typeof getFunctionRegistry>, route: 
     void syncMaterialFunctions(registry, latestEvent('material.files')?.files ?? [], route);
   subscribeLatest('material.files', sync);
   sync();
+  const syncPost = () =>
+    void syncPostFunctions(registry, latestEvent('post.files')?.files ?? [], route);
+  subscribeLatest('post.files', syncPost);
+  syncPost();
 }
 
 /** Every function compiles + applies on the engine side (protocol `function.apply`). */

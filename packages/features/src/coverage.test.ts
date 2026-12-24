@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCoreRegistry } from '@render-riff/scene';
 import { describe, expect, it } from 'vitest';
-import { SLOT_IDS } from './catalogue';
+import { isFeatureId, SLOT_IDS } from './catalogue';
 import { CORE_COMPONENT_TYPES, featureCoverageProblems, type CoverageInput } from './coverage';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -55,6 +55,8 @@ describe('feature coverage (C8)', () => {
     expect(byId.get('postProcess')).toBe('post.tonemap');
     expect(byId.get('mesh')).toBeUndefined();
     expect(CORE_COMPONENT_TYPES).toContain('mesh');
+    // the material file a mesh names is a feature of its own (scene-fit.ts)
+    expect(isFeatureId('mesh.material')).toBe(true);
   });
 
   it('fails for an unmapped VFX module type (a user effect needs no feature of its own)', () => {

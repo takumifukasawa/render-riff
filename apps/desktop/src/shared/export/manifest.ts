@@ -1,21 +1,28 @@
 /**
  * F6-2 (plan f6-export): the export manifest as one pure function. `buildExportManifest` collects
  * every project file the web player reads (scene, timelines, effect files, function GLSL, SDF
- * maps, LUT `.cube`, audio) from the scene and the timelines, reports what is missing, refuses
+ * maps, material files with their GLSL, LUT `.cube`, audio) from the scene and the timelines, reports what is missing, refuses
  * what must not leave the project (secrets, absolute paths, paths that escape the project), and
  * builds the `export.json` body. No fs: the caller (main, F6-8) reads the project and passes the
  * files that exist with their hash and size. The folder rules (`checkExportFolder`,
  * `planExportWrite`) are pure predicates over paths and listings.
  */
 import { FREE_PARTICLES_EFFECT_ID, FREE_PARTICLES_LANE_ID } from '@render-riff/features';
-import type { Scene } from '@render-riff/scene';
+import {
+  DEFAULT_MATERIAL_ID,
+  materialFileName,
+  MATERIALS_DIR,
+  sceneMaterialIds,
+  type MaterialFile,
+  type Scene,
+} from '@render-riff/scene';
 import type { TimelineAsset } from '@render-riff/timeline';
 
 export const EXPORT_FORMAT_VERSION = 1;
 export const EXPORT_MANIFEST_FILE = 'export.json';
 
 /**
- * The first seven are project files `buildExportManifest` collects. The writer (F6-8,
+ * The first eight are project files `buildExportManifest` collects. The writer (F6-8,
  * main/export/write.ts) adds what it generates: `shaders` (`shaders.json`), `script` (a project
  * script as `.js`) and `player` (the player's build: `index.html`, `assets/`, `rr/api/`).
  */
@@ -25,6 +32,7 @@ export type ExportFileKind =
   | 'effect'
   | 'glsl'
   | 'sdf-map'
+  | 'material'
   | 'lut'
   | 'audio'
   | 'shaders'
@@ -39,6 +47,8 @@ export type ExportInput = {
   scene: FileInfo & { name: string; doc: Scene };
   /** Parsed timelines by name (`timelines/<name>.timeline.json`) that exist in the project. */
   timelines: ReadonlyMap<string, FileInfo & { asset: TimelineAsset }>;
+  /** The scene's material files by id (`materials/<id>.material.json`) that exist and parse. */
+  materials?: ReadonlyMap<string, MaterialFile>;
   /** Every project file that exists (relative path -> hash and size). */
   projectFiles: ReadonlyMap<string, FileInfo>;
   /** Effect ids the app provides without a project file. */
@@ -186,9 +196,23 @@ export function buildExportManifest(input: ExportInput): ExportManifest {
   });
   scanStrings(scene.doc, '', `scene "${scene.name}"`);
 
+  // M2e: mesh -> `materials/<id>.material.json` -> its GLSL file
+  const material = (id: string, element: string): void => {
+    const path = `${MATERIALS_DIR}/${materialFileName(id)}`;
+    // without a default the meshes have the built-in look, as in the app
+    if (id === DEFAULT_MATERIAL_ID && !input.projectFiles.has(path)) return;
+    const file = input.materials?.get(id);
+    if (!file && input.projectFiles.has(path))
+      return void missing.push({ element, path, message: 'the material file cannot be read' });
+    reference(path, 'material', element);
+    if (file?.shader !== undefined)
+      reference(`${MATERIALS_DIR}/${file.shader}`, 'glsl', `material "${id}"`);
+  };
+
   const timelineNames: string[] = [];
   for (const e of scene.doc.entities) {
     const label = `entity "${e.name}"`;
+    for (const id of sceneMaterialIds([e])) material(id, label);
     for (const c of e.components) {
       const d = isObj(c.data) ? c.data : {};
       if (c.type === 'timelineDirector' && typeof d['timeline'] === 'string')

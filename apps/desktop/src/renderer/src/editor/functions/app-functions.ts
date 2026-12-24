@@ -27,15 +27,20 @@
  *   editor the names (event `material.files`, `syncMaterialFunctions`); applied on the engine side
  *   (host/material-files.ts). Its Save applies the text too (App.tsx).
  *
+ * - `post.<name>` (G5P3): one per GLSL file the post passes name (`sketches/post/<name>.glsl`), told
+ *   by the output as the materials' are (event `post.files`, `syncPostFunctions`; host/post-passes.ts).
+ *
  * Adding a function: build an `EditableFunction` and
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
+import { isPostShaderFile, POST_DIR } from '@render-riff/features';
 import { isMaterialShaderFile, isSdfMapFile, MATERIALS_DIR } from '@render-riff/scene';
 import type { FunctionFiles } from '../../../../shared/function-files';
 import {
   effectModuleFiles,
   materialShaderOfPath,
+  postShaderOfPath,
   renamedPath,
   sdfMapOfPath,
   vfxModuleFileOfPath,
@@ -56,6 +61,9 @@ import {
   materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
+  postShaderFileOf,
+  postShaderFunction,
+  postShaderFunctionId,
   sdfMapFunction,
   sdfMapFunctionId,
   vfxModuleFunction,
@@ -201,8 +209,34 @@ export function syncMaterialFunctions(
 }
 
 /**
+ * G5P3: the same for the GLSL files the post passes name (names inside `post/`, from the output's
+ * `post.files`).
+ */
+export function syncPostFunctions(
+  registry: FunctionRegistry,
+  files: Iterable<string>,
+  route?: FunctionRoute,
+): string[] {
+  if (route) postRoute = route;
+  const added: string[] = [];
+  for (const file of files) {
+    if (!isPostShaderFile(file)) continue;
+    const id = postShaderFunctionId(file);
+    // `post.grade` / `post.fullpass` mapped to the same file (`functionFiles`) keep it
+    if (registry.fns.some((f) => f.id === id || (f.sketch === POST_DIR && f.file === file)))
+      continue;
+    registerFunctionRegistry(registry, postShaderFunction(file, route));
+    added.push(id);
+  }
+  return added;
+}
+
+/** The route post pass functions apply through (remembered from the sync; renames). */
+let postRoute: FunctionRoute | undefined;
+
+/**
  * M2c: whether the editor applies the text of a file it saved / loaded by itself. The output runs a
- * material's file as it is on disk but does not hear of the app's own writes: a save, and the load
+ * material's (G5P3: a post pass's) file as it is on disk but does not hear of the app's own writes: a save, and the load
  * that created a missing file (its `Host` diagnostic: the output could not read it).
  */
 export const materialFileApplies = (
@@ -210,7 +244,7 @@ export const materialFileApplies = (
   id: string,
   diagnostics: readonly EditorDiagnostic[],
 ): boolean =>
-  materialShaderFileOf(id) !== null &&
+  (materialShaderFileOf(id) !== null || postShaderFileOf(id) !== null) &&
   (event === 'save' || diagnostics.some((d) => d.stage === 'Host'));
 
 /** The route material functions apply through (remembered from the sync; renames). */
@@ -226,6 +260,10 @@ function renamedFileFunction(id: string, path: string): EditableFunction | null 
     const file = materialShaderOfPath(path);
     return file === null ? null : materialFunction(file, materialRoute);
   }
+  if (postShaderFileOf(id) !== null) {
+    const file = postShaderOfPath(path);
+    return file === null ? null : postShaderFunction(file, postRoute);
+  }
   const file = vfxModuleFileOfPath(path);
   return file === null ? null : vfxModuleFunction(file, moduleRoute);
 }
@@ -236,7 +274,7 @@ export type FollowedFunction = { id: string; label: string; from: string; to: st
 /**
  * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable
  * function whose file is it or inside it follows: a field / post function keeps
- * its id and reads / writes the new path; an SDF map, material or VFX module function (its id comes
+ * its id and reads / writes the new path; an SDF map, material, post pass or VFX module function (its id comes
  * from the file name) becomes the function of the new file, keeping its editor text, unsaved edits and place in the
  * switcher. The Code tab then loads the new file; Save writes it (no refusal, no re-creation
  * under the old name). The caller checked `functionRenameProblem` first (a new path the sketch

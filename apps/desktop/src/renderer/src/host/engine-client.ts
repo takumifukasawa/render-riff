@@ -21,6 +21,7 @@ const CACHED = [
   'remote.state',
   'sources.current',
   'material.files',
+  'post.files',
   'captureDebug.open',
   'script.overrides',
   'script.values',

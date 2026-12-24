@@ -16,6 +16,7 @@
 import type {
   Diagnostic,
   MapEntry,
+  MaterialDeclaration,
   VfxModuleDiagnostic,
   VfxModuleResult,
 } from '@render-riff/shader-compiler-wasm/types';
@@ -45,7 +46,10 @@ export async function shaderKey(req: { fragmentId: string; code: string }): Prom
   return `${kind}/${id}/${await sha256Hex(req.code)}`;
 }
 
-/** One compiled shader. `vfxModule` (module / expression kinds) carries the declaration and args. */
+/**
+ * One compiled shader. `vfxModule` (module / expression kinds) carries the declaration and args;
+ * `material` (`material.<name>`, M2e) the file's params with their offsets (absent in older exports).
+ */
 export type ShaderTableEntry = {
   kind: ShaderKind;
   id: string;
@@ -55,6 +59,7 @@ export type ShaderTableEntry = {
   text: string;
   map: readonly MapEntry[];
   vfxModule?: VfxModuleResult;
+  material?: MaterialDeclaration;
 };
 
 /**

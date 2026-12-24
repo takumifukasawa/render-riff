@@ -876,6 +876,8 @@ export type EngineEvent =
    * function `material.<name>` for each GLSL file, and shows a mesh's values from its material.
    */
   | ({ type: 'material.files' } & MaterialsReport)
+  /** G5P3: the same for the GLSL files (names inside `post/`) the post passes name: `post.<name>`. */
+  | { type: 'post.files'; files: string[] }
   /**
    * G3-1b: effect `name` finished a change (apply / undo / redo / create / a file changed outside
    * the app), after its lanes were rebuilt: `vfx.get` already has the new `build`. `rev` = the

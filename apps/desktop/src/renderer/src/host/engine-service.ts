@@ -51,6 +51,7 @@ import {
   FREE_PARTICLES_FUNCTION_ID,
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
+  postShaderFileOf,
   vfxModuleFileOf,
   vfxModuleFunctionId,
   sdfMapFileOf,
@@ -189,6 +190,7 @@ import {
   acquireDeviceRenderHost,
   addClientRenderHost,
   deviceRenderHost,
+  graphRenderHost,
   dynamicResolutionRenderHost,
   onDeviceRestoredRenderHost,
   renderResolutionRenderHost,
@@ -201,6 +203,18 @@ import {
 } from './render-host';
 import { isRenderResolutionPreset } from './render-resolution';
 import { createPostVolumeOutput, syncPostVolume } from './post-volume';
+import {
+  applyPostShader,
+  createPostPasses,
+  disposePostPasses,
+  framePostPasses,
+  pendingPostPasses,
+  restartPostPasses,
+  savePostPassValue,
+  statsPostPasses,
+  watchPostPasses,
+  type PostPassesStats,
+} from './post-passes';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
 import { createParams } from './engine-service/params';
 import { createPlay } from './engine-service/play';
@@ -386,19 +400,26 @@ const USER_PASS_FUNCTION_IDS = [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_I
 
 /** T416: an SDF map file's function id (`sdf.<name>`). */
 const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
-/** Functions that run in a file-backed slot (file-slots.ts): SDF maps, material shaders (M2b). */
-const isFileSlotId = (id: string): boolean => isSdfMapId(id) || materialShaderFileOf(id) !== null;
+/**
+ * Functions that run in a file-backed slot (file-slots.ts): SDF maps, material shaders (M2b), post
+ * pass shaders (G5P3).
+ */
+const isFileSlotId = (id: string): boolean =>
+  isSdfMapId(id) || materialShaderFileOf(id) !== null || postShaderFileOf(id) !== null;
 
 /**
  * The running texts the editor shows (as unsaved drafts where they differ from the file). M2c: a
- * material's is left out unless the editor applied it: the file on disk wins over the restored one.
+ * material's (G5P3: a post pass's) is left out unless the editor applied it: the file on disk wins over the restored one.
  */
 export const editorSources = (
   applied: ReadonlyMap<string, string>,
   userApplied: ReadonlySet<string>,
 ): Record<string, string> =>
   Object.fromEntries(
-    [...applied].filter(([id]) => materialShaderFileOf(id) === null || userApplied.has(id)),
+    [...applied].filter(
+      ([id]) =>
+        (materialShaderFileOf(id) === null && postShaderFileOf(id) === null) || userApplied.has(id),
+    ),
   );
 
 /** Slot meters in the editor: at most this often (ms). */
@@ -431,6 +452,8 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** M2b: the material files and their pipelines (null without the compiler API). Tests only. */
   materials(): MaterialsStats | null;
+  /** G5P3: the passes of `post/` (null: no compiler). */
+  postPasses(): PostPassesStats | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
   /** F5-3b: the iPhone remote's state (null: no remote wired). */
@@ -690,6 +713,35 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     },
   });
 
+  // G5P3: the passes of the project's `post/` folder (host/post-passes.ts); as with a material's
+  // shader, the file on disk wins over the restored last-good text
+  let postShaders: string[] = [];
+  const emitPostShaders = () => endpoint.emit({ type: 'post.files', files: postShaders });
+  const postPasses = slotDeps
+    ? createPostPasses({
+        ...slotDeps,
+        hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
+        appliedText: (id) => ctx.applied.get(id),
+        onReleased: (id) => {
+          ctx.applied.delete(id);
+          ctx.userApplied.delete(id);
+        },
+        onShaders: (files) => {
+          postShaders = [...files];
+          emitPostShaders();
+        },
+        params: d.host.post,
+        graph: () => graphRenderHost(d.host),
+        onParamsGone: (ids) => {
+          for (const id of ids) delete ctx.paramState[id];
+        },
+      })
+    : null;
+  const unwatchPost = postPasses && watchPostPasses(postPasses);
+  // after the stage-3 view's tick (order 0): what the timeline wrote this frame counts this frame
+  if (postPasses)
+    addClientRenderHost(d.host, { order: 100, frame: () => framePostPasses(postPasses) });
+
   // T409: the post chain's user pipelines (grade slot, full fragment pass) live on the host
   const userPasses = compile
     ? createUserPassApply({
@@ -705,7 +757,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   d.host.user.inputs.midi = () => ctx.midi;
   /**
    * The applier of a function id: the fixed ones, an SDF map file's (`sdf.<name>`, T416), a
-   * material shader's (`material.<name>`, M2b), or a
+   * material shader's (`material.<name>`, M2b), a post pass shader's (`post.<name>`, G5P3), or a
    * VFX custom module file's (`vfxModule.<name>`, G2a-2: the effect documents rebuild the lanes).
    */
   const applierOf = (id: string): ((text: string) => Promise<Applied | null>) | undefined =>
@@ -714,9 +766,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ? async (text) => (await applySdfMaps(sdfMaps, id, text)) ?? null
       : materials && materialShaderFileOf(id) !== null
         ? async (text) => (await applyMaterial(materials, id, text)) ?? null
-        : vfxModuleFileOf(id) !== null
-          ? (text) => applyVfxModuleFunction(id, text)
-          : undefined);
+        : postPasses && postShaderFileOf(id) !== null
+          ? async (text) => (await applyPostShader(postPasses, id, text)) ?? null
+          : vfxModuleFileOf(id) !== null
+            ? (text) => applyVfxModuleFunction(id, text)
+            : undefined);
 
   // --- last-good persistence (T410): sources that went live + the param values ----------------
   // `applied` = the text of every function whose apply succeeded; `paramState` = the last known
@@ -862,6 +916,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         continue;
       }
       if (ctx.runtime?.setParam(id, v as ParamValue)) continue;
+      // G5P3: a post pass whose shader is still compiling takes it when it declares the param
+      if (postPasses) savePostPassValue(postPasses, id, v as ParamValue);
       ctx.paramState[id] = v;
     }
   };
@@ -1025,6 +1081,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ...(materials ? pendingMaterials(materials, usedMaterials()) : []).map(
         (file) => `material file ${file}`,
       ),
+      ...(postPasses ? pendingPostPasses(postPasses) : []).map((file) => `post file ${file}`),
       ...(ctx.runtime?.pendingShaders() ?? []),
     ],
   }));
@@ -1177,6 +1234,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     timeline.restart(); // TL08: the director's clock back to 0 (0028 §6)
     resetParticles('restart');
     for (const set of d.host.post.sets) resetParams(set);
+    if (postPasses) restartPostPasses(postPasses); // back to the values of their files
     ctx.runtime?.restart();
     for (const id of Object.keys(ctx.paramState))
       if (!LAST_GOOD_SETTING_PARAM_IDS.has(id) && !RESERVED_PARAM_IDS.has(id))
@@ -1669,6 +1727,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     remoteFeed?.snapshot(); // F5-7
     emitSources();
     emitMaterials();
+    emitPostShaders();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
     if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02
@@ -1830,6 +1889,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       unwatchMaterials?.();
       if (appSceneRegistry.materials === materials?.source) appSceneRegistry.materials = null;
       if (materials) disposeMaterials(materials);
+      unwatchPost?.();
+      if (postPasses) disposePostPasses(postPasses);
       setFreeEffectRebuilder(null);
       setFreeLaneRun(null);
       setModuleCompile(null);
@@ -1872,5 +1933,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
     materials: () => (materials ? statsMaterials(materials) : null),
+    postPasses: () => (postPasses ? statsPostPasses(postPasses) : null),
   };
 }

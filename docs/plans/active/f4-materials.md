@@ -122,13 +122,14 @@ M1b 以降の入口は、着手する前に埋める。
 | id | 内容 | 受け入れ条件の骨子 | 依存 |
 |---|---|---|---|
 | M1a | **済み（2026-12-24）。** 形状の表と sphere / plane（scene の kind、追加メニュー、mesh pass、影、縁取り、ワイヤ） | cube の描画結果が変わらない。3 形状の影・縁取り・ワイヤが形に合う。床の plane の上の低い物を選べる。Shape を変えても色と `enabled` が残る（`switchedKindData` を直す） | なし |
-| M1b | 組み込みのマテリアルの値を entity が持つ（D2 の上書き、D3 の param の buffer）。Inspector の行 | roughness / metallic / emissive が違う 3 つが別々に描かれる。保存して開き直しても、Shape を変えても同じ。panic bypass でも値が効く。`color` の無いメッシュが黒にならない。1000 個で値を毎フレーム変えたときのフレーム時間を記録する | M1a |
-| M1c | script / timeline から上書きの無い param を書ける（`params` が無ければ空の group として扱う） | `params` の無いメッシュで timeline と script から roughness が動き、Stop で authored に戻る。`color` の無いメッシュの color track が 3 要素で動く | M1b |
+| M1b | **済み（2026-12-24）。** 組み込みのマテリアルの値を entity が持つ（D2 の上書き、D3 の param の buffer）。Inspector の行 | roughness / metallic / emissive が違う 3 つが別々に描かれる。保存して開き直しても、Shape を変えても同じ。panic bypass でも値が効く。`color` の無いメッシュが黒にならない。1000 個で値を毎フレーム変えたときのフレーム時間を記録する | M1a |
+| M1c | **済み（2026-12-24）。** script / timeline から上書きの無い param を書ける（`params` が無ければ空の group として扱う） | `params` の無いメッシュで timeline と script から roughness が動き、Stop で authored に戻る。`color` の無いメッシュの color track が 3 要素で動く | M1b |
 | M2a | **済み（2026-12-24）。** コンパイラ: `rr-material` の宣言、param の引数、行の対応 | 宣言の誤りがファイルの行つきで返る。宣言なしの既存ファイルが通る | なし |
-| M2b | マテリアルのファイル、参照、pipeline の作成と差し替え | GLSL の違う 2 つが同時に描かれる。コンパイル失敗で前の表示が残る。device lost の後に戻る。値だけの変更で pipeline を作り直さない。ファイル数の上限を超えたら診断が 1 件出る | M1b、M2a |
-| M2c | `scene.surface` の移行と廃止 | 編集済みの `surface.glsl` を持つプロジェクトの見た目が開いた前後で同じ（`functionFiles` で改名済みの場合も）。同梱サンプルでは `default.material.json` が作られない | M2b |
+| M2b | **済み（2026-12-24）。** マテリアルのファイル、参照、pipeline の作成と差し替え | GLSL の違う 2 つが同時に描かれる。コンパイル失敗で前の表示が残る。device lost の後に戻る。値だけの変更で pipeline を作り直さない。ファイル数の上限を超えたら診断が 1 件出る | M1b、M2a |
+| M2b-3 | 値を保存していない mesh の基準値を、使っているマテリアルから取る（timeline、script、Inspector）。Inspector でマテリアルを選ぶ行と、宣言した param の行。`+ Track` と Keep after Stop の対応 | ファイルの値を持つマテリアルの mesh で、1 チャンネルだけキーを打っても残りはファイルの値のまま。Stop でファイルの値に戻る。Inspector でマテリアルを変えると絵が変わる | M1c、M2b |
+| M2c | **済み（2026-12-24）。** マテリアルの GLSL を Code タブで編集する。`scene.surface` の移行と廃止 | 編集済みの `surface.glsl` を持つプロジェクトの見た目が開いた前後で同じ（`functionFiles` で改名済みの場合も）。同梱サンプルでは `default.material.json` が作られない | M2b |
 | M2d | `material.*` の API、rename / delete の参照 | API だけでマテリアルを作ってメッシュに付けられる。改名してもシーンの参照が切れない | M2b |
-| M2e | web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
+| M2e | **済み（2026-12-24）。** web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
 | M3 | マテリアルのファイルの編集 UI、MIDI の割り当て | 計画は M2 の試用後に書く | M2 |
 | M4 | SDF への適用、テクスチャ（G4b） | 別に設計する | M2 |
 
@@ -182,3 +183,9 @@ M2b は 2 つに分け、どちらも済み（2026-12-24）。M2b-1: ファイ�
 - 2026-12-24: ユーザーが Q-M1〜Q-M3 に推奨の (a) で回答し、計画を確定した。M1a を開始。
 - 2026-12-24: M2a（e7a693f4）と M1a を `stage4` に取り込んだ。残り: `packages/vfx/src/mesh.ts` の cube を `gpu-pass` の表から作る（別セッションが `packages/vfx` を触っているため後回し）。M1b を開始。
 - 2026-12-24: M1b（4c4ac202）と M2b-1（8e5aebf3）を `stage4` に取り込んだ。M1a で漏れていた `design-ref` の基準画像（`screen-details-mesh`）は M1b で更新した。M1c は最後の検査中。M2b-2 は別セッションの VX1c が `stage4` に入った後に始める（どちらも `host/engine-service.ts` を変えるため）。
+- 2026-12-24: M2b-2（3f5c7c0a）、M1c（0ff790c2）、M2c（cba3ac92）を `stage4` に取り込んだ。M2e と M2b-3 を並列で開始（触るファイルがほぼ重ならないため）。M2d はその後。
+- 2026-12-24: M2c の決定。移行したプロジェクトの `project.json` に `settings.surfaceMigrated` を書く（無いと、`default.material.json` を消しても次の起動でまた作られる）。`materials/` に `*.material.json` が 1 つでもあれば移行しない（`surface.glsl` を別のマテリアルのシェーダーとして編集したとき、全メッシュの見た目が変わるのを防ぐ）。
+- 残り: `fragmentSurface` テンプレート（`crates/**`、`packages/shader-compiler-wasm`）はアプリから使われなくなった。別に消す。
+- 残り: `timeline.spec.ts` の C4（音の開始時刻）が M1c の検査の外で 2 回落ちた。`stage4` を取り込んだ後は 3 回とも通過。原因は未特定。
+- 2026-12-24: M2e（4c85bc49）を `stage4` に取り込んだ。player は開始のクリックの後、`export.ready` が揃うまで（最大 10 秒）開始画面を "loading" のまま残してから再生する（組み込みの質感で描かれるコマを見せないため）。M2d は、同じ構造の `post.*` の API（G5 P4）のマージ後に、その共通部分を使って作る。
+- 残り: Safari で、この待ちの後に timeline の音が鳴るかは未確認。script だけが実行時に名指しするマテリアルは書き出されない（SDF map と同じ）。

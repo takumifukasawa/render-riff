@@ -37,16 +37,20 @@ describe('status view (DOM)', () => {
 });
 
 describe('start screen (provisional Q-F66)', () => {
-  it('starts once on click and goes away', () => {
+  it('starts once on click and stays as "loading" until the start is complete (M2e)', async () => {
     const root = document.createElement('div');
-    const start = vi.fn();
+    let complete!: () => void;
+    const start = vi.fn(() => new Promise<void>((ok) => (complete = ok)));
     showStartScreen(root, 'main', start);
     const b = root.querySelector('button')!;
     expect(b.textContent).toMatch(/main.*click to start/);
     b.click();
     b.click();
     expect(start).toHaveBeenCalledTimes(1);
-    expect(root.querySelector('button')).toBeNull();
+    expect(b.textContent).toBe('main - loading');
+    expect(b.disabled).toBe(true);
+    complete();
+    await vi.waitFor(() => expect(root.querySelector('button')).toBeNull());
   });
 });
 

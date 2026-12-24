@@ -4,8 +4,15 @@
  * fullscreen toggle (button + `f`). Option (b)'s transport bar would replace this module.
  */
 
-/** Shows the overlay; `onStart` runs once on its click (or Enter / Space). Returns remove. */
-export function showStartScreen(root: HTMLElement, title: string, onStart: () => void): () => void {
+/**
+ * Shows the overlay; `onStart` runs once on its click (or Enter / Space). The overlay stays, as
+ * "loading", until the promise it returns settles (M2e: the first compiles). Returns remove.
+ */
+export function showStartScreen(
+  root: HTMLElement,
+  title: string,
+  onStart: () => Promise<unknown>,
+): () => void {
   const doc = root.ownerDocument;
   const overlay = doc.createElement('button');
   overlay.type = 'button';
@@ -15,8 +22,9 @@ export function showStartScreen(root: HTMLElement, title: string, onStart: () =>
   overlay.addEventListener(
     'click',
     () => {
-      remove();
-      onStart();
+      overlay.disabled = true;
+      overlay.textContent = `${title} - loading`;
+      void onStart().then(remove, remove);
     },
     { once: true },
   );
