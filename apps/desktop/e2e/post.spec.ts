@@ -255,7 +255,7 @@ test('HUD: every full pass param is a row of the Post Process Volume that author
     for (const [key, there, back, on, off] of steps) {
       await there();
       await expect.poll(() => live(`fullpass.${key}`), key).toBe(on);
-      if (key === 'scale') await expect(row('scale')).toHaveAttribute('aria-valuetext', '0.25');
+      if (key === 'scale') await expect(row('scale')).toHaveText('0.25'); // two decimals
       await back();
       await expect.poll(() => live(`fullpass.${key}`), key).toBe(off);
     }
