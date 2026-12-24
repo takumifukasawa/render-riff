@@ -259,11 +259,8 @@ export function watchPostPasses(self: PostPasses): () => void {
         if (postIdOfFile(f.file) !== null) takeFile(self, f.file, f.text, true);
       self.listed = true;
     },
-    onChange: (c) => {
-      if (c.kind === 'removed') return removedPostFile(self, c.file);
-      if (c.kind === 'added') self.gone.delete(c.file);
-      changedPostFile(self, c.file, c.text);
-    },
+    onChange: (c) =>
+      c.kind === 'removed' ? removedPostFile(self, c.file) : changedPostFile(self, c.file, c.text),
     onError: (message) => {
       console.warn(`[post] ${POST_DIR}/ is not watched: ${message}`);
       void readOnce(self);
@@ -289,7 +286,10 @@ async function readOnce(self: PostPasses): Promise<void> {
 /** `post/<file>` was created or changed (outside the app, or by the API after its own save). */
 export function changedPostFile(self: PostPasses, file: string, text: string): void {
   if (postIdOfFile(file) !== null) takeFile(self, file, text, false);
-  else changedFileSlot(self.slots, file, text);
+  else {
+    self.gone.delete(file); // it exists (again)
+    changedFileSlot(self.slots, file, text);
+  }
 }
 
 /** `post/<file>` was deleted: its pass goes at the next frame; a shader's picture stays. */

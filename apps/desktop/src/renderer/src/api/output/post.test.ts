@@ -15,6 +15,7 @@ import {
   changedPostFile,
   createPostPasses,
   framePostPasses,
+  removedPostFile,
   statsPostPasses,
   watchPostPasses,
 } from '../../host/post-passes';
@@ -131,6 +132,10 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
       disk.set(file, text);
       changedPostFile(passes, file, text);
     },
+    removed: (file: string) => {
+      disk.delete(file);
+      removedPostFile(passes, file);
+    },
     json: (name: string) => JSON.parse(disk.get(`${name}.post.json`)!) as Record<string, unknown>,
     info: (id: string) => statsPostPasses(passes).passes.find((x) => x.id === id),
     builds: () => statsPostPasses(passes).builds,
@@ -211,6 +216,21 @@ describe('post.create (G5P4)', () => {
     expect(await message({ shader: 'grade.glsl', glsl: HALF })).toMatch(/built-in slot/);
     expect(await message({ colour: 1 })).toMatch(/unknown key colour/);
     expect(t.disk.size).toBe(0);
+  });
+
+  it('a shader deleted outside is written again for the pass that still names it', async () => {
+    const t = setup();
+    await t.call('create', { name: 'a', point: 'final', shader: 'lines.glsl', glsl: POST_EXAMPLE });
+    t.removed('lines.glsl');
+    const test = { name: 'a', ops: [{ op: 'test', path: ['mix'] }] };
+    expect(await t.call('apply', test)).toMatchObject({
+      status: 'failed',
+      errors: [expect.stringMatching(/the file is gone/)],
+    });
+    const again = { name: 'b', point: 'final', shader: 'lines.glsl', glsl: HALF };
+    expect(await t.call('create', again)).toMatchObject({ status: 'applied', errors: [] });
+    for (const name of ['a', 'b'])
+      expect(await t.call('get', { name })).toMatchObject({ problems: [], params: [] });
   });
 
   it('the 17th file is refused', async () => {
