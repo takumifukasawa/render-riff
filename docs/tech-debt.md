@@ -5,6 +5,41 @@
 
 Entries below use one heading per item (date + title).
 
+## 2026-12-25 Pre-push review, documents: what is left open (read in the code, not reproduced)
+Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, RQ1, MS1), except the first one here.
+- No `requestSingleInstanceLock()`: two running apps can open the same project (Windows: a second double-click; macOS: `open -n`). Since SV1 / MS1 the second save of a scene or effect file is asked about or refused; `ui-layout.json`, last-good and the project state in userData are still written by both.
+- An effect file that became invalid outside is overwritten by the next edit or undo, and no copy is kept (`renderer/src/stage3/vfx/vfx-docs.ts` `editableVfxDoc`). Materials and post passes refuse the edit; timelines keep a `.bad` copy. To repay: refuse while `problems` is not empty.
+- Renaming a `vfx/<id>.vfx.json` in the Project panel does not rewrite its `id` or the scenes that name the effect (`main/project-files-rename.ts`). To repay: rewrite both, or refuse the rename.
+- Undo, then redo, of a scene step made before a rename brings the old file name back (`packages/scene/src/history.ts`); a timeline's rewrite is itself an undo step.
+- A rename during Play is not refused or reported when only the authored scene, not the Play copy, names the file (`renderer/src/scene/scene-edits.ts` `renameFileRefsProblem`).
+- Scene migration ignores a failed backup copy, whatever the error (`main/scene-file.ts`, the `copyFile` with `COPYFILE_EXCL`), and a scene of a newer version is replaced when it is opened (a `.bad` copy is kept).
+- The per-file watcher has no `error` handler and is not armed again (`main/sketch-files.ts`).
+- The undo history of effects, materials and post passes goes with a reload of the output window; the files keep every edit.
+- A trashed function's unsaved draft is dropped when another file is renamed to its name (`renderer/src/editor/functions/sessions.ts`).
+- Quit does not stop Play, so "Keep after Stop" marks are dropped (SV1).
+
+## 2026-12-25 Pre-push review, rendering and player: what is left open (read in the code, not reproduced)
+`R/` is `apps/desktop/src/renderer/src/`.
+- A valid VFX edit counts as failed when Stage 3 closes or the device goes during its build; after reopening, the lanes run the definition from before the edit until the file is edited again (`packages/vfx/src/vfx-layer.ts`, `R/stage3/vfx/active-layer.ts`). To repay: answer `stale`.
+- A device loss during the Engine's first init can install objects of the lost device (`R/engine/engine.ts` `doInitEngine` has no epoch check after its await).
+- Two grade LUT loads can land out of order (`R/host/user-passes.ts`): the older file wins. To repay: a request counter.
+- Closing the Scene tab keeps its gizmo layer and outline mask allocated, about 70 MB at 1080p, until Stage 3 closes (`R/stage3/view/helper-pass.ts`, `selection-outline.ts`: no `releaseView`).
+- Each Stage 3 open leaves a `device.lost` reaction that keeps the closed runtime alive, and the HUD's error line is never cleared (`R/stage3/view/stage3-view.ts`; it has no unit test, so RD1 left both).
+- A throw from the game monitor canvas drops the game view for that frame (`R/host/render-host.ts`).
+- Bind groups, texture views and small arrays are made on every frame in grade, fxaa, user-fragment and full-pass. Cost not measured.
+- The view-throttle follower keeps the ParamSet of a pointcloud lane that was removed and added again (`R/stage3/stage3-runtime.ts`): changing to the free view does not fade it until Restart.
+- `SceneLanes.dropped` keeps the ids of removed lanes (`R/stage3/vfx/scene-lanes.ts`).
+- An apply of `fieldUpdate` during a regrid answers `disposed` (`packages/field/src/field-pass.ts`); applying again works.
+- A material whose GLSL file is missing reads the folder again each time it is referenced again (`R/host/file-slots.ts`).
+- Player: a script's runtime error shows nothing on the page (`apps/player/src/failure-wiring.ts`); "The GPU device was lost" stays after the recovery (`boot.ts`); materials and SDF maps that only a script assigns at run time are not exported, and the report does not say so.
+- Shader `time` is a 32-bit float of seconds: one step is 1.95 ms after 4.5 hours and 3.9 ms after 9.1 hours. Restart sets it to 0.
+
+## 2026-12-25 Electron fuses are not set in the packaged app
+- `apps/desktop/electron-builder.yml` has no `electronFuses`, so the packaged app accepts `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and `--inspect`: another process of the same user can run code under RenderRiff's name. Do it when the app is first signed or distributed: `runAsNode: false`, `enableNodeOptionsEnvironmentVariable: false`, `enableNodeCliInspectArguments: false`, `onlyLoadAppFromAsar: true`; then check the packaged smoke, whose launch may use one of them.
+
+## 2026-12-25 Narrow window: "Frame Debugger" does not fit its button in the panel rail
+- At 760 px the label wraps to two lines and leaves the 18 px button (seen in the UD1 pictures; older than UD1).
+
 ## 2026-12-25 Materials: what the M3 review left open (C7, S5, S10, S11)
 - Two drags of the same value in a row: when the save of the first arrives during the second, the meshes show the first value until the next move or the release (the field shows the right one). Cause: `reschemaParamSet` (packages/params) takes a changed default as the live value. To repay: the output has to know that a drag is running.
 - Timeline channels of a `"ui": "color"` param read x y z, not r g b, for post passes and for a material no mesh uses. Cause: `ParamDecl` / `DeclaredParam` do not carry the mark. To repay: put it there and read it in `timeline/colour-curves.ts` (`colourParamIds`).
