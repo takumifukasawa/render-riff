@@ -109,7 +109,7 @@ export interface FileSlotsDeps {
   appliedText?: (id: string) => string | undefined;
   /** An auto-load applied `text` (the service records it for last-good). */
   onAutoApplied?: (id: string, text: string) => void;
-  /** `reuseSlots`: the slot of `id` was given up (the service forgets its source). */
+  /** The slot of `id` was given up (the service forgets its source). */
   onReleased?: (id: string) => void;
   /**
    * R413 (R411 residual): wraps an auto-load's apply; the service puts the crash-loop marker (and
@@ -251,6 +251,30 @@ export function releaseFileSlot(self: FileSlots, file: string): boolean {
     self.referenced = next;
   }
   return true;
+}
+
+/**
+ * G5R: give up the slots of the files nothing references that are not in the folder any more
+ * (also those of the function ids in `ids`, which may have no slot). Returns the files.
+ */
+export async function releaseGoneFileSlots(
+  self: FileSlots,
+  ids: Iterable<string>,
+): Promise<string[]> {
+  const { fileOf, isFile } = self.family;
+  const named = [...ids].map(fileOf).filter((f): f is string => f !== null && isFile(f));
+  const known = [...new Set([...self.slots.keys(), ...named])];
+  if (!self.d.sketch || known.every((f) => self.referenced.has(f))) return [];
+  const listed = await self.d.sketch.list(self.family.folder).catch(() => null);
+  if (!listed || self.disposed) return [];
+  const gone = known.filter(
+    (f) => !self.referenced.has(f) && !listed.includes(f) && self.slots.get(f)?.state !== 'loading',
+  );
+  for (const file of gone) {
+    releaseFileSlot(self, file);
+    self.d.onReleased?.(self.family.idOf(file));
+  }
+  return gone;
 }
 
 /** The scene references `files`: create their slots; auto-load the ones nobody applied. */

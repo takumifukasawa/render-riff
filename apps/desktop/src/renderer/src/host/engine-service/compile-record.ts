@@ -140,8 +140,24 @@ function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res:
   }
 }
 
-/** The table of what the output runs now, and the targets whose latest compile failed. */
-export async function shaderTableOf(rec: CompileRecord): Promise<ExportShaders> {
+/** Forget the compiles of `source` (`<folder>/<file>`): the file is gone and nothing uses it. */
+export function forgetCompiles(rec: CompileRecord, source: string): void {
+  for (const map of [rec.attempts, rec.slots])
+    for (const [target, x] of map) if (x.req.sketchPath === source) map.delete(target);
+}
+
+/** Whether what runs from `<folder>/<file>` belongs in an export (a file nothing names does not). */
+export type SourceInUse = (source: string) => boolean;
+const always: SourceInUse = () => true;
+
+/**
+ * The table of what the output runs now, and the targets whose latest compile failed (of the
+ * sources in use: G5R).
+ */
+export async function shaderTableOf(
+  rec: CompileRecord,
+  inUse: SourceInUse = always,
+): Promise<ExportShaders> {
   const table: ExportShaders['table'] = {};
   for (const s of [...rec.slots.values(), ...rec.modules.values()]) {
     const { kind, id } = shaderTargetOf(s.req.fragmentId);
@@ -149,7 +165,7 @@ export async function shaderTableOf(rec: CompileRecord): Promise<ExportShaders> 
   }
   const problems: ShaderProblem[] = [];
   for (const a of [...rec.attempts.values()].sort((x, y) => x.seq - y.seq)) {
-    if (!a.failure) continue;
+    if (!a.failure || !inUse(a.req.sketchPath)) continue;
     const { kind, id } = shaderTargetOf(a.req.fragmentId);
     problems.push({ type: 'compile-failed', kind, id, source: a.req.sketchPath, ...a.failure });
   }
@@ -220,18 +236,20 @@ export function functionFileOf(
 /**
  * Functions whose file on disk is not the text the output runs (`applied`: function id -> the
  * applied text): unsaved in the output, saved but not applied, or unreadable. `read(sketch,
- * file)` is the sketch file API's load (without a fallback: a missing file throws).
+ * file)` is the sketch file API's load (without a fallback: a missing file throws). A function whose
+ * file is not `inUse` is not exported, so it is not looked at.
  */
 export async function notAppliedProblems(
   applied: ReadonlyMap<string, string>,
   read: (sketch: string, file: string) => Promise<string>,
   rawFunctionFiles: unknown,
+  inUse: SourceInUse = always,
 ): Promise<ShaderProblem[]> {
   const functionFiles = sanitizeFunctionFiles(rawFunctionFiles);
   const problems: ShaderProblem[] = [];
   for (const [functionId, text] of applied) {
     const path = functionFileOf(functionId, functionFiles);
-    if (path === null) continue;
+    if (path === null || !inUse(path)) continue;
     const slash = path.indexOf('/');
     let disk: string;
     try {
