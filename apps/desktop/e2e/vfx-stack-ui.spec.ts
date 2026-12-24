@@ -360,6 +360,8 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
     };
     const build = async () =>
       (await client.result<VfxGetResult>('vfx.get', { name: EFFECT })).build?.status;
+    const undoLabel = async () =>
+      (await client.result<VfxGetResult>('vfx.get', { name: EFFECT })).undoLabel;
     expect(await build()).toBe('applied');
     const still: number[] = [];
     for (let i = 0; i < 4; i++) {
@@ -367,6 +369,7 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
       await app.hook.waitFrames(30);
     }
     const built = await revision();
+    const newest = await undoLabel();
     const box = (await param('gain', 'value').getByRole('spinbutton').boundingBox())!;
     const y = box.y + box.height / 2;
     await editor.mouse.move(box.x + box.width * 0.4, y);
@@ -379,6 +382,11 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
     const up = await centre();
     console.log(`[vx1b] centre ${still.map((v) => v.toFixed(3)).join(' ')} -> ${up.toFixed(3)}`);
     expect(up).toBeLessThan(high);
+    // The newest edit first, it names the cause of an extra build: `Set gain.value` = the drag ended
+    // with the button down (lost pointer capture / window blur: the value is kept, one apply);
+    // `Changed outside the app` = the watcher; the same label = a rebuild without an edit.
+    const label = await undoLabel();
+    expect(label, `no edit while the button is down, newest: ${label}`).toBe(newest);
     expect(await revision()).toBe(built);
     await editor.mouse.up();
     await expect
@@ -393,8 +401,6 @@ test('VX1b: a named Value drives an expression and a bind from the panel; its re
     const probe = () => page.evaluate((id) => window.__renderRiffVfx!.probe(id)?.on ?? null, LANE);
     const tableRows = panel.locator('[data-testid="vfx-table-row"][data-state="alive"]');
     const tableStatus = panel.getByTestId('vfx-table-status');
-    const undoLabel = async () =>
-      (await client.result<VfxGetResult>('vfx.get', { name: EFFECT })).undoLabel;
     const lastEdit = await undoLabel();
     expect(await probe()).toBe(false);
     await panel.getByTestId('vfx-stack-users').click();
