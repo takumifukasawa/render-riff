@@ -5,7 +5,8 @@
  * error (the first until another is chosen) with "i/n" — pressing it scrolls to the row it names
  * (and selects an expression's column) — and `›` for the next one. A failed rebuild (the file holds
  * the edit, the output the previous version) adds "output unchanged" and Undo. A message that is not
- * an error (a refused op) shows in the same line.
+ * an error (a refused op) shows in the same line. A refused edit says so before its reason ("Edit not
+ * applied"): the panel shows the value from before again, which alone does not tell why.
  */
 import { Button, IconButton, Tooltip } from '../kit';
 import { effectErrorText, type LocatedVfxError } from './model';
@@ -32,6 +33,11 @@ export function VfxErrorStrip({ model, canUndo, onGo, onNext, onUndo }: VfxError
       data-build={model.buildFailed ? 'failed' : undefined}
     >
       {!failing && <span className="text-vj-panel-fg-muted shrink-0">OK</span>}
+      {model.refused !== null && (
+        <span className="shrink-0 font-semibold" data-testid="vfx-stack-strip-refused">
+          {model.refused}:
+        </span>
+      )}
       {shown && (
         <Button
           variant="ghost"

@@ -10,6 +10,8 @@
  * G3-6: the file actions (page-actions.ts): a custom module's `{}` opens its function in the Code
  * panel, "New custom module…" in `[+]`, `⋯` Duplicate as… / Open file (NameDialog.tsx).
  *
+ * VX3b2: the value table (ValueTable.tsx) stays between the stack and the strip.
+ *
  * `VfxStackPanel` wires the page (store, effect list, scene, selection); `VfxStackView` draws from
  * props (the RTL tests).
  */
@@ -43,9 +45,12 @@ import { ModuleRow, type RowAction } from './ModuleRow';
 import { ParamRows } from './ParamRows';
 import { errorStrip, placeParamErrors, stackErrorTexts } from './strip-model';
 import { ThrottleRow } from './ThrottleRow';
+import { ValueTable } from './ValueTable';
 import { VfxErrorStrip } from './VfxErrorStrip';
+import { connectValueTable } from './value-table';
 import {
   pageLiveTarget,
+  pageValueTable,
   pageVfxEffectList,
   pageVfxLive,
   pageVfxLiveDeps,
@@ -106,6 +111,8 @@ export type VfxStackViewProps = {
   overrides?: ShownOverrides | null;
   /** The header's second line: the lane's Throttle (ThrottleRow.tsx). */
   throttle?: ReactNode;
+  /** VX3b2: the value table under the stack (ValueTable.tsx). */
+  table?: ReactNode;
 };
 
 /** G3-6: the open name dialog. */
@@ -489,6 +496,12 @@ function Body(
 export function VfxStackView(p: VfxStackViewProps) {
   const { s, st } = p;
   const [chosen, setChosen] = useState(0);
+  // a new answer shows its own error first, whichever one was chosen before
+  const [errorsOf, setErrorsOf] = useState(st.errors);
+  if (errorsOf !== st.errors) {
+    setErrorsOf(st.errors);
+    setChosen(0);
+  }
   const [asking, ask] = useState<Asking>(null);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const onOpenFile = () => {
@@ -502,7 +515,7 @@ export function VfxStackView(p: VfxStackViewProps) {
     go.current = fn;
   }, []);
   const strip = useMemo(
-    () => errorStrip(fileNotice ? { ...st, notice: fileNotice } : st, chosen),
+    () => errorStrip(fileNotice ? { ...st, notice: fileNotice, refused: null } : st, chosen),
     [st, chosen, fileNotice],
   );
   return (
@@ -518,6 +531,7 @@ export function VfxStackView(p: VfxStackViewProps) {
       <div className="rr-vfx-body min-h-0 flex-1 overflow-auto">
         <Body {...p} goTo={goTo} ask={ask} onOpenFile={onOpenFile} fileNotice={fileNotice} />
       </div>
+      {p.table}
       {st.status === 'ready' && (
         <VfxErrorStrip
           model={strip}
@@ -616,6 +630,9 @@ export function VfxStackPanel() {
     if (shownName) void refreshVfxEffectList(list);
   }, [shownName, list]);
   const users = useMemo(() => effectUsers(scene, st.name), [scene, st.name]);
+  const table = pageValueTable();
+  useEffect(() => connectValueTable(table, pageVfxStackDeps()), [table]);
+  const target = liveTargetOf(scene, selected);
   const actions = useMemo(() => pageVfxPanelActions(s), [s]);
   return (
     <VfxStackView
@@ -625,7 +642,17 @@ export function VfxStackPanel() {
       effects={effects}
       users={users}
       throttle={<ThrottleRow target={throttleTarget(st.name, users, selected)} />}
-      live={liveLaneOf(liveSt, st.name, liveTargetOf(scene, selected)?.entity ?? null)}
+      table={
+        st.name !== null && (
+          <ValueTable
+            t={table}
+            target={target?.name === st.name ? target : null}
+            effect={st.name}
+            users={users.length}
+          />
+        )
+      }
+      live={liveLaneOf(liveSt, st.name, target?.entity ?? null)}
       overrides={shownOverrides(scene, selected, st.name)}
       onSelectEntity={(id) => setSelection(getAppSelection(), entityItems([id]))}
     />

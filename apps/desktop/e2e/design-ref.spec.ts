@@ -152,6 +152,7 @@ test('design reference: every editor screen (real component, fixture data) match
       'details-mesh',
       'details-sdf',
       'details-particles',
+      'vfx-values',
       'details-post',
       'details-keys',
       'settings',
