@@ -2,7 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_POST_GLSL, DEFAULT_SDF_MAP_GLSL } from '@render-riff/features';
+import {
+  DEFAULT_POST_GLSL,
+  DEFAULT_SDF_MAP_GLSL,
+  DEFAULT_SURFACE_GLSL,
+} from '@render-riff/features';
 import { CHANNELS } from '../shared/channels';
 import { registerSenderRole } from './ipc-guard';
 
@@ -94,6 +98,12 @@ describe('project file channels (PB02)', () => {
     mkdirSync(join(root, 'post'), { recursive: true });
     await call(CHANNELS.projectFilesNewShader, editor, 'post');
     expect(readFileSync(join(root, 'post', 'new-shader.glsl'), 'utf8')).toBe(DEFAULT_POST_GLSL);
+    // M2F: in materials/ a material shader (api/output/material.test.ts compiles it)
+    mkdirSync(join(root, 'materials'), { recursive: true });
+    await call(CHANNELS.projectFilesNewShader, editor, 'materials');
+    expect(readFileSync(join(root, 'materials', 'new-shader.glsl'), 'utf8')).toBe(
+      DEFAULT_SURFACE_GLSL,
+    );
     expect(await call(CHANNELS.projectFilesNewFolder, editor, '')).toEqual({
       ok: true,
       path: 'new-folder',

@@ -2,6 +2,7 @@
 // compiler and a folder in memory. The shared rules (conflicts, staged, refused ops) are in post.test.ts.
 import { existsSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SURFACE_GLSL } from '@render-riff/features';
 import { sceneMaterialIds, type Entity } from '@render-riff/scene';
 import { testEntity } from '@render-riff/scene/src/test-builders';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
@@ -107,6 +108,37 @@ function setup(files: Record<string, string> = {}, entities: Entity[] = []) {
 }
 
 describe('material.create (M2d)', () => {
+  it('M2F: the text New Shader writes in materials/ runs, and what its comment says holds', async () => {
+    const t = setup();
+    t.place(mesh('a', 'n'), mesh('b', 'all'));
+    expect(await t.call('create', { name: 'n', glsl: DEFAULT_SURFACE_GLSL })).toMatchObject({
+      status: 'applied',
+      errors: [],
+    });
+    const visible = [
+      ...['s.albedo.x', 's.roughness', 's.metallic', 's.emissive.x', 's.normal.x'],
+      ...['vWorldPos.x', 'vObjectPos.x', 'vNormal.x', 'vColor.x', 'time', 'deltaTime'],
+      ...['timelineTime', 'timelineDeltaTime', 'resolution.x', 'rrMidi(0)', 'rrAudio(0)', 'own'],
+    ];
+    const params =
+      '/* rr-material\n{"params": {"own": {"type": "float", "default": 1, "doc": ""}}}\n*/';
+    const all = `${params}\n${DEFAULT_SURFACE_GLSL.replace(
+      'Surface s)',
+      'Surface s, float own)',
+    ).replace('return s;', `s.emissive = vec3(${visible.join(' + ')});\n    return s;`)}`;
+    expect(await t.call('create', { name: 'all', glsl: all })).toMatchObject({
+      status: 'applied',
+      errors: [],
+    });
+    for (const call of ['dFdx(vObjectPos.x)', 'texture(tex, vec2(0.0)).x'])
+      expect(
+        await t.call('check', {
+          name: 'n',
+          glsl: DEFAULT_SURFACE_GLSL.replace('return s;', `s.roughness = ${call};\n    return s;`),
+        }),
+      ).toMatchObject({ ok: false });
+  });
+
   it('the example of its description: two files, stored until a mesh names it, listed at once', async () => {
     const t = setup();
     const made = await t.call('create', {
