@@ -52,6 +52,7 @@ import {
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   postShaderFileOf,
+  postShaderFunctionId,
   vfxModuleFileOf,
   vfxModuleFunctionId,
   sdfMapFileOf,
@@ -1104,7 +1105,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       sdfMapFunctionId,
     );
     const shaders = materials ? materialFunctionsOf(materials, usedMaterials()) : [];
-    return (pass) => passUserFunctions(pass, { lanes, sdfMaps, materials: shaders });
+    const post = new Map(
+      (postPasses ? statsPostPasses(postPasses).passes : []).flatMap((p) =>
+        p.file ? [[p.id, postShaderFunctionId(p.file.shader)] as const] : [],
+      ),
+    );
+    return (pass) => passUserFunctions(pass, { lanes, sdfMaps, materials: shaders, post });
   };
   endpoint.handle('frameDebugger.capture', async (req) => {
     const c = await captureFrameRenderHost(d.host, req, { functionsOf: passFunctions() });
@@ -1112,7 +1118,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   // F3: built only here (no per-frame work; the panel asks while it is visible)
   endpoint.handle('graph.describe', () => {
-    const j = describeGraphRenderHost(d.host, { functionsOf: passFunctions() });
+    const j = describeGraphRenderHost(d.host, {
+      functionsOf: passFunctions(),
+      post: postPasses && statsPostPasses(postPasses),
+    });
     return j && graphDescribeOf(j);
   });
 

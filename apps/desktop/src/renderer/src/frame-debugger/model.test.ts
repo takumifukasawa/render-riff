@@ -14,6 +14,7 @@ import {
   halfToFloat,
   octDecode,
   passChannels,
+  passLabel,
   pixelOf,
   renderChannel,
   texelAt,
@@ -205,5 +206,12 @@ describe('pass list', () => {
       groupByQueue(c).map((g) => `${g.queue}:${g.passes.map((p) => p.name).join(',')}`),
     ).toEqual(['opaque:a,b', 'lighting:l', 'post:bl,t']);
     expect(countersText(pass('a', 'opaque'))).toBe('3 draws, 12 inst');
+  });
+});
+
+describe('passLabel (G5P7)', () => {
+  it('names a pass of post/ as the Code tab does and leaves the others', () => {
+    expect(passLabel('post:scan')).toBe('Post · scan');
+    expect(passLabel('post-fallback')).toBe('post-fallback');
   });
 });

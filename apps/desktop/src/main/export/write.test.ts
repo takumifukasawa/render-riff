@@ -563,6 +563,55 @@ describe('M2e: material files', () => {
   });
 });
 
+describe('G5P7: post passes', () => {
+  const SCAN = '{"version": 1, "id": "scan", "shader": "lines.glsl", "point": "final"}\n';
+  const LINES = 'vec3 post(vec3 color, vec2 uv) { return color; }\n';
+  const withPost = (files: Record<string, string>) =>
+    setup({
+      ...projectFiles(),
+      ...Object.fromEntries(
+        Object.entries(files).map(([f, text]) => [`${PROJECT}/post/${f}`, text]),
+      ),
+    });
+
+  it('writes the pass and its GLSL as they are; other files of the folder stay', async () => {
+    const s = withPost({
+      'scan.post.json': SCAN,
+      'lines.glsl': LINES,
+      'other.glsl': LINES,
+      'Not An Id.post.json': '{}',
+      'sub/deep.post.json': '{}',
+    });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems.missing).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(s.tree(`${OUT}/post`)).toEqual(['lines.glsl', 'scan.post.json']);
+    expect(s.data.get(`${OUT}/post/scan.post.json`)).toBe(SCAN);
+    expect(manifestOf(s).files.find((f) => f.path === 'post/scan.post.json')?.kind).toBe('post');
+  });
+
+  it('a pass that does not parse stops the export with its reason; so does a secret', async () => {
+    const bad = withPost({ 'scan.post.json': '{"version": 1}' });
+    const r = await exportWebPlayer(bad.deps, info(), OUT);
+    expect(r.ok).toBe(false);
+    expect(r.problems.missing).toHaveLength(1);
+    expect(r.problems.missing[0]).toMatchObject({ path: 'post/scan.post.json' });
+    expect(r.problems.missing[0]!.message).toMatch(/^post\/scan\.post\.json: id: /);
+    expect(bad.log).toEqual([]);
+
+    const key = ['sk', 'abcdefghijklmnopqrstuvwxyz0123'].join('-');
+    const secret = withPost({ 'scan.post.json': SCAN, 'lines.glsl': `// ${key}\n${LINES}` });
+    const r2 = await exportWebPlayer(secret.deps, info(), OUT);
+    expect(r2.problems.refused.map((p) => p.path)).toEqual(['post/lines.glsl']);
+  });
+
+  it('a project without post/ exports the same files as before', async () => {
+    const s = setup();
+    await exportWebPlayer(s.deps, info(), OUT);
+    expect(s.tree(OUT).filter((f) => f.startsWith('post/'))).toEqual([]);
+  });
+});
+
 describe('helpers', () => {
   it('effectModuleRefs lists the module types and the custom module files of an effect file', () => {
     expect(

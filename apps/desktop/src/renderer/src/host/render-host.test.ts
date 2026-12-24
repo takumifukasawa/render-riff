@@ -820,7 +820,11 @@ describe('user post passes (G5)', () => {
       });
     });
     f.tick();
-    expect(statsRenderHost(host)).toMatchObject({ failedPasses: ['bad'], postFallback: false });
+    expect(statsRenderHost(host)).toMatchObject({
+      failedPasses: ['bad'],
+      skippedPasses: ['bad'],
+      postFallback: false,
+    });
     expect(passes()).toEqual([...POST_PASSES, ...['good', 'post-fallback', 'encode', 'present']]);
     expect(ran).toBeGreaterThan(1);
     // the next successful apply gives it another try

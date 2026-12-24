@@ -16,7 +16,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, menuShowPanel, toLayout } from './ui';
 
 const SCANLINES = `/* rr-post
 {"doc": "Horizontal scanlines.",
@@ -216,6 +216,9 @@ test('G5P3: post/ files: order, moves without a pipeline, outside edits, the cap
     await panel.getByTestId('frame-debugger-open-large').click();
     const large = editor.locator('[data-slot="frame-debugger-view"]');
     await large.locator('[data-pass="post:rise"]').click();
+    await expect(large.locator('[data-pass="post:rise"]').first()).toContainText('Post · rise');
+    await expect(large.getByTestId('frame-debugger-file')).toHaveText('post/rise.post.json');
+    await expect(large.getByTestId('frame-debugger-fn')).toHaveText('post.rise');
     const box = (await large.getByTestId('frame-debugger-canvas').boundingBox())!;
     await editor.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect
@@ -224,6 +227,17 @@ test('G5P3: post/ files: order, moves without a pipeline, outside edits, the cap
         return v ? (JSON.parse(v) as number[]).slice(0, 3).map((x) => Number(x).toFixed(2)) : null;
       })
       .toEqual(['1.00', '1.00', '1.00']);
+    // G5P7: the Render Graph panel says where the pass is and why one does not run
+    pass('scanlines', 'scanlines.glsl', { point: 'final', enabled: false });
+    pass('nofile', 'nofile.glsl', { point: 'beforeBloom', priority: 3 });
+    await menuShowPanel(app.hook, 'render-graph');
+    const graphRow = (id: string) =>
+      editor.locator(`[data-testid="render-graph-pass"][data-pass="post:${id}"]`);
+    await expect(graphRow('rise')).toContainText('final, priority 20', { timeout: 15_000 });
+    await expect(graphRow('rise')).toHaveAttribute('data-status', '');
+    await expect(graphRow('scanlines')).toHaveAttribute('data-status', 'off');
+    await expect(graphRow('nofile')).toContainText('beforeBloom, priority 3');
+    await expect(graphRow('nofile')).toContainText('no file post/nofile.glsl');
     const failed = await page.evaluate(() => window.__renderRiffTest!.graph.stats().failedPasses);
     expect(failed).toEqual([]);
   } finally {

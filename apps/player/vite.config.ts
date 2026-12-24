@@ -55,6 +55,7 @@ function recordMiddleware(): Plugin {
                 map: m.result.map,
                 ...(m.vfxModule ? { vfxModule: m.vfxModule } : {}),
                 ...(m.result.material ? { material: m.result.material } : {}),
+                ...(m.result.post ? { post: m.result.post } : {}),
               };
             }
           }

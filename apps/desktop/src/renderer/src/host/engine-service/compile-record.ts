@@ -3,7 +3,7 @@
  * sends and its result, so the export can ship the WGSL of what the output actually runs (the
  * web player has no GLSL compiler). The engine service wraps the preload's `compile` once with
  * `recordingCompile` and hands the wrapped function to every caller (stage-1 apply controller,
- * SDF maps, materials, user passes, the stage-3 runtime, VFX module / expression compiles via
+ * SDF maps, materials, post passes, user passes, the stage-3 runtime, VFX module / expression compiles via
  * `stage3/vfx/module-files.ts`).
  *
  * Cost: nothing per frame (only compiles are recorded). Per target (`sketchPath` + fragment id)
@@ -13,6 +13,7 @@
  * per code, at most `MODULE_KEEP`. Hashing (sha256) runs only when the table is asked for.
  */
 import { MATERIALS_DIR, SDF_MAP_SKETCH } from '@render-riff/scene';
+import { POST_DIR } from '@render-riff/features';
 import { BUILTIN_EFFECT_FILES, VFX_EFFECTS_DIR } from '@render-riff/vfx';
 import defaultAcceleration from '../../fixtures/acceleration-default.glsl?raw';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
@@ -33,6 +34,7 @@ import {
   materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
+  postShaderFileOf,
   sdfMapFileOf,
   vfxModuleFileOf,
 } from '../../functions/function-table';
@@ -120,6 +122,7 @@ function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res:
       map: r.map,
       ...(res.vfxModule ? { vfxModule: res.vfxModule } : {}),
       ...(res.result?.material ? { material: res.result.material } : {}),
+      ...(res.result?.post ? { post: res.result.post } : {}),
     },
   };
   const target = targetOf(req);
@@ -205,6 +208,8 @@ export function functionFileOf(
   if (sdf) return `${SDF_MAP_SKETCH}/${sdf}`;
   const material = materialShaderFileOf(id);
   if (material) return `${MATERIALS_DIR}/${material}`;
+  const post = postShaderFileOf(id);
+  if (post) return `${POST_DIR}/${post}`;
   const module = vfxModuleFileOf(id);
   if (module) return `${VFX_MODULE_SKETCH}/${module}`;
   const fixed = FIXED_FUNCTIONS.find((f) => f.id === id);

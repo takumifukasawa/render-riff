@@ -1,13 +1,21 @@
 /**
  * F6-2 (plan f6-export): the export manifest as one pure function. `buildExportManifest` collects
  * every project file the web player reads (scene, timelines, effect files, function GLSL, SDF
- * maps, material files with their GLSL, LUT `.cube`, audio) from the scene and the timelines, reports what is missing, refuses
+ * maps, material files with their GLSL, LUT `.cube`, audio) from the scene and the timelines, and
+ * every post pass of the `post/` folder with its GLSL (no scene names them), reports what is missing, refuses
  * what must not leave the project (secrets, absolute paths, paths that escape the project), and
  * builds the `export.json` body. No fs: the caller (main, F6-8) reads the project and passes the
  * files that exist with their hash and size. The folder rules (`checkExportFolder`,
  * `planExportWrite`) are pure predicates over paths and listings.
  */
-import { FREE_PARTICLES_EFFECT_ID, FREE_PARTICLES_LANE_ID } from '@render-riff/features';
+import {
+  FREE_PARTICLES_EFFECT_ID,
+  FREE_PARTICLES_LANE_ID,
+  MAX_POST_FILES,
+  POST_DIR,
+  postFileName,
+  type PostFile,
+} from '@render-riff/features';
 import {
   DEFAULT_MATERIAL_ID,
   materialFileName,
@@ -22,7 +30,7 @@ export const EXPORT_FORMAT_VERSION = 1;
 export const EXPORT_MANIFEST_FILE = 'export.json';
 
 /**
- * The first eight are project files `buildExportManifest` collects. The writer (F6-8,
+ * The first nine are project files `buildExportManifest` collects. The writer (F6-8,
  * main/export/write.ts) adds what it generates: `shaders` (`shaders.json`), `script` (a project
  * script as `.js`) and `player` (the player's build: `index.html`, `assets/`, `rr/api/`).
  */
@@ -33,6 +41,7 @@ export type ExportFileKind =
   | 'glsl'
   | 'sdf-map'
   | 'material'
+  | 'post'
   | 'lut'
   | 'audio'
   | 'shaders'
@@ -49,6 +58,8 @@ export type ExportInput = {
   timelines: ReadonlyMap<string, FileInfo & { asset: TimelineAsset }>;
   /** The scene's material files by id (`materials/<id>.material.json`) that exist and parse. */
   materials?: ReadonlyMap<string, MaterialFile>;
+  /** Every post pass file of the project by id (`post/<id>.post.json`); null = it does not parse. */
+  postPasses?: ReadonlyMap<string, PostFile | null>;
   /** Every project file that exists (relative path -> hash and size). */
   projectFiles: ReadonlyMap<string, FileInfo>;
   /** Effect ids the app provides without a project file. */
@@ -239,6 +250,25 @@ export function buildExportManifest(input: ExportInput): ExportManifest {
       }
     }
   }
+  // G5P7: every pass of `post/` -> its GLSL file. One that is off too: a script, a timeline or MIDI
+  // may turn it on
+  const postPasses = input.postPasses ?? new Map<string, PostFile | null>();
+  for (const [id, file] of postPasses) {
+    const path = `${POST_DIR}/${postFileName(id)}`;
+    if (!file) {
+      missing.push({ element: 'project', path, message: 'the post pass file cannot be read' });
+      continue;
+    }
+    reference(path, 'post', 'project');
+    reference(`${POST_DIR}/${file.shader}`, 'glsl', `post pass "${id}"`);
+  }
+  if (postPasses.size > MAX_POST_FILES)
+    missing.push({
+      element: 'project',
+      path: `${POST_DIR}/`,
+      message: `${postPasses.size} post pass files, but only ${MAX_POST_FILES} run: delete the ones that are not used`,
+    });
+
   // timelines
   for (const name of timelineNames) {
     const element = `timeline "${name}"`;

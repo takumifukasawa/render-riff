@@ -14,6 +14,10 @@
  */
 import type { CapturePass, CaptureSnapshot, GraphCapture } from '@render-riff/render-graph';
 
+/** The name shown for a pass: `Post · scan` for `post:scan` (as the Code tab names its shader). */
+export const passLabel = (name: string): string =>
+  name.startsWith('post:') ? `Post · ${name.slice('post:'.length)}` : name;
+
 export type Rgba = [number, number, number, number];
 
 export const GBUFFER_CHANNELS = [

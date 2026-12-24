@@ -13,6 +13,21 @@ export type GraphDescribeSource = {
   shaders?: Array<{ language: string; path: string }>;
   /** Editable user functions the pass runs (ids of the editor's function registry). */
   functions?: string[];
+  /** Project files that define the pass (`post/<id>.post.json`). */
+  files?: string[];
+};
+
+/** G5P7: a pass of the project's `post/` folder: its place, and whether it runs. */
+export type GraphDescribePost = {
+  point: string;
+  priority: number;
+  /**
+   * `on` in the graph (one that threw is still `on`: the pass's `failed`); `off`: its `enabled`;
+   * `waiting` for its shader; `failed`: it cannot run.
+   */
+  state: 'on' | 'off' | 'waiting' | 'failed';
+  /** With `waiting` / `failed`: why. */
+  reason?: string;
 };
 
 export type GraphDescribeRect = { x: number; y: number; width: number; height: number };
@@ -50,6 +65,8 @@ export type GraphDescribePass = {
   };
   /** Absent = not described. */
   source?: GraphDescribeSource;
+  /** Only for a pass of `post/`. */
+  post?: GraphDescribePost;
 };
 
 export type GraphDescribeView = {
