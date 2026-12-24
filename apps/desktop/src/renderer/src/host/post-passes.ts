@@ -59,6 +59,7 @@ import {
   disposePostHistories,
   movePostPass,
   postHistoryBytes,
+  preparePostHistory,
   POST_USER_PARAMS,
   removePostHistory,
   type PostHistories,
@@ -193,6 +194,8 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
       const res = await d.compile(req);
       const declaration = res.result?.post;
       if (file && declaration) shaderOf(shaders, file).compiled.set(req.revision, declaration);
+      // off the frame path, before the shader's own pipeline: no frame has to create them
+      if (declaration?.reads.includes('prev')) await prepareHistory(d);
       return res;
     },
     onDiagnostics: (id, list) => {
@@ -224,6 +227,15 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     added: false,
   };
   return self;
+}
+
+/** Failing is no reason to keep the shader back: the history then creates its pipelines itself. */
+async function prepareHistory(d: PostPassesDeps): Promise<void> {
+  try {
+    await preparePostHistory(d.device() ?? (await d.acquire()));
+  } catch (e) {
+    console.warn(`[post] history pipelines: ${String(e)}`);
+  }
 }
 
 function shaderOf(shaders: Map<string, ShaderParams>, file: string): ShaderParams {

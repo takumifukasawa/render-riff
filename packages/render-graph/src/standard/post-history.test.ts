@@ -20,6 +20,7 @@ import {
   disposePostHistories,
   POST_HISTORY_MAX_GAP,
   postHistoryBytes,
+  preparePostHistory,
   removePostHistory,
 } from './post-history';
 import { DEFAULT_TONEMAP_SETTINGS } from './tonemap';
@@ -88,7 +89,7 @@ function setup() {
       }),
     });
   const writes = () => (device.queue as unknown as { writes: Array<[string, ArrayBuffer]> }).writes;
-  return { g, frame, prev, histories, add, lose, writes };
+  return { g, frame, prev, histories, add, lose, writes, device: () => device };
 }
 
 const INPUT = 'v/graded';
@@ -121,6 +122,31 @@ describe('post history: allocation and ownership', () => {
       'render post:a history',
     ]);
     expect(postHistoryBytes(histories)).toBe(BYTES);
+  });
+
+  it('prepared (G5R C8): no pipeline of a history is created inside a frame, on a new device too', async () => {
+    const t = setup();
+    t.add('b', { history: undefined });
+    t.frame(); // what the chain itself creates
+    for (const lost of [false, true]) {
+      if (lost) {
+        t.lose();
+        t.frame({ v: { exclude: ['post:a'] } });
+      }
+      const device = t.device();
+      const made: string[] = [];
+      device.createRenderPipelineAsync = async (d) => {
+        made.push(d.label!);
+        return { label: d.label } as GPURenderPipeline;
+      };
+      await Promise.all([preparePostHistory(device), preparePostHistory(device)]);
+      await preparePostHistory(device);
+      expect(made).toEqual(['post history fsGuard', 'post history fsResample']);
+      if (!lost) t.add();
+      const calls = [...t.frame(), ...t.frame({ v: { scale: 0.5 } })];
+      expect(calls.filter((c) => c.startsWith('render post:a history')).length).toBeGreaterThan(1);
+      expect(calls.filter((c) => /^create(RenderPipeline|ShaderModule)/.test(c))).toEqual([]);
+    }
   });
 
   it('a move, a new pipeline and a re-created pass keep it', () => {

@@ -93,6 +93,9 @@ vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 });
 vi.stubGlobal('GPUTextureUsage', { COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 });
 
+/** Labels of the pipelines created off the frame path. */
+const pipelines: string[] = [];
+
 const fakeDevice = () =>
   ({
     pushErrorScope: () => {},
@@ -102,7 +105,11 @@ const fakeDevice = () =>
     createPipelineLayout: () => ({}),
     createSampler: () => ({}),
     createTexture: () => ({ createView: () => ({}) }),
-    createRenderPipelineAsync: async () => ({}),
+    createBuffer: () => ({}),
+    createRenderPipelineAsync: async (o: { label: string }) => {
+      pipelines.push(o.label);
+      return {};
+    },
   }) as unknown as GPUDevice;
 
 const json = (id: string, rest: Record<string, unknown> = {}) =>
@@ -497,6 +504,24 @@ describe('post passes (G5P3)', () => {
     framePostPasses(t.p);
     framePostPasses(t.p);
     expect(t.on()).toEqual([]);
+  });
+
+  it('C8: the history pipelines are built before the first shader that reads prev, on each device', async () => {
+    pipelines.length = 0;
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    expect(pipelines).toEqual(['post pass']);
+    const withPrev = ['post history fsGuard', 'post history fsResample', 'post pass'];
+    pipelines.length = 0;
+    t.write('s.glsl', `${AMOUNT} prev`);
+    await t.settle();
+    expect(pipelines).toEqual(withPrev);
+    pipelines.length = 0;
+    t.lose();
+    t.recover();
+    await t.settle();
+    expect(pipelines).toEqual(withPrev);
+    expect(t.on()).toEqual(['a']);
   });
 
   it('the fifth pass that reads prev does not run until another one gives its history back', async () => {
