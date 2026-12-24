@@ -52,7 +52,6 @@ import {
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   postShaderFileOf,
-  SCENE_SURFACE_FUNCTION_ID,
   vfxModuleFileOf,
   vfxModuleFunctionId,
   sdfMapFileOf,
@@ -60,8 +59,6 @@ import {
   materialShaderFileOf,
 } from '../functions/function-table';
 import type { Engine } from '../engine/engine';
-import { createUserFragment } from '@render-riff/render-graph/standard';
-import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
   isSdfMapFile,
   sceneMaterialIds,
@@ -397,12 +394,8 @@ export type MidiSource = Pick<
   | 'setEnabled'
 >;
 
-/** Functions applied through host user pipelines (T409 post, T414 surface). */
-const USER_PASS_FUNCTION_IDS = [
-  POST_GRADE_FUNCTION_ID,
-  POST_FULLPASS_FUNCTION_ID,
-  SCENE_SURFACE_FUNCTION_ID,
-] as const;
+/** Functions applied through host user pipelines (T409 post). */
+const USER_PASS_FUNCTION_IDS = [POST_GRADE_FUNCTION_ID, POST_FULLPASS_FUNCTION_ID] as const;
 
 /** T416: an SDF map file's function id (`sdf.<name>`). */
 const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
@@ -412,6 +405,18 @@ const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
  */
 const isFileSlotId = (id: string): boolean =>
   isSdfMapId(id) || materialShaderFileOf(id) !== null || postShaderFileOf(id) !== null;
+
+/**
+ * The running texts the editor shows (as unsaved drafts where they differ from the file). M2c: a
+ * material's is left out unless the editor applied it: the file on disk wins over the restored one.
+ */
+export const editorSources = (
+  applied: ReadonlyMap<string, string>,
+  userApplied: ReadonlySet<string>,
+): Record<string, string> =>
+  Object.fromEntries(
+    [...applied].filter(([id]) => materialShaderFileOf(id) === null || userApplied.has(id)),
+  );
 
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
@@ -607,15 +612,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   );
   appliers.set(FIELD_FUNCTION_ID, (text) => applyFieldUpdate(text));
 
-  // T414: the scene meshes' `surface()` slot: lives as long as the service (the stage-3 view
-  // reads its current pipeline; the swap runs at every host frame boundary, so an apply
-  // resolves while the stage-3 view is closed too)
-  const surfaceSlot = createUserFragment({
-    label: 'surface slot',
-    device: () => deviceRenderHost(d.host),
-    acquire: () => acquireDeviceRenderHost(d.host),
-    build: buildSurfacePipeline,
-  });
   // T416: one slot per SDF map file the scene references (function ids `sdf.<name>`); files are
   // found on scene changes and auto-loaded once the start restore is done (host/sdf-maps.ts)
   const slotDeps: FileSlotsDeps | null = compile
@@ -665,6 +661,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // M2b: the material files the scene's meshes name, and one pipeline per GLSL file those name
   // (function ids `material.<name>`). The file on disk wins over the restored last-good text, which
   // stays when the file's does not compile.
+  let materialShaders: string[] = [];
+  const emitMaterialShaders = () =>
+    endpoint.emit({ type: 'material.files', files: materialShaders });
   const materials = slotDeps
     ? createMaterials({
         ...slotDeps,
@@ -673,6 +672,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         onReleased: (id) => {
           ctx.applied.delete(id);
           ctx.userApplied.delete(id);
+        },
+        onShaders: (files) => {
+          materialShaders = [...files];
+          emitMaterialShaders();
         },
       })
     : null;
@@ -684,7 +687,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   addClientRenderHost(d.host, {
     order: -100,
     frame: () => {
-      surfaceSlot.swap();
       checkRestoreStable(); // R414: the start-restore marker, every host frame
       // R413: the SDF auto-load marker goes after a few good frames
       if (
@@ -735,7 +737,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         host: d.host,
         compile,
         onDiagnostics: emitDiagnostics,
-        surface: surfaceSlot,
       })
     : null;
   if (userPasses) {
@@ -1344,8 +1345,6 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // TBR2 (0031 D16): the selection's timeline-held fields as rendered, stamped with the ticks
         sceneEffective: () => scripts.effectiveValues(),
         sceneInputs: () => ctx.sceneInputs,
-        // T414: the applied surface() material
-        surface: (dev) => surfaceSlot.current(dev),
         materials: materials?.source,
         // T416: the applied map(p) pipeline of each SDF map file
         sdfPipeline: (file, dev) => (sdfMaps ? pipelineSdfMaps(sdfMaps, file, dev) : null),
@@ -1703,7 +1702,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
-    endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(ctx.applied) });
+    endpoint.emit({
+      type: 'sources.current',
+      sources: editorSources(ctx.applied, ctx.userApplied),
+    });
   endpoint.onConnect(() => {
     endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
     endpoint.emit({ type: 'stage3.open', open: ctx.stage3Open });
@@ -1713,6 +1715,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitMidi();
     remoteFeed?.snapshot(); // F5-7
     emitSources();
+    emitMaterialShaders();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
     if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02
@@ -1811,7 +1814,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           }
           ctx.restore.state = 'restoring';
           await saveLastGood(); // the marker is on disk before any saved code runs
-          // the stage-3 view first (the restored surface / SDF sources then draw in it)
+          // the stage-3 view first (the restored material / SDF sources then draw in it)
           if (ctx.reopenPending && !ctx.userStage3) {
             ctx.reopenPending = false;
             setStage3Open(true);

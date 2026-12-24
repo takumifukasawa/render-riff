@@ -10,13 +10,14 @@
  * the built-in look. A missing `default` is silent (the built-in look is the default).
  *
  * Problems of a material file (its text, or values its shader does not take) are the diagnostics
- * of id `materials/<id>.material.json`; those of a GLSL file, of its function id. The editor has
- * no session with the text of either, so a GLSL position is written into the message as its line.
+ * of id `materials/<id>.material.json`; those of a GLSL file, of its function id. The editor may not
+ * hold the text that was compiled (the file was never opened there), so those carry `position`.
  *
  * Outside edits arrive from the watch of the whole folder (`watchMaterials`, G5P3a): a missing file
  * that is created is picked up at once; a deleted one keeps its last good version, with one
  * diagnostic while the scene uses it, until it comes back. `default` is silent only while the meshes
  * have the built-in look: a deleted one whose version is still drawn is reported like the others.
+ * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx).
  * Plain data + functions.
  */
 import {
@@ -34,6 +35,7 @@ import {
 } from '@render-riff/scene';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
+import { lineColAt } from '../../../shared/line-col';
 import { materialFunctionId, materialShaderFileOf } from '../functions/function-table';
 import type { ApplyOutcome } from '../live/apply-controller';
 import {
@@ -118,13 +120,15 @@ type ShaderParams = {
 };
 
 export type Materials = {
-  readonly d: FileSlotsDeps;
+  readonly d: MaterialsDeps;
   readonly slots: FileSlots;
   readonly entries: Map<string, MaterialEntry>;
   readonly params: Map<string, ShaderParams>;
   /** The material ids of the last `sync` that are within the cap. */
   referenced: ReadonlySet<string>;
   overLimit: ReadonlySet<string>;
+  /** The GLSL files last told to `onShaders` (joined). */
+  shaders: string;
   /** Shader files deleted while in use; true = the diagnostic is out. */
   readonly gone: Map<string, boolean>;
   /** Settles when the folder is watched: a file read after that is never stale. */
@@ -135,7 +139,15 @@ export type Materials = {
   readonly source: MeshMaterialSource;
 };
 
-export function createMaterials(d: FileSlotsDeps): Materials {
+export type MaterialsDeps = FileSlotsDeps & {
+  /**
+   * M2c: the GLSL files the materials in use name, when they change (sorted; a missing file too):
+   * the editor lists a function for each.
+   */
+  onShaders?: (files: readonly string[]) => void;
+};
+
+export function createMaterials(d: MaterialsDeps): Materials {
   const params = new Map<string, ShaderParams>();
   const slots = createFileSlots(MATERIAL_SHADERS, {
     ...d,
@@ -149,7 +161,7 @@ export function createMaterials(d: FileSlotsDeps): Materials {
     },
     onDiagnostics: (id, list) => {
       const file = materialShaderFileOf(id);
-      d.onDiagnostics(id, withLines(list, (file && params.get(file)?.text) ?? ''));
+      d.onDiagnostics(id, withPositions(list, (file && params.get(file)?.text) ?? ''));
     },
     onReleased: (id) => {
       const file = materialShaderFileOf(id);
@@ -166,6 +178,7 @@ export function createMaterials(d: FileSlotsDeps): Materials {
     params,
     referenced: new Set(),
     overLimit: new Set(),
+    shaders: '',
     gone: new Map(),
     watching: Promise.resolve(),
     dirty: false,
@@ -185,21 +198,12 @@ function paramsOf(params: Map<string, ShaderParams>, file: string): ShaderParams
   return p;
 }
 
-/** `list` with each GLSL position written into the message (`line 3: ...`), no range. */
-export function withLines(
+/** `list` with the line and column of each range in the compiled `text`. */
+const withPositions = (
   list: readonly EditorDiagnostic[],
   text: string,
-): readonly EditorDiagnostic[] {
-  return list.map((x) =>
-    x.range
-      ? {
-          ...x,
-          message: `line ${text.slice(0, x.range.from).split('\n').length}: ${x.message}`,
-          range: null,
-        }
-      : x,
-  );
-}
+): readonly EditorDiagnostic[] =>
+  list.map((x) => (x.range ? { ...x, position: lineColAt(text, x.range.from) } : x));
 
 const nowMs = (self: Materials) => (self.d.now ?? Date.now)();
 
@@ -457,6 +461,20 @@ export function frameMaterials(self: Materials): void {
   self.dirty = false;
   refresh(self);
   syncFileSlots(self.slots, shadersInUse(self));
+  const named = [...namedShaders(self)].sort();
+  if (named.join() === self.shaders) return;
+  self.shaders = named.join();
+  self.d.onShaders?.(named);
+}
+
+/** The GLSL files the files of the materials in use name. */
+function namedShaders(self: Materials): Set<string> {
+  const named = new Set<string>();
+  for (const id of self.referenced) {
+    const shader = self.entries.get(id)?.file?.shader;
+    if (shader !== undefined) named.add(shader);
+  }
+  return named;
 }
 
 /**
@@ -464,14 +482,12 @@ export function frameMaterials(self: Materials): void {
  * them, those still drawn by a material whose new shader has not compiled yet.
  */
 function shadersInUse(self: Materials): Set<string> {
-  const named = new Set<string>();
-  const all = new Set<string>();
+  const named = namedShaders(self);
+  const all = new Set(named);
   for (const id of self.referenced) {
-    const e = self.entries.get(id);
-    if (e?.file?.shader !== undefined) named.add(e.file.shader);
-    if (e?.live?.shader !== undefined) all.add(e.live.shader);
+    const shader = self.entries.get(id)?.live?.shader;
+    if (shader !== undefined) all.add(shader);
   }
-  for (const shader of named) all.add(shader);
   return all.size > MAX_MATERIAL_SLOTS ? named : all;
 }
 

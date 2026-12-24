@@ -6,11 +6,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BASE_GLSL, FAST_GLSL, expect, test } from './fixtures';
-import {
-  DEFAULT_FULL_PASS_GLSL,
-  DEFAULT_GRADE_GLSL,
-  DEFAULT_SURFACE_GLSL,
-} from '@render-riff/render-graph/standard';
+import { DEFAULT_FULL_PASS_GLSL, DEFAULT_GRADE_GLSL } from '@render-riff/render-graph/standard';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type { Page } from '@playwright/test';
 
@@ -274,9 +270,7 @@ test('every editable function applies: free-particles, each module file, field f
           ? DEFAULT_GRADE_GLSL
           : id === 'post.fullpass'
             ? DEFAULT_FULL_PASS_GLSL
-            : id === 'scene.surface'
-              ? DEFAULT_SURFACE_GLSL
-              : LANE_EDIT;
+            : LANE_EDIT;
   for (const id of ids) {
     // Module files / field attach their GPU asynchronously: `queued` = not running yet, retry.
     let r = { status: '', diagnostics: null as number | null };

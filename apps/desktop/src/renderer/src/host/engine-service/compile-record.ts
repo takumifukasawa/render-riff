@@ -33,7 +33,6 @@ import {
   materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
-  sceneSurfaceFunction,
   sdfMapFileOf,
   vfxModuleFileOf,
 } from '../../functions/function-table';
@@ -161,7 +160,6 @@ const FIXED_FUNCTIONS = [
   fieldFunction(''),
   postGradeFunction(),
   postFullPassFunction(),
-  sceneSurfaceFunction(),
 ];
 
 /**

@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
+import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import type { ProjectInfo, RecentProject } from '../../../shared/project-switch';
+
+let notesLogged = false;
+/** What main did to the project when it opened it goes to the Console, once per page. */
+function logNotes(info: ProjectInfo): void {
+  if (notesLogged) return;
+  notesLogged = true;
+  for (const n of info.notes ?? []) appendConsoleLog(getConsoleLog(), { ...n, source: 'file' });
+}
 
 /** EDITOR window: the open project (name for the header, first-start picker flag) and the recent list. */
 export function useProject(): {
@@ -14,7 +23,10 @@ export function useProject(): {
     if (!api) return;
     let live = true;
     void api.info().then(
-      (i) => live && setInfo(i),
+      (i) => {
+        if (live) setInfo(i);
+        logNotes(i);
+      },
       () => {},
     );
     void api.recent().then(

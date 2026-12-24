@@ -12,8 +12,9 @@ export function lineAt(text: string, at: number): number {
   return line;
 }
 
-/** `path:line` when the diagnostic points into `text`, else the path. */
+/** `path:line` when the diagnostic has a position or points into `text`, else the path. */
 export function diagnosticLocation(d: EditorDiagnostic, text: string | null): string {
+  if (d.position) return `${d.path}:${d.position.line}`;
   if (!d.range || text === null) return d.path;
   return `${d.path}:${lineAt(text, d.range.from)}`;
 }

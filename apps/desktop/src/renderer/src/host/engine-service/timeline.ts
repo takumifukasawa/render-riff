@@ -130,7 +130,8 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
   const { endpoint } = ctx;
   const { host, scripts } = deps;
   // TL18: param tracks write the host post params, `panic.*` and (while open) the stage-3 view's
-  // registry; the view opening / closing re-resolves
+  // registry; the view opening / closing re-resolves. (`panic.*` tracks never get here: RA2 drops
+  // them when the timeline is bound, packages/timeline/src/bind.ts)
   const params = ctx.timelineParams;
   params.resolve = (id): TimelineParamTarget | null => {
     const post = resolveParam(host.post.registry, id);

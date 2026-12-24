@@ -9,10 +9,12 @@ import {
   FREE_PARTICLES_FUNCTION_ID,
   getFunctionRegistry,
   getFunctionSessions,
+  syncMaterialFunctions,
   syncSdfMapFunctions,
   syncVfxModuleFunctions,
   effectModuleFilesOf,
   VFX_MODULE_SKETCH,
+  materialFileApplies,
   type FunctionRoute,
 } from './editor/functions/app-functions';
 import { sdfMapFiles } from '@render-riff/scene';
@@ -41,7 +43,12 @@ import { hiddenPanelsOf, useInactiveModules } from './shell/inactive-modules';
 import { PANEL_IDS } from './shell/layouts';
 import { useUiLayout } from './shell/useUiLayout';
 import { EngineStatusLine } from './engine/EngineView';
-import { getEngineClient, latestEvent, useEngineEvent } from './host/engine-client';
+import {
+  getEngineClient,
+  latestEvent,
+  subscribeLatest,
+  useEngineEvent,
+} from './host/engine-client';
 import { MEASURE_COUNT } from './live/measure';
 import type { ApplySample } from './live/apply-metrics';
 import type {} from './live/test-hooks'; // Window.__renderRiffTest typing only (erased)
@@ -150,6 +157,23 @@ function wireVfxModuleFunctions(
   sync();
 }
 
+/**
+ * M2c: one editable function per GLSL file the materials in use name. The output reads the
+ * material files, so it says which (`material.files`). Once per page.
+ */
+let materialsWired = false;
+function wireMaterialFunctions(
+  registry: ReturnType<typeof getFunctionRegistry>,
+  route: FunctionRoute,
+) {
+  if (materialsWired) return;
+  materialsWired = true;
+  const sync = () =>
+    void syncMaterialFunctions(registry, latestEvent('material.files')?.files ?? [], route);
+  subscribeLatest('material.files', sync);
+  sync();
+}
+
 /** Every function compiles + applies on the engine side (protocol `function.apply`). */
 const engineRoute: FunctionRoute = async (id, text) => {
   const r = await getEngineClient().request('function.apply', { id, text });
@@ -166,6 +190,7 @@ function appRegistry() {
   });
   wireSdfMapFunctions(registry, engineRoute);
   wireVfxModuleFunctions(registry, engineRoute);
+  wireMaterialFunctions(registry, engineRoute);
   return registry;
 }
 
@@ -251,6 +276,17 @@ export function App() {
     ...(active.id === FREE_PARTICLES_FUNCTION_ID ? {} : { fallback: active.defaultText() }),
     sessions,
     fnId: active.id,
+    onFile: (event, id, text) => {
+      const fn = findFunctionRegistry(registry, id);
+      if (fn && materialFileApplies(event, id, diagnosticsFunctionSessions(sessions, id)))
+        void applyEditableFunction({ sessions: () => sessions }, fn, text).catch((e: unknown) =>
+          appendConsoleLog(getConsoleLog(), {
+            level: 'error',
+            source: 'compile',
+            message: `${fn.label}: ${e instanceof Error ? e.message : String(e)}`,
+          }),
+        );
+    },
   });
   const doc = file.loaded?.text ?? null;
   const { adopt, showDraft } = file;

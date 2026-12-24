@@ -384,7 +384,7 @@ describe('graph frame capture', () => {
       view: 'game',
       extraTargets: (pass) =>
         (pass.writes ?? []).includes('gbuffer.normal') ? ['gbuffer.normal', 'depth'] : [],
-      source: (pass) => (pass.name === 'meshes' ? { functions: ['scene.surface'] } : undefined),
+      source: (pass) => (pass.name === 'meshes' ? { functions: ['material.a'] } : undefined),
     });
     // a frame without the game view does not take the capture
     run(g, device, [other]);
@@ -407,7 +407,7 @@ describe('graph frame capture', () => {
       'depth depth32float 1920x1080',
       'gbuffer.normal rgba16float 1920x1080',
     ]);
-    expect(meshes.source).toEqual({ wgsl: ['mesh.ts'], functions: ['scene.surface'] });
+    expect(meshes.source).toEqual({ wgsl: ['mesh.ts'], functions: ['material.a'] });
     expect(c.passes[1]!.counters).toMatchObject({ computePasses: 1, dispatches: 1, workgroups: 4 });
     expect(c.passes[1]!.writes[0]).toEqual({ name: 'particles', kind: 'buffer', size: 64 });
     // snapshots: meshes -> scene, gbuffer.normal, depth; tonemap -> graded (no pass for `sim`)

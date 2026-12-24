@@ -18,6 +18,11 @@ export interface EditorDiagnostic {
   message: string;
   /** UTF-16 range in the edited GLSL. `null`: no user location, so never underlined. */
   range: Utf16Range | null;
+  /**
+   * M2c: where `range` starts in the text that was compiled (1-based). Set when the output compiled
+   * a file by itself (material files): the editor may hold another text of it, or none.
+   */
+  position?: { line: number; col: number };
   /** Generated WGSL and, if known, the referenced UTF-16 range and 1-based line:column inside it. */
   wgsl?: { text: string; range?: Utf16Range; position?: { line: number; column: number } };
 }

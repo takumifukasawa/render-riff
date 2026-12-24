@@ -6,12 +6,12 @@
 // - the lit face is brighter with the light toward the camera than behind the cube, and with the
 //   ambient off the lit value matches the CPU BRDF reference (render-graph `brdf.ts`);
 // - light colour / intensity edits (scene ops on the default `sun` entity) reach the pixels;
-// - the `surface()` slot: the default text reproduces the built-in material, an edit changes
+// - M2c: a material file's `surface()`: the default text reproduces the built-in material, an edit changes
 //   the G-buffer, a failing edit reports its GLSL line and keeps the last good material;
 // - M1b: each mesh's own roughness / metallic / emissive, kept by panic bypass, a shape change and a
 //   reopen; a mirrored mesh's normal.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -58,9 +58,17 @@ const cube = (id: string, t: Vec3): Entity =>
 
 test.describe.configure({ mode: 'serial' });
 
-test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour / intensity, CPU reference, surface slot)', async () => {
+test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour / intensity, CPU reference, material surface())', async () => {
   test.setTimeout(300_000);
-  const app = await launchApp();
+  // the material of the last part: its file holds the default surface()
+  const sketchRoot = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-t414-sketch-')));
+  mkdirSync(join(sketchRoot, 'materials'), { recursive: true });
+  writeFileSync(join(sketchRoot, 'materials/user.glsl'), DEFAULT_SURFACE_GLSL);
+  writeFileSync(
+    join(sketchRoot, 'materials/user.material.json'),
+    JSON.stringify({ version: 1, id: 'user', shader: 'user.glsl' }),
+  );
+  const app = await launchApp({ sketchRoot });
   try {
     const { editor, page } = app.hook;
     await expect
@@ -187,22 +195,33 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await page.evaluate(() => window.__renderRiffStage3!.setLighting({ ambient: 1 }));
     await setSun({ intensity: 3 });
 
-    // --- surface() slot -------------------------------------------------------------------------
+    // --- a material's surface() ------------------------------------------------------------------
     await settle();
     const before = {
       albedo: await sample('gbuffer.albedo'),
       normal: await sample('gbuffer.normal'),
       scene: await sample('scene'),
     };
+    await apply(editor, [
+      { op: 'set', id: 'lit-cube', path: rolePathOf('mesh', 'material'), value: 'user' },
+    ]);
+    const FN = 'material.user';
+    await expect
+      .poll(() =>
+        editor.evaluate(() => window.__renderRiffTest!.functions!.list().map((f) => f.id)),
+      )
+      .toContain(FN);
     const userApply = (text: string) =>
-      page.evaluate((t) => window.__renderRiffTest!.userPass.apply('scene.surface', t), text);
+      editor.evaluate(
+        async ([id, t]) => {
+          const f = window.__renderRiffTest!.functions!;
+          const { status } = await f.apply(id, t);
+          return { status, diagnostics: f.diagnostics(id) };
+        },
+        [FN, text] as const,
+      );
     const def = await userApply(DEFAULT_SURFACE_GLSL);
     expect(def.status).toBe('applied');
-    await expect
-      .poll(
-        async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).userSurface,
-      )
-      .toBe(true);
     await settle();
     const same = {
       albedo: await sample('gbuffer.albedo'),
@@ -237,10 +256,10 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
 `;
     const bad = await userApply(broken);
     expect(bad.status).toBe('compile-failed');
-    const d0 = bad.diagnostics?.[0];
+    const d0 = bad.diagnostics[0];
     console.log(`[t414] failing surface diagnostic ${JSON.stringify(d0)}`);
     expect(d0?.message ?? '').toMatch(/undefinedName/);
-    expect(d0?.path ?? '').toMatch(/materials\/surface\.glsl$/);
+    expect(d0?.path ?? '').toMatch(/materials\/user\.glsl$/);
     // on the GLSL line (3) of the user's text
     expect(broken.slice(d0!.range!.from, d0!.range!.to)).toBe('undefinedName');
     await settle();
@@ -250,11 +269,10 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     // panic bypass: user code skipped, the built-in material draws
     await page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('bypass'));
     await expect
-      .poll(
-        async () => (await page.evaluate(() => window.__renderRiffStage3!.meshes())).userSurface,
-      )
-      .toBe(false);
+      .poll(async () => (await sample('gbuffer.albedo'))[0])
+      .toBeCloseTo(before.albedo[0], 2);
     await page.evaluate(() => window.__renderRiffTest!.graph.failure.setPanic('off'));
+    await expect.poll(async () => (await sample('gbuffer.albedo'))[0]).toBeLessThan(0.01);
 
     // --- inspector: the Light section edits the light entity (one transaction per entry) ------
     await toLayout(editor, 'production');
@@ -287,6 +305,7 @@ test('T414: deferred lighting of scene cubes (G-buffer, light direction / colour
     await expect.poll(async () => (await sunActor())?.sub).toBe('directional');
   } finally {
     await app.close();
+    rmSync(sketchRoot, { recursive: true, force: true });
   }
 });
 

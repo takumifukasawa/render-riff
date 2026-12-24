@@ -59,7 +59,8 @@ describe('editable slots', () => {
 
   it('map every app function id to its slot (X1-4 mapping)', () => {
     const cases: [string, string | undefined][] = [
-      ['scene.surface', 'surface'],
+      ['material.stripes', 'surface'],
+      ['scene.surface', undefined], // retired in M2c
       ['sdf.sphere', 'sdf.map'],
       ['post.grade', 'grade'],
       ['post.fullpass', 'fullPass'],

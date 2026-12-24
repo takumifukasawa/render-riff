@@ -13,7 +13,12 @@ import {
   DEFAULT_VFX_MODULE_GLSL,
   isPostShaderFile,
 } from '@render-riff/features';
-import { isMaterialShaderFile, isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
+import {
+  isMaterialShaderFile,
+  isSdfMapFile,
+  MATERIALS_DIR,
+  SDF_MAP_SKETCH,
+} from '@render-riff/scene';
 import { MATERIAL_FRAGMENT_PREFIX, POST_FRAGMENT_PREFIX } from '../../../shared/compiler-protocol';
 import { sanitizeFunctionFiles, type FunctionFiles } from '../../../shared/function-files';
 import { vfxModuleFileOfPath } from '../../../shared/project-rename-refs';
@@ -58,9 +63,6 @@ export const FIELD_FUNCTION_ID = 'field.fieldUpdate';
 export const POST_GRADE_FUNCTION_ID = 'post.grade';
 
 export const POST_FULLPASS_FUNCTION_ID = 'post.fullpass';
-
-/** T414: the scene meshes' `surface()` material slot. */
-export const SCENE_SURFACE_FUNCTION_ID = 'scene.surface';
 
 /** T416: the function id of an SDF map file (`sphere.glsl` -> `sdf.sphere`). */
 export const sdfMapFunctionId = (file: string): string => `sdf.${file.replace(/\.glsl$/, '')}`;
@@ -224,22 +226,6 @@ export function postFullPassFunction(route?: FunctionRoute): EditableFunction {
 }
 
 /**
- * The scene meshes' `surface()` material slot (T414): `sketches/materials/surface.glsl`, fragment
- * id `surface` (template `fragmentSurface`), applied on the engine side (host/user-passes.ts).
- */
-export function sceneSurfaceFunction(route?: FunctionRoute): EditableFunction {
-  return {
-    id: SCENE_SURFACE_FUNCTION_ID,
-    label: 'Scene · surface',
-    group: 'Scene',
-    sketch: 'materials',
-    file: 'surface.glsl',
-    defaultText: () => DEFAULT_SURFACE_GLSL,
-    apply: route ? (text) => route(SCENE_SURFACE_FUNCTION_ID, text) : QUEUED,
-  };
-}
-
-/**
  * An SDF object's `map(p)` file (T416): `sketches/sdf/<file>`, fragment id `map` (template
  * `fragmentSdf`), applied on the engine side (host/sdf-maps.ts). New files start from
  * `DEFAULT_SDF_MAP_GLSL` (a sphere).
@@ -258,8 +244,26 @@ export function sdfMapFunction(file: string, route?: FunctionRoute): EditableFun
 }
 
 /**
+ * M2c: a material's GLSL file `sketches/materials/<file>` (fragment id = the function id, template
+ * `fragmentMaterial`), applied on the engine side (host/material-files.ts). New files start from
+ * `DEFAULT_SURFACE_GLSL` (the material's values as they are).
+ */
+export function materialFunction(file: string, route?: FunctionRoute): EditableFunction {
+  const id = materialFunctionId(file);
+  return {
+    id,
+    label: `Material · ${file.replace(/\.glsl$/, '')}`,
+    group: 'Material',
+    sketch: MATERIALS_DIR,
+    file,
+    defaultText: () => DEFAULT_SURFACE_GLSL,
+    apply: route ? (text) => route(id, text) : QUEUED,
+  };
+}
+
+/**
  * PB07 (Q130): the project's function file map (`settings.functionFiles`, read by main). A fixed
- * function (field / post / material) listed here uses that file instead of its built-in
+ * function (field / post) listed here uses that file instead of its built-in
  * path. Set once per window before the functions are built (the editor's boot, the stage-3
  * loaders); a function without an entry keeps its default, so an older project is unchanged.
  */

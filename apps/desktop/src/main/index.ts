@@ -113,7 +113,7 @@ registerScriptScheme();
 // CA2 (decision 0037): the project's audio/ files are served to the output window over rr-audio:
 registerAudioScheme();
 // PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
-void openProjectAtStart();
+const projectOpened = openProjectAtStart();
 const sketchIpc = registerSketchIpc();
 registerPlacementIpc(
   () => placer,
@@ -616,6 +616,7 @@ void app.whenReady().then(async () => {
     // decision 0042 §5: every read of settings.modules updates main's module gate
     (raw) => setModuleGateConfig(moduleGate, raw),
   ).safety;
+  await projectOpened; // M2c: a migration of the project's files is done before a window reads them
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window
   app.on('activate', () => createWindows());

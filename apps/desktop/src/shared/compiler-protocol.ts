@@ -77,9 +77,6 @@ export const GRADE_FRAGMENT_ID = 'grade';
 /** Fragment id of a stage-4 whole fragment-shader pass (T401, `fragmentFull` template). */
 export const FRAGMENT_PASS_FRAGMENT_ID = 'fragmentPass';
 
-/** Fragment id of the scene meshes' `surface()` slot (T414, `fragmentSurface` template). */
-export const SURFACE_FRAGMENT_ID = 'surface';
-
 /** Fragment id of an SDF object's `map(p)` (T416, `fragmentSdf` template). */
 export const SDF_MAP_FRAGMENT_ID = 'map';
 
@@ -112,7 +109,6 @@ export function compileOptionsFor(fragmentId: string): CompileOptions | undefine
   if (fragmentId === FIELD_UPDATE_FRAGMENT_ID) return { template: 'fieldUpdate' };
   if (fragmentId === GRADE_FRAGMENT_ID) return { template: 'fragmentGrade' };
   if (fragmentId === FRAGMENT_PASS_FRAGMENT_ID) return { template: 'fragmentFull' };
-  if (fragmentId === SURFACE_FRAGMENT_ID) return { template: 'fragmentSurface' };
   if (fragmentId === SDF_MAP_FRAGMENT_ID) return { template: 'fragmentSdf' };
   if (fragmentId.startsWith(MATERIAL_FRAGMENT_PREFIX))
     return { template: 'fragmentMaterial', fragmentId };

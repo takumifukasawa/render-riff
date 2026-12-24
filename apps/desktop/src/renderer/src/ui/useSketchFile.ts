@@ -60,6 +60,8 @@ export interface SketchFileOptions {
    */
   sessions?: FunctionSessions;
   fnId?: string;
+  /** The file was read (`load`) or written (`save`) with `text` (`id` = `fnId`). */
+  onFile?: (event: 'load' | 'save', id: string, text: string) => void;
 }
 
 const DEFAULT_FILE = 'acceleration.glsl';
@@ -78,6 +80,10 @@ export function useSketchFile(
   opts: SketchFileOptions = {},
 ): SketchFile {
   const { file = DEFAULT_FILE, fallback, sessions, fnId } = opts;
+  const onFile = useRef(opts.onFile);
+  useEffect(() => {
+    onFile.current = opts.onFile;
+  });
   const key = `${name}/${file}`;
   const [loaded, setLoaded] = useState<LoadedDoc | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -133,6 +139,7 @@ export function useSketchFile(
         if (!d || d.kind === 'disk') present(t, t);
         else if (d.kind === 'draft') present(d.text, d.baseline);
         else present(d.text, d.baseline, d.disk);
+        if (fnId) onFile.current?.('load', fnId, t);
       },
       (e: unknown) => {
         if (live) setLoadError(errText(e));
@@ -179,6 +186,7 @@ export function useSketchFile(
           baseline.current = text;
           if (sessions && fnId) baselineIsFunctionSessions(sessions, fnId, text);
           flash({ kind: 'info', text: 'Saved' });
+          if (fnId) onFile.current?.('save', fnId, text);
         },
         (e: unknown) => flash({ kind: 'error', text: `Save failed: ${errText(e)}` }),
       );

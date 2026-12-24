@@ -48,6 +48,7 @@ import {
   AUTO_LOAD_STABLE_FRAMES,
   RESTORE_STABLE_FRAMES,
   startEngineService,
+  editorSources,
 } from './engine-service';
 import { createOutputSurfaces, attachOutputSurfaces, canvasOutputSurfaces } from './surfaces';
 import {
@@ -1490,6 +1491,18 @@ describe('engine service last-good restore (R401)', () => {
     await frames(s);
     expect(sent().slice(1)).toEqual([['materials/s.glsl', 'material.s', 'two']]);
     expect(s.service.materials()?.materials).toEqual([{ id: 'a', state: 'ok', shader: 's.glsl' }]);
+
+    // M2c: a window that connects learns the GLSL files
+    const editor = connectEditor(s.endpoint);
+    await tick();
+    expect(editor.last('material.files')).toEqual({ type: 'material.files', files: ['s.glsl'] });
+    // a restored material text is no unsaved draft (its file runs); one the editor applied is
+    const applied = new Map([
+      ['material.s', 'text'],
+      ['post.grade', 'g'],
+    ]);
+    expect(editorSources(applied, new Set())).toEqual({ 'post.grade': 'g' });
+    expect(editorSources(applied, new Set(['material.s']))).toEqual(Object.fromEntries(applied));
 
     // the start after a crash: skipped until its file changes
     const again = start({ sources: { 'material.s': 'one' }, restoring: true });

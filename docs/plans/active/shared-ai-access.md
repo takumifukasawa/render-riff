@@ -1,7 +1,7 @@
 # AI からの操作とチャットの共通化（render-riff / silverbox）
 
 - 作成: 2026-12-24
-- 状態: 確定（ユーザー、2026-12-24）。S1 を開始
+- 状態: 確定（ユーザー、2026-12-24）。S1 完了、次は S2
 - 関連: 決定 [0021](../../decisions/0021-ai-control-interface.md)、[0045](../../decisions/0045-ai-chat-panel.md)、silverbox の決定 0008（AI からの操作は MCP から始める）
 - 置き場: 共通パッケージのリポジトリができたら、仕様はそちらへ移し、ここには render-riff の作業だけを残す
 
@@ -105,8 +105,18 @@ S1 は render-riff だけでも価値がある（権限の宣言が無い問題�
 
 - 2026-12-24: 計画 r2 で確定し、S1 を始める（ユーザー）。
 - 2026-12-24: 公開先は推奨（公開リポジトリ + npm）を前提に進め、S2 で公開する直前にユーザーへ確かめる。
+- 2026-12-24（S1c）: AI からは `panic.mode` と `play.standalone` をプリセットでも Timeline の編集でも変えられないようにした。人が作ったトラックの再生は許可する（決定 0021 G）。
+
+## S2 で決めること・直すこと
+
+- `writesProject`（project.json を書く）と、起動情報の `projectRoot` / `worktreeRoot` は render-riff の考え方。silverbox に合う名前と、任意の項目にするかを決める。
+- Electron の配線（IPC の channel、送信元の確認、終了時の片付け）はアプリごとに約 30 行書く必要がある。共通の補助関数を置くかを決める。
+- `rr-mcp --call` の出力をパイプに流すと 64 KB で切れる（`tools/rr-mcp/src/run-cli.ts` の `process.exit` が書き込みの完了を待たない。S1 より前からある）。MCP としての動作には影響しない。移す前に再現テストを書いて直す。
 
 ## 進捗
 
 - 2026-12-24: アプリを調べ、下書き r1 を作成。
 - 2026-12-24: Fable のレビューを反映して r2。性質の宣言を組にした、「提案だけのツール」をパッケージ 2 側へ移した。レビューの「承認の中継は Claude だけ」は採らなかった。
+- 2026-12-24: S1a（`c4fde328`）: 全 42 メソッドに性質を宣言し、MCP の annotations と再送の判定もそこから作る。
+- 2026-12-24: S1b（`1bc0e6cf`）: 移すファイルの一覧は `apps/desktop/src/main/api/boundary.test.ts` の `REUSABLE_FILES`（22 ファイル）。ウィンドウ 1 つの仮のアプリが共通部分だけで動くことを `tools/rr-mcp/src/second-app.test.ts` で確かめる。受け口を閉じていても振り分けは動く。
+- 2026-12-24: S1c（`7083e725`）: 実機（使い捨てのプロジェクト）でプリセットと `timeline.apply` の拒否、ほかのトラックの編集と undo を確かめた。`panic.*` のトラックは以前から再生の対象外（RA2）で、Timeline から実際に届くのは `play.standalone` だけだった。
