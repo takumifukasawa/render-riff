@@ -235,6 +235,20 @@ describe('not-applied functions (F6-3)', () => {
     expect(await notAppliedProblems(applied, readWith('changed'), {})).toHaveLength(1);
   });
 
+  it('M2e: a material shader applied but not saved is reported with its file', async () => {
+    const applied = new Map([
+      ['material.tint', 'edited'],
+      ['material.blue', 'saved'],
+    ]);
+    const read = async (_dir: string, file: string) => {
+      if (file === 'acceleration.glsl') throw new Error('ENOENT');
+      return 'saved';
+    };
+    expect(await notAppliedProblems(applied, read, {})).toEqual([
+      expect.objectContaining({ functionId: 'material.tint', file: 'materials/tint.glsl' }),
+    ]);
+  });
+
   it('follows the project function file map', async () => {
     const applied = new Map([
       ['free-particles.acceleration', 'applied text'],
