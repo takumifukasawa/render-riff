@@ -1,12 +1,13 @@
 /**
  * M1b (plan f4-materials.md D2 / D6): the material rows of the Mesh section: Colour, Roughness,
- * Metallic, Emissive, and (M2b-3) one per param the material's shader declares. A row shows what
+ * Metallic, Emissive, Emissive Intensity, and (M2b-3) one per param the material's shader declares. A row shows what
  * the mesh is drawn with (`resolveMeshMaterial`: the material's value, else the entity's own) and edits the entity's own value: `data.color`, or
  * `data.params.<param>`. A row whose value is the entity's has the marks of the VFX override rows
  * (`OverrideBox`: hollow dot, bar at the left edge, pressed Menu) and "Revert to material value".
  * A drag, a typed value and a revert are one undo step each. Emissive is a linear HDR colour,
  * edited like a VFX colour: hex + intensity (`ColorInput`). A declared param has the field of its
- * type, with the VFX param rows' number steps (`numberFieldSpec`). A stored value the material does
+ * type, with the VFX param rows' number steps (`numberFieldSpec`); a vec3 marked `"ui": "color"` has
+ * Emissive's (M3e2, `isColourParam`). A stored value the material does
  * not take stays in the scene; its row says why it is ignored.
  *
  * M2b-3: `MeshMaterialRow` chooses the material: the files of `materials/` the output lists, or
@@ -15,6 +16,7 @@
 import { useRef, type ReactNode } from 'react';
 import {
   DEFAULT_MATERIAL_ID,
+  MAX_EMISSIVE_INTENSITY,
   meshMaterialId,
   meshParamProblem,
   resolveMeshMaterial,
@@ -47,6 +49,11 @@ import {
 } from './EntityRows';
 import {
   clearMeshValueEdit,
+  EMISSIVE_INTENSITY_TIP,
+  EMISSIVE_SCALE,
+  EMISSIVE_TIP,
+  fitColour,
+  isColourParam,
   materialOfMesh,
   meshParamEdit,
   meshParamOfRow,
@@ -92,12 +99,13 @@ function paramTarget(ctx: EntityRowCtx, name: string): FieldTarget {
   return { path: rolePath(ctx, ...edit.keys), wrap: edit.wrap };
 }
 
-type BuiltinRow = 'color' | 'roughness' | 'metallic' | 'emissive';
+type BuiltinRow = 'color' | 'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity';
 const LABELS: Readonly<Record<BuiltinRow, string>> = {
   color: 'Colour',
   roughness: 'Roughness',
   metallic: 'Metallic',
   emissive: 'Emissive',
+  emissiveIntensity: 'Emissive Intensity',
 };
 
 /** The marks and the Menu around a material value's field. */
@@ -193,8 +201,11 @@ function ColourRow({ ctx }: { ctx: EntityRowCtx }) {
   );
 }
 
-/** Roughness / Metallic: 0..1. */
-function UnitRow({ ctx, name }: { ctx: EntityRowCtx; name: 'roughness' | 'metallic' }) {
+/** The built-in numbers, from 0. */
+const NUMBER_MAX = { roughness: 1, metallic: 1, emissiveIntensity: MAX_EMISSIVE_INTENSITY };
+
+function NumberRow({ ctx, name }: { ctx: EntityRowCtx; name: keyof typeof NUMBER_MAX }) {
+  const max = NUMBER_MAX[name];
   return (
     <MeshValueBox ctx={ctx} name={name} label={LABELS[name]}>
       <div className="rr-slider">
@@ -202,11 +213,11 @@ function UnitRow({ ctx, name }: { ctx: EntityRowCtx; name: 'roughness' | 'metall
           ctx={ctx}
           path={rolePath(ctx, 'params', name)}
           value={valuesOf(ctx)[name]}
-          encode={(v) => Math.min(1, Math.max(0, v))}
+          encode={(v) => Math.min(max, Math.max(0, v))}
           target={() => paramTarget(ctx, name)}
           min={0}
-          max={1}
-          step={0.005}
+          max={max}
+          step={0.005 * max}
           precision={3}
           label={LABELS[name]}
           testId={`inspector-mesh-${name}`}
@@ -216,36 +227,58 @@ function UnitRow({ ctx, name }: { ctx: EntityRowCtx; name: 'roughness' | 'metall
   );
 }
 
-function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
+/** A linear colour: Emissive, or a declared param (`param`) marked as one. */
+function LinearColour(p: {
+  ctx: EntityRowCtx;
+  name: string;
+  label: string;
+  rgb: Rgb;
+  testId: string;
+  param?: MaterialParam;
+  intensity?: { label: string; tip: string };
+}) {
+  const { ctx, name, label, param } = p;
   const drag = useFieldDrag();
   const { store, entity } = ctx;
   /** Where the drag's values go: the target it began with, whatever the row shows since. */
   const atStart = useRef<FieldTarget | null>(null);
   return (
+    <ColorInput
+      rgb={p.rgb}
+      max={param?.max ?? undefined}
+      label={label}
+      intensity={p.intensity}
+      testId={p.testId}
+      disabled={fieldReadOnly(ctx, rolePath(ctx, 'params', name))}
+      edit={{
+        begin: () => {
+          const t = (atStart.current = paramTarget(ctx, name));
+          drag.begin(beginFieldDrag(store, entity.id, t.path, `Drag ${label}`, { shown: entity }));
+        },
+        move: (rgb) => drag.update(atStart.current?.wrap(fitColour(param, rgb))),
+        end: () => drag.end(),
+        cancel: () => drag.cancel(),
+        commit: (rgb) => {
+          const t = paramTarget(ctx, name);
+          setFieldValue(store, entity.id, t.path, t.wrap(fitColour(param, rgb)), `Set ${label}`, {
+            shown: entity,
+          });
+        },
+      }}
+    />
+  );
+}
+
+function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
+  return (
     <MeshValueBox ctx={ctx} name="emissive" label={LABELS.emissive}>
-      <ColorInput
-        rgb={valuesOf(ctx).emissive}
-        max={undefined}
+      <LinearColour
+        ctx={ctx}
+        name="emissive"
         label={LABELS.emissive}
+        rgb={valuesOf(ctx).emissive}
         testId="inspector-mesh-emissive"
-        disabled={fieldReadOnly(ctx, rolePath(ctx, 'params', 'emissive'))}
-        edit={{
-          begin: () => {
-            const t = (atStart.current = paramTarget(ctx, 'emissive'));
-            drag.begin(
-              beginFieldDrag(store, entity.id, t.path, 'Drag Emissive', { shown: entity }),
-            );
-          },
-          move: (rgb: Rgb) => drag.update(atStart.current?.wrap([...rgb])),
-          end: () => drag.end(),
-          cancel: () => drag.cancel(),
-          commit: (rgb: Rgb) => {
-            const t = paramTarget(ctx, 'emissive');
-            setFieldValue(store, entity.id, t.path, t.wrap([...rgb]), 'Set Emissive', {
-              shown: entity,
-            });
-          },
-        }}
+        intensity={EMISSIVE_SCALE}
       />
     </MeshValueBox>
   );
@@ -281,6 +314,17 @@ function ParamField({ ctx, param }: { ctx: EntityRowCtx; param: MaterialParam })
       />
     );
   const { step, precision } = numberFieldSpec({ type: type === 'int' ? 'int' : 'float', min, max });
+  if (typeof value === 'object' && isColourParam(param))
+    return (
+      <LinearColour
+        ctx={ctx}
+        name={name}
+        label={name}
+        rgb={value as unknown as Rgb}
+        testId={testId}
+        param={param}
+      />
+    );
   if (typeof value === 'object') {
     const stored = storedMeshValue(savedData(ctx), name);
     return (
@@ -342,10 +386,15 @@ export function MeshParamRow({ ctx, name }: { ctx: EntityRowCtx; name: string })
   );
 }
 
+const BUILTIN_TIPS: Readonly<Record<string, string>> = {
+  'mesh-emissive': EMISSIVE_TIP,
+  'mesh-emissiveIntensity': EMISSIVE_INTENSITY_TIP,
+};
+
 /** The tooltip of a mesh row's label: a declared param's doc, unit and range; why a value is ignored. */
 export function meshRowTip(ctx: EntityRowCtx, rowKey: string): string | undefined {
   const name = meshParamOfRow(rowKey);
-  if (name === null) return undefined;
+  if (name === null) return BUILTIN_TIPS[rowKey];
   const param = declaredParam(ctx, name);
   const ignored = ignoredReason(ctx, name);
   return (
@@ -425,12 +474,15 @@ const row = (name: BuiltinRow, keywords: string[], render: EntityRowRender): Mes
 export const MESH_MATERIAL_ROWS: readonly MeshRow[] = [
   row('color', ['color', 'albedo', 'rgb', 'material'], (ctx) => <ColourRow ctx={ctx} />),
   row('roughness', ['material', 'gloss', 'smoothness'], (ctx) => (
-    <UnitRow ctx={ctx} name="roughness" />
+    <NumberRow ctx={ctx} name="roughness" />
   )),
   row('metallic', ['material', 'metal', 'metalness'], (ctx) => (
-    <UnitRow ctx={ctx} name="metallic" />
+    <NumberRow ctx={ctx} name="metallic" />
   )),
   row('emissive', ['material', 'emission', 'glow', 'light', 'color'], (ctx) => (
     <EmissiveRow ctx={ctx} />
+  )),
+  row('emissiveIntensity', ['material', 'emission', 'glow', 'light', 'strength'], (ctx) => (
+    <NumberRow ctx={ctx} name="emissiveIntensity" />
   )),
 ];

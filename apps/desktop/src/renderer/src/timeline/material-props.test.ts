@@ -59,6 +59,7 @@ describe('a mesh and its material', () => {
       ['Mesh Roughness', 'params.roughness', 0],
       ['Mesh Metallic', 'params.metallic', 0],
       ['Mesh Emissive', 'params.emissive', 3],
+      ['Mesh Emissive Intensity', 'params.emissiveIntensity', 0],
     ];
     expect(offered()).toEqual(builtin);
     know();
@@ -72,7 +73,7 @@ describe('a mesh and its material', () => {
       (g) => g.id === 'mesh',
     )!;
     expect(group.items.map((i) => i.label)).toEqual([
-      ...['Colour', 'Roughness', 'Metallic', 'Emissive', 'uv', 'tint', 'n'],
+      ...['Colour', 'Roughness', 'Metallic', 'Emissive', 'Emissive Intensity', 'uv', 'tint', 'n'],
     ]);
   });
 

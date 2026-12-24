@@ -8,7 +8,10 @@ import type { MaterialTick } from './live';
 type File = { version: 1; id: string; shader?: string; values?: Record<string, unknown> };
 type Op = { op: 'set' | 'remove'; path: string[]; value?: unknown };
 
-const BUILTIN = { color: [0.8, 0.8, 0.8], roughness: 0.5, metallic: 0, emissive: [0, 0, 0] };
+const BUILTIN = {
+  ...{ color: [0.8, 0.8, 0.8], roughness: 0.5, metallic: 0 },
+  ...{ emissive: [0, 0, 0], emissiveIntensity: 1 },
+};
 
 export function createFakeOutput(files: Record<string, File>, params: ShaderApiParam[] = []) {
   const past = new Map<string, File[]>();

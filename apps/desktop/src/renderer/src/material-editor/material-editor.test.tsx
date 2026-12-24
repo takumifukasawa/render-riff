@@ -46,6 +46,8 @@ const PARAMS: ShaderApiParam[] = [
   { name: 'width', type: 'float', default: 0.1, min: 0, max: 1, doc: 'Stripe width.', unit: 'm' },
   { name: 'tint', type: 'vec4', default: [1, 1, 1, 1], doc: '' },
   { name: 'flip', type: 'bool', default: false, doc: '' },
+  { name: 'glow', type: 'vec3', default: [2, 0, 0], min: 0, max: 4, ui: 'color', doc: 'Glow.' },
+  { name: 'shift', type: 'vec3', default: [0, 0, 0], min: -1, max: 1, ui: 'color', doc: '' },
 ];
 const REPORT: MaterialsReport = { files: ['wash.glsl'], materials: [], project: ['wash', 'veil'] };
 
@@ -126,9 +128,10 @@ describe('what the screen shows', () => {
       ...host.querySelectorAll('[data-testid="inspector-section-material-values"] [data-row]'),
     ];
     expect(rows.map((r) => r.getAttribute('data-row'))).toEqual(
-      ['color', 'roughness', 'metallic', 'emissive', 'width', 'tint', 'flip', 'old'].map(
-        (n) => `material-${n}`,
-      ),
+      [
+        ...['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'],
+        ...['width', 'tint', 'flip', 'glow', 'shift', 'old'],
+      ].map((n) => `material-${n}`),
     );
     expect(now('material-roughness')).toBe(0.3);
     expect(now('material-param-width')).toBe(0.1);
@@ -229,6 +232,89 @@ describe('edits', () => {
     expect(fake.out.sent).toEqual([]);
     expect((el('material-roughness-menu') as HTMLButtonElement).disabled).toBe(true);
     expect((el('material-metallic-menu') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('M3e2: colours and the emissive intensity', () => {
+  const hexOf = (id: string) => el(`${id}-hex`) as HTMLInputElement;
+  async function typeHex(id: string, text: string) {
+    act(() => {
+      hexOf(id).focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        hexOf(id),
+        text,
+      );
+      hexOf(id).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    fire(`${id}-hex`, new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+  }
+
+  it('the mark makes a colour field: the file gets linear values, one undo step; Reset', async () => {
+    expect(hexOf('material-param-glow').value.toLowerCase()).toContain('ff0000');
+    expect(now('material-param-glow-intensity')).toBe(2);
+    await typeHex('material-param-glow', '#808080');
+    const glow = fake.out.files['wash']!.values!['glow'] as number[];
+    expect(glow).toHaveLength(3);
+    for (const v of glow) expect(v).toBeCloseTo(2 * 0.21586, 4);
+    expect(fake.out.live['material.wash.glow']).toEqual(glow);
+    expect(fake.out.labels).toEqual(['Set glow']);
+    act(() => el('material-param-glow-menu').click());
+    act(() => el('material-value-reset').click());
+    await settle();
+    expect(fake.out.files['wash']!.values).not.toHaveProperty('glow');
+    expect(hexOf('material-param-glow').value.toLowerCase()).toContain('ff0000');
+  });
+
+  it('a drag of the scale stops at the max; Esc gives back the live value', async () => {
+    setLive('glow', [0, 3, 0]);
+    drag('material-param-glow-intensity', -4000);
+    expect(fake.out.sent.at(-1)).toEqual({ id: 'material.wash.glow', value: [0, 4, 0] });
+    fire(
+      'material-param-glow-intensity',
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    await settle();
+    expect(fake.out.sent.at(-1)).toEqual({ id: 'material.wash.glow', value: [0, 3, 0] });
+    expect(fake.out.labels).toEqual([]);
+  });
+
+  it('a live colour stands beside the one of the file; a held one is read-only', () => {
+    setLive('glow', [0, 3, 0]);
+    expect(hexOf('material-param-glow').value.toLowerCase()).toContain('00ff00');
+    const file = el('material-param-glow-file').querySelector<HTMLElement>('.rr-swatch')!;
+    expect(file.getAttribute('aria-label')).toBe('Default: 2, 0, 0');
+    expect(file.style.background).toBe('rgb(255, 0, 0)');
+    fake.out.held = ['material.wash.glow'];
+    tick();
+    expect(hexOf('material-param-glow').disabled).toBe(true);
+  });
+
+  it('the swatch of an HDR file value has the hue of its hex, not a clipped one', async () => {
+    act(() => fake.out.put('wash', { version: 1, id: 'wash', values: { emissive: [4, 2, 0] } }));
+    await settle();
+    setLive('emissive', [0, 0, 1]);
+    const file = el('material-emissive-file').querySelector<HTMLElement>('.rr-swatch')!;
+    expect(file.style.background).toBe('rgb(255, 188, 0)');
+  });
+
+  it('a range that does not fit a colour keeps three numbers', () => {
+    expect(hexOf('material-param-shift')).toBeNull();
+    expect(now('material-param-shift-x')).toBe(0);
+  });
+
+  it('Emissive Intensity: a number up to 10, apart from the scale of the Emissive colour', async () => {
+    expect(now('material-emissiveIntensity')).toBe(1);
+    expect(el('material-emissiveIntensity').getAttribute('aria-valuemax')).toBe('10');
+    drag('material-emissiveIntensity', -8000);
+    fire('material-emissiveIntensity', pointer('pointerup', -8000));
+    await settle();
+    expect(fake.out.files['wash']!.values).toMatchObject({ emissiveIntensity: 10 });
+    expect(el('material-emissive-intensity').getAttribute('aria-label')).toBe(
+      'Emissive colour scale',
+    );
+    const tipOf = (id: string) => el(id).closest('[data-tip]')?.getAttribute('data-tip');
+    expect(tipOf('material-emissive-intensity')).toMatch(/Emissive Intensity/);
   });
 });
 

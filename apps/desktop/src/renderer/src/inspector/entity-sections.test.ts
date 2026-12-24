@@ -71,6 +71,7 @@ describe('component section registry', () => {
       'mesh-roughness', // M1b: the built-in material's values
       'mesh-metallic',
       'mesh-emissive',
+      'mesh-emissiveIntensity',
     ]);
   });
 
