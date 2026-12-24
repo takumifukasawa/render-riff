@@ -9,6 +9,9 @@
  * - The edits of one document run one at a time. A save goes through `sketch.replace` with the text
  *   that was read, so an outside edit in between is a refusal (`busy`, `data.reason: 'conflict'`)
  *   and never lost.
+ * - `subscribeFolderDocs` hears of every change of a document: a finished save (`get` then has its
+ *   `build`), a change made outside the app, seen by a call or by the folder watch
+ *   (`followFolderFile`), a file that is gone. The first read of a document is not a change.
  * - After a save the output is told (`saved`): the folder watch does not report the app's own
  *   writes. The answer then waits for `settle`, outside the queue.
  *
@@ -92,6 +95,9 @@ export type FolderDoc<T> = {
   build: FolderDocBuild | null;
 };
 
+/** M3b: document `name` changed; `rev` = the counter of the folder's documents. */
+export type FolderDocChange = { name: string; rev: number };
+
 export type FolderDocs<T> = {
   readonly family: FolderDocFamily<T>;
   readonly deps: FolderDocsDeps<T>;
@@ -99,6 +105,9 @@ export type FolderDocs<T> = {
   /** Grows with every change of a document or a file seen. */
   rev: number;
   readonly queues: Map<string, Promise<void>>;
+  readonly listeners: Set<(c: FolderDocChange) => void>;
+  /** The text of each document the listeners were last told of (null: gone). */
+  readonly told: Map<string, string | null>;
 };
 
 export type FolderDocStep = {
@@ -115,7 +124,40 @@ export function createFolderDocs<T>(
   family: FolderDocFamily<T>,
   deps: FolderDocsDeps<T>,
 ): FolderDocs<T> {
-  return { family, deps, docs: new Map(), rev: 0, queues: new Map() };
+  return {
+    family,
+    deps,
+    docs: new Map(),
+    rev: 0,
+    queues: new Map(),
+    listeners: new Set(),
+    told: new Map(),
+  };
+}
+
+/** M3b: called once per change of a document. Returns unsubscribe. */
+export function subscribeFolderDocs<T>(
+  self: FolderDocs<T>,
+  fn: (c: FolderDocChange) => void,
+): () => void {
+  self.listeners.add(fn);
+  return () => void self.listeners.delete(fn);
+}
+
+function tell<T>(self: FolderDocs<T>, name: string): void {
+  for (const fn of [...self.listeners]) {
+    try {
+      fn({ name, rev: self.rev });
+    } catch (e) {
+      console.warn(`[${self.family.api}] a change listener of ${name} threw: ${errorText(e)}`);
+    }
+  }
+}
+
+/** The text of document `name` is another one than the listeners know. */
+function tellText<T>(self: FolderDocs<T>, name: string): void {
+  self.told.set(name, self.docs.get(name)?.text ?? null);
+  tell(self, name);
 }
 
 type Any = FolderDocs<unknown>;
@@ -187,24 +229,29 @@ async function refresh<T>(self: FolderDocs<T>, name: string): Promise<FolderDoc<
   }
   let d = docs.get(name);
   if (text === null) {
-    if (docs.delete(name)) self.rev++;
+    if (docs.delete(name)) {
+      self.rev++;
+      tellText(self, name);
+    }
     return null;
   }
   if (d?.text === text) return d;
+  const known = d !== undefined;
   if (!d)
     docs.set(name, (d = { name, text, file: null, problem: null, history: null, build: null }));
   d.text = text;
   self.rev++;
   const r = family.parse(file, text);
-  if (!r.ok) {
+  if (r.ok) {
+    d.file = r.file;
+    d.problem = null;
+    if (d.history) takeoverDoc(d.history, r.file);
+    else d.history = createDocHistory({ doc: r.file });
+  } else {
     d.file = null;
     d.problem = r.error;
-    return d;
   }
-  d.file = r.file;
-  d.problem = null;
-  if (d.history) takeoverDoc(d.history, r.file);
-  else d.history = createDocHistory({ doc: r.file });
+  if (known) tellText(self, name);
   return d;
 }
 
@@ -224,9 +271,38 @@ export async function listFolderDocs<T>(self: FolderDocs<T>): Promise<FolderDoc<
   for (const gone of [...self.docs.keys()].filter((n) => !names.includes(n))) {
     self.docs.delete(gone);
     self.rev++;
+    tellText(self, gone);
   }
   const docs = await Promise.all(names.sort().map((n) => serial(self, n, () => refresh(self, n))));
   return docs.filter((d) => d !== null);
+}
+
+/**
+ * M3b: `file` of the folder was changed, created or deleted outside the app (the folder watch). A
+ * document: it is read now, and its listeners are told unless a call saw the change first. Another
+ * file (GLSL): every document that names it (`shaderOf`) changed.
+ */
+export async function followFolderFile<T>(
+  self: FolderDocs<T>,
+  file: string,
+  shaderOf: (doc: T) => string | undefined,
+): Promise<void> {
+  const name = self.family.nameOf(file);
+  if (name === null) {
+    for (const d of await listFolderDocs(self))
+      if (d.file !== null && shaderOf(d.file) === file) touchFolderDoc(self, d.name);
+    return;
+  }
+  await serial(self, name, async () => {
+    const d = await refresh(self, name);
+    if (self.told.get(name) !== (d?.text ?? null)) tellText(self, name);
+  });
+}
+
+/** M3b: what `get` says of document `name` changed although its file did not (its shader). */
+export function touchFolderDoc<T>(self: FolderDocs<T>, name: string): void {
+  self.rev++;
+  tell(self, name);
 }
 
 /** Document `name` as its file is now; refused when there is no such file. */
@@ -374,9 +450,15 @@ async function outcome<T>(
   };
 }
 
-type Saved<T> = { d: FolderDoc<T>; file: T; text: string; warnings: string[] };
-const finish = <T>(self: FolderDocs<T>, s: Saved<T>) =>
-  outcome(self, s.d, s.file, s.text, s.warnings);
+/** `wrote` false: the ops changed nothing. */
+type Saved<T> = { d: FolderDoc<T>; file: T; text: string; warnings: string[]; wrote: boolean };
+async function finish<T>(self: FolderDocs<T>, s: Saved<T>): Promise<FolderDocStep> {
+  try {
+    return await outcome(self, s.d, s.file, s.text, s.warnings);
+  } finally {
+    if (s.wrote) tellText(self, s.d.name);
+  }
+}
 
 /**
  * `<api>.apply`: the ops as ONE undo step. An op that does not apply is refused (`invalid`); a
@@ -406,7 +488,8 @@ export async function applyFolderDoc<T>(
         const done = applyDoc(d.history, ops, label);
         if (!done.ok) throw new Error(`${name}: the checked ops no longer apply`);
       });
-    return { d, file: c.file, text: d.text, warnings: c.warnings, n: pre.ops.length };
+    const n = pre.ops.length;
+    return { d, file: c.file, text: d.text, warnings: c.warnings, wrote: n > 0, n };
   });
   if (Array.isArray(r)) return { ...notValid(r), opCount: 0 };
   return { ...(await finish(self, r)), opCount: r.n };
@@ -436,7 +519,7 @@ export async function stepFolderDoc<T>(
     const c = await checkDoc(self, name, pre.doc, d.file);
     if (!c.ok) return c.errors;
     await save(self, d, c.file, () => void (dir === 'undo' ? undoDoc(h) : redoDoc(h)));
-    return { d, file: c.file, text: d.text, warnings: c.warnings };
+    return { d, file: c.file, text: d.text, warnings: c.warnings, wrote: true };
   });
   return Array.isArray(r) ? notValid(r) : finish(self, r);
 }
@@ -502,7 +585,7 @@ export async function createFolderDoc<T>(
     self.docs.set(name, d);
     self.rev++;
     deps.saved(file, text);
-    return { d, file: c.file, text, warnings: c.warnings };
+    return { d, file: c.file, text, warnings: c.warnings, wrote: true };
   });
   return { ...(await finish(self, r)), file: r.file };
 }
