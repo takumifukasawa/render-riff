@@ -71,7 +71,7 @@
 | M3c | D9 | ファイルを選ぶ → ドラッグで 2 個の mesh が同時に変わる → 離すと 1 回保存 → undo で戻る / Esc / 出力が未接続の表示 / 外部の変更に追従 / 選択中の改名と削除 / Timeline に focus があるときの Cmd+Z は timeline のまま / `design-ref.spec.ts` | M3a、M3b |
 | M3d | D10 | 既存のシーンの見た目が変わらない。MIDI で光る | M3a |
 | M3e-1 | D12 の reader と型（Rust） | int / float に付けると行つきのエラー。player が読める | なし |
-| M3e-2 | D12 の色見本 | mesh とマテリアルの両方の画面に出る | M3c、M3e-1 |
+| M3e-2 | D12 の色見本、`emissiveIntensity` の行 | mesh とマテリアルの両方の画面に出る | M3c、M3d、M3e-1 |
 
 並列: M3a、M3b、M3e-1。M3a と M3b はどちらも `host/engine-service.ts` を触るので、M3b は `host/output-boot.ts` 側の別ファイルに書き、呼び出し 1 行だけにする。マージは M3a が先。最後に最終レビュー 1 回と `harness check --full`。
 
@@ -89,3 +89,5 @@
 ## 決定ログ
 
 - 2026-12-24: 計画を確定。機械の負荷が高いので、M3a と M3b を並列で始め、M3e-1 はその後にする。
+- 2026-12-24: M3b（6846e508）、M3e-1（f49bd04f）、M3a（4777e25f）をマージ。`reschemaParamSet` が timeline の持つ値をファイルの値で上書きする不具合（ポストパスと VFX にもあった）を M3a で修正した。1000 個 × 16 マテリアルを毎フレーム動かしても p50 8.3 ms / p95 9.2 ms で静止時と同じだったので、部分的な詰め直しは入れない。
+- 2026-12-24: M3c と M3d を並列にする。`emissiveIntensity` の行（mesh とマテリアルの画面）は M3e-2 に移し、M3c と M3d が `inspector/` で重ならないようにした。`doc.call` の実機の e2e は M3c で確かめる。
