@@ -32,6 +32,7 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - An apply of `fieldUpdate` during a regrid answers `disposed` (`packages/field/src/field-pass.ts`); applying again works.
 - A material whose GLSL file is missing reads the folder again each time it is referenced again (`R/host/file-slots.ts`).
 - Player: a script's runtime error shows nothing on the page (`apps/player/src/failure-wiring.ts`); "The GPU device was lost" stays after the recovery (`boot.ts`); materials and SDF maps that only a script assigns at run time are not exported, and the report does not say so.
+- Switching the full pass off and on in an open view keeps its old feedback picture (`packages/render-graph/src/standard/full-pass.ts`); since FP1 a change between scenes with the pass on and off does this too, so a feedback shader can fade in an older picture. To repay: drop the history when the pass goes off.
 - Shader `time` is a 32-bit float of seconds: one step is 1.95 ms after 4.5 hours and 3.9 ms after 9.1 hours. Restart sets it to 0.
 
 ## 2026-12-25 Electron fuses are not set in the packaged app
