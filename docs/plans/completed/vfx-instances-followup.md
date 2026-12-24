@@ -40,3 +40,7 @@
 - 2026-12-23 VO1: Inspector では、エフェクトファイルで bind / 式の成分は live param でないので、色の行を作らず残りの成分を数値の行で出す。VFX パネルでは色の欄を使えない状態で出し、どの成分が原因かを示す。
 - 2026-12-23 VM1: 自分で割り当てた slot は、その entity だけを指す（同じ effect の別の entity には移らない）。既定の割り当ては今までどおり effect を動かす entity に付いていく。
 - 2026-12-23 VM1: VFX レーンの enum の param は宣言が `midi: false`（`packages/vfx/src/lane-params.ts`）なので候補に出さない。上の設計の「enum」はこの点だけ外した。iPhone リモートの既定のページ（`remote.json` が無いとき）は組み込みの既定の割り当てのまま。
+- 2026-12-24 VR1: Inspector の上書き済みの数値の行で、ダブルクリック / Backspace / Delete をメニューの「Revert to effect value」（Throttle は「Revert」）と同じ操作にする（ユーザー承認）。上書きのキーを scene から消し、1 undo。上書きの無い行では、live 値がずれていても何もしない（メニューの Revert も使えない状態）。R / G / B の行は保存の形が param ごとに 1 キーなので、その成分の上書きだけを消す。
+  - effect の値は `vfx.live` の答えに無い（上書きがあると宣言の default が上書きの値になる）ので、上書きのある entity を表示している間だけ Inspector が `vfx.get` で読む（`vfx-stack/effect-values.ts`）。落選: `vfx.live` に effect の値を足す（2 Hz の答えが大きくなり、出力側の変更も要る）。
+  - 表示中の値が effect の値と同じときは、vernia-ui が `onChange` を呼ばないので数値の欄からは消せない。メニューで消す。落選: `defaultValue` に NaN を渡して必ず呼ばせる（vernia-ui の仕様に無い使い方）。
+  - VFX パネルの Throttle は上書きではなく live 値を動かす行なので変えない。
