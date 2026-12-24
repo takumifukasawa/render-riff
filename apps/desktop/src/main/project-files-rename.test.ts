@@ -325,3 +325,97 @@ describe('G2a-2: renaming a custom module file rewrites the effect files naming 
     expect(existsSync(join(root, 'vfx', 'lift.glsl'))).toBe(true);
   });
 });
+
+describe('Rename in post/ (G5P4)', () => {
+  const file = (name: string) => join(root, 'post', name);
+  const json = (name: string) => JSON.parse(readFileSync(file(name), 'utf8')) as unknown;
+  const pass = (id: string, shader = 'lines.glsl') => ({ version: 1, id, shader, point: 'final' });
+  const write = (name: string, v: unknown) =>
+    writeFileSync(file(name), typeof v === 'string' ? v : JSON.stringify(v));
+  const slots = (targets: Record<string, string | null>) =>
+    writeFileSync(
+      join(root, 'project.json'),
+      serializeProjectFile({ name: 'P', settings: { midi: { targets } } }),
+    );
+  const temps = () => readdirSync(join(root, 'post')).filter((f) => f.endsWith('.tmp'));
+  beforeEach(() => {
+    mkdirSync(join(root, 'post'));
+    write('lines.glsl', '// glsl');
+    write('a.post.json', pass('a'));
+    write('ab.post.json', pass('ab'));
+    write('other.post.json', pass('other', 'other.glsl'));
+  });
+
+  it('a shader two post files use: both follow, the third is not written', async () => {
+    const before = readFileSync(file('other.post.json'), 'utf8');
+    const r = await renameItem(host, 'post/lines.glsl', 'scan.glsl');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: {
+        updated: [
+          { scene: 'post/a.post.json', count: 1 },
+          { scene: 'post/ab.post.json', count: 1 },
+        ],
+        failed: [],
+        notChecked: null,
+      },
+    });
+    expect(json('a.post.json')).toEqual(pass('a', 'scan.glsl'));
+    expect(json('ab.post.json')).toEqual(pass('ab', 'scan.glsl'));
+    expect(readFileSync(file('other.post.json'), 'utf8')).toBe(before);
+    expect(temps()).toEqual([]);
+  });
+
+  it('a post file: its id and the MIDI slots on its params follow, the windows are told', async () => {
+    slots({ 1: 'post.a.mix', 2: 'post.ab.mix', 3: null });
+    const told: unknown[] = [];
+    const h: FileOpsHost = { ...host, midiTargetsChanged: (t) => void told.push(t.overrides) };
+    const r = await renameItem(h, 'post/a.post.json', 'b.post.json');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: {
+        updated: [{ scene: 'post/b.post.json', count: 1 }],
+        midi: { slots: [1], problem: null },
+      },
+    });
+    expect(json('b.post.json')).toEqual(pass('b'));
+    expect(existsSync(file('a.post.json'))).toBe(false);
+    const want = { 1: 'post.b.mix', 2: 'post.ab.mix', 3: null };
+    expect(told).toEqual([want]);
+    const p = parseProjectFile(readFileSync(join(root, 'project.json'), 'utf8'));
+    expect(p.ok && p.project.settings).toEqual({ midi: { targets: want } });
+    expect(temps()).toEqual([]);
+  });
+
+  it('refused up front: a taken or unusable name, a broken post file, the folder', async () => {
+    write('bad.post.json', '{');
+    for (const [from, to] of [
+      ['post/a.post.json', 'ab.post.json'],
+      ['post/a.post.json', 'a b.post.json'],
+      ['post/a.post.json', 'a.json'],
+      ['post/bad.post.json', 'good.post.json'],
+      ['post/lines.glsl', 'grade.glsl'],
+      ['post', 'passes'],
+    ] as const)
+      expect(await renameItem(host, from, to), `${from} -> ${to}`).toMatchObject({ ok: false });
+    expect(json('a.post.json')).toEqual(pass('a'));
+    expect(existsSync(file('lines.glsl'))).toBe(true);
+    expect(temps()).toEqual([]);
+  });
+
+  it('a post file edited while the rename runs keeps the edit and is named', async () => {
+    const h: FileOpsHost = {
+      ...host,
+      commitFile: async (from, to) => {
+        write('ab.post.json', '{"edited": true}'); // while `a` is written
+        await rename(from, to);
+      },
+    };
+    const r = await renameItem(h, 'post/lines.glsl', 'scan.glsl');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { failed: [{ scene: 'post/ab.post.json', reason: expect.stringMatching(/changed/) }] },
+    });
+    expect(json('ab.post.json')).toEqual({ edited: true });
+  });
+});

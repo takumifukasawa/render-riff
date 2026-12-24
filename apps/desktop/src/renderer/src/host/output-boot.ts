@@ -8,6 +8,7 @@
  * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
  */
 import { bootOutputApi } from '../api/output/boot';
+import { createPostDocs } from '../api/output/post';
 import { bootVfxDocs } from '../stage3/vfx/vfx-docs-boot';
 import { readbackCanvas, tapCaptureService } from '../api/output/capture';
 import { appliedSceneSeq } from '../api/output/scene';
@@ -139,6 +140,16 @@ export function bootOutput(): void {
   // AI01 (decision 0021): answer the external API's calls routed to this window
   const engine = getEngine();
   const host = getAppHost();
+  // G5P4: the files of `post/` as documents (`post.*`)
+  const { sketch, compiler } = window.api ?? {};
+  const postDocs =
+    sketch && compiler
+      ? createPostDocs({
+          sketch,
+          compile: (req) => compiler.compile(req),
+          passes: () => service?.postPassesHandle() ?? null,
+        })
+      : null;
   bootOutputApi(
     {
       engine: () => engine.status,
@@ -153,6 +164,7 @@ export function bootOutput(): void {
       timeline: () => service?.timeline ?? null, // TL10
       // G1c: the effect files (`vfx.*`)
       vfx: vfxDocs,
+      post: () => postDocs,
       // F5-8: `params.*` over the remote's lookup, `remote.get`
       params: () => service?.apiParams() ?? null,
       remote: {

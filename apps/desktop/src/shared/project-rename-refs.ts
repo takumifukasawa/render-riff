@@ -246,7 +246,10 @@ export const refChangeNames = (changes: readonly RefChange[]): string[] => [
 
 /** What `main` tells the panel about the saved scenes after a Rename. */
 export type RenameRefsReport = {
-  /** Saved scenes (`scenes/<name>.scene.json`) rewritten, with how many references each. */
+  /**
+   * Saved scenes (`scenes/<name>.scene.json`) rewritten, with how many references each; an effect
+   * or a post file is named by its path.
+   */
   updated: { scene: string; count: number }[];
   /**
    * Scenes the editor holds open: main never writes them (the editor rewrites its own, as one
@@ -264,6 +267,12 @@ export type RenameRefsReport = {
    * `problem` = the map could not be written (they then follow for this session only).
    */
   functionFiles: { moved: string[]; problem: string | null };
+  /**
+   * G5P4: the MIDI slots whose param got a new id with the renamed post file (`project.json`
+   * `settings.midi.targets`); `problem` = they could not be written and drive nothing now.
+   * Absent: the rename changes no param id.
+   */
+  midi?: { slots: number[]; problem: string | null };
 };
 
 export type ProjectRenameResult =

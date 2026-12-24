@@ -8,6 +8,7 @@ import {
   postIdOfFile,
   postParamDecls,
   resolvePostValues,
+  serializePostFile,
   type PostFile,
   type PostFileDeclaration,
 } from './post-file';
@@ -182,5 +183,31 @@ describe('values against the declaration', () => {
       { id: 'range', offset: 6, fixed: 3 },
     ]);
     expect(() => defineParams('post.a', r.decls)).not.toThrow();
+  });
+
+  it('serialize: keys in a fixed order, absent ones stay absent, a newline at the end', () => {
+    const file: PostFile = {
+      values: { b: 1, a: [1, 2, 3] },
+      mix: 0.5,
+      enabled: false,
+      point: 'final',
+      shader: 's.glsl',
+      id: 'scan',
+      version: 1,
+    };
+    const text = serializePostFile(file);
+    expect(Object.keys(JSON.parse(text) as object)).toEqual([
+      'version',
+      'id',
+      'shader',
+      'point',
+      'enabled',
+      'mix',
+      'values',
+    ]);
+    expect(text.endsWith('}\n')).toBe(true);
+    const back = parsePostFile('scan.post.json', text);
+    expect(back).toEqual({ ok: true, file });
+    expect(back.ok && serializePostFile(back.file)).toBe(text);
   });
 });

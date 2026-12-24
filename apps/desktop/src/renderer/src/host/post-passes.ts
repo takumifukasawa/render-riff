@@ -146,6 +146,8 @@ type ShaderParams = {
   readonly compiled: Map<number, PostFileDeclaration>;
   /** The text of the latest compile (its diagnostics' positions). */
   text: string;
+  /** What its diagnostics say now. */
+  shown: readonly EditorDiagnostic[];
 };
 
 export type PostPassesDeps = FileSlotsDeps & {
@@ -192,7 +194,9 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     },
     onDiagnostics: (id, list) => {
       const file = postShaderFileOf(id);
-      d.onDiagnostics(id, withPositions(list, (file && shaders.get(file)?.text) ?? ''));
+      const shown = withPositions(list, (file && shaders.get(file)?.text) ?? '');
+      if (file) shaderOf(shaders, file).shown = shown;
+      d.onDiagnostics(id, shown);
     },
     onReleased: (id) => {
       const file = postShaderFileOf(id);
@@ -220,7 +224,11 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
 
 function shaderOf(shaders: Map<string, ShaderParams>, file: string): ShaderParams {
   let p = shaders.get(file);
-  if (!p) shaders.set(file, (p = { live: null, declaration: null, compiled: new Map(), text: '' }));
+  if (!p)
+    shaders.set(
+      file,
+      (p = { live: null, declaration: null, compiled: new Map(), text: '', shown: [] }),
+    );
   return p;
 }
 
@@ -251,11 +259,8 @@ export function watchPostPasses(self: PostPasses): () => void {
         if (postIdOfFile(f.file) !== null) takeFile(self, f.file, f.text, true);
       self.listed = true;
     },
-    onChange: (c) => {
-      if (c.kind === 'removed') return removedPostFile(self, c.file);
-      if (c.kind === 'added') self.gone.delete(c.file);
-      changedPostFile(self, c.file, c.text);
-    },
+    onChange: (c) =>
+      c.kind === 'removed' ? removedPostFile(self, c.file) : changedPostFile(self, c.file, c.text),
     onError: (message) => {
       console.warn(`[post] ${POST_DIR}/ is not watched: ${message}`);
       void readOnce(self);
@@ -281,7 +286,10 @@ async function readOnce(self: PostPasses): Promise<void> {
 /** `post/<file>` was created or changed (outside the app, or by the API after its own save). */
 export function changedPostFile(self: PostPasses, file: string, text: string): void {
   if (postIdOfFile(file) !== null) takeFile(self, file, text, false);
-  else changedFileSlot(self.slots, file, text);
+  else {
+    self.gone.delete(file); // it exists (again)
+    changedFileSlot(self.slots, file, text);
+  }
 }
 
 /** `post/<file>` was deleted: its pass goes at the next frame; a shader's picture stays. */
@@ -627,6 +635,49 @@ export function pendingPostPasses(self: PostPasses): string[] {
   const named = new Set<string>();
   for (const e of self.entries.values()) if (e.file && !e.gone) named.add(e.file.shader);
   return [...(self.listed ? [] : [`${POST_DIR}/`]), ...pendingFileSlots(self.slots, named)];
+}
+
+export type PostPassState = {
+  /**
+   * `pending`: a change of its files is not in the picture yet; `waiting`: over the limit;
+   * `failed`: its file, its shader or its draw fails (`errors`; what drew before may still draw).
+   */
+  state: 'pending' | 'waiting' | 'failed' | 'ready';
+  /** Of its shader's live pipeline (null: none yet). */
+  revision: number | null;
+  errors: string[];
+  /** Values that are ignored, params that cannot be live. */
+  warnings: string[];
+};
+
+/** G5P4: what became of the files of pass `id` (what the API answers after its own save). */
+export function statePostPass(self: PostPasses, id: string): PostPassState {
+  const none = { revision: null, errors: [], warnings: [] };
+  if (self.waiting.has(id)) return { ...none, state: 'waiting' };
+  const e = self.entries.get(id);
+  if (!e || e.gone) return { ...none, state: 'pending' };
+  const at = `${filePath(postFileName(id))}: `;
+  if (e.problem !== null) return { ...none, state: 'failed', errors: [at + e.problem] };
+  const { shader } = e.file!;
+  const slot = self.slots.slots.get(shader);
+  const revision = slot?.fragment.revision() ?? null;
+  const warnings = e.ignored.map((m) => at + m);
+  if (self.dirty || slot?.state === 'wait' || pendingFileSlots(self.slots, [shader]).length > 0)
+    return { state: 'pending', revision, errors: [], warnings };
+  const g = self.d.graph();
+  const threw = g ? graphErrors(g).filter((x) => x.pass === nameOf(e)) : [];
+  const shown = self.shaders.get(shader)?.shown ?? [];
+  const unread = shown.length > 0 ? undefined : self.slots.loadErrors.get(shader);
+  const errors = [
+    ...(unread === undefined ? [] : [`${filePath(shader)}: ${unread}`]),
+    ...shown.map(
+      (x) =>
+        `${filePath(shader)}${x.position ? `:${x.position.line}:${x.position.col}` : ''}: ${x.message}`,
+    ),
+    ...(e.blocked === null ? [] : [at + e.blocked]),
+    ...threw.map((x) => `${nameOf(e)}: ${x.message}`),
+  ];
+  return { state: errors.length > 0 ? 'failed' : 'ready', revision, errors, warnings };
 }
 
 export type PostPassInfo = {

@@ -1,7 +1,12 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { FunctionFiles } from '../shared/function-files';
-import type { FolderChange, FolderFile, SketchApi } from '../shared/preload-api';
+import type {
+  FolderChange,
+  FolderFile,
+  SketchApi,
+  SketchReplaceResult,
+} from '../shared/preload-api';
 
 export function createSketchApi(ipc: IpcRenderer): SketchApi {
   /** Subscriptions per folder: main has one watch per folder and window. */
@@ -12,6 +17,14 @@ export function createSketchApi(ipc: IpcRenderer): SketchApi {
     list: (name) => ipc.invoke(CHANNELS.sketchList, name) as Promise<string[]>,
     functionFiles: () => ipc.invoke(CHANNELS.sketchFunctionFiles) as Promise<FunctionFiles>,
     save: (name, text, file) => ipc.invoke(CHANNELS.sketchSave, name, text, file) as Promise<void>,
+    replace: (name, file, text, expected) =>
+      ipc.invoke(
+        CHANNELS.sketchReplace,
+        name,
+        file,
+        text,
+        expected,
+      ) as Promise<SketchReplaceResult>,
     onExternalChange: (cb) => {
       const listener = (
         _e: IpcRendererEvent,

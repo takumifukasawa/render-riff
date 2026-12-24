@@ -2,7 +2,8 @@
  * PB06 (decision 0016 Q124 rewrite), main side: a Rename in the Project panel rewrites the
  * references to the renamed file / folder in every SAVED scene (`scenes/*.scene.json`: SDF
  * objects' maps, Post Process Volumes' LUTs) and, G2a-2, in every effect file
- * (`vfx/*.vfx.json`: the custom module files its stacks name). The scenes the editor has open are never written
+ * (`vfx/*.vfx.json`: the custom module files its stacks name) and, G5P4, in the files of the document
+ * folders (`post/*.post.json`: their own `id`, their `shader`; shared/project-doc-folders.ts). The scenes the editor has open are never written
  * from here (the editor rewrites its own in memory as one undo step; `project-files-open-scene.ts`
  * says which those are).
  *
@@ -30,6 +31,12 @@ import {
 } from '@render-riff/scene';
 import './scene-registry'; // V6R01: the built-in extensions' scene types
 import {
+  DOC_FOLDERS,
+  renameInDoc,
+  touchesDocFolder,
+  type DocFolder,
+} from '../shared/project-doc-folders';
+import {
   noRenameRefs,
   renameEffectModuleRefs,
   renameRefChanges,
@@ -40,6 +47,7 @@ import {
   type RenameRefsReport,
 } from '../shared/project-rename-refs';
 import { assertRealInside, projectPath } from './project-root';
+import { listDocFiles, readDocFile } from './project-doc-files';
 import { MAX_SCANNED_SCENES, SCAN_DEADLINE_MS } from './project-files-refs';
 import { listSceneNames } from './scene-file';
 
@@ -49,8 +57,18 @@ export type RenameScanOptions = {
   now?: () => number;
 };
 
-/** `suffix`: the temp file's name after the scene file's (it sits beside the scene). */
-type Staged = { scene: string; count: number; tmp: string; suffix: string; file: string };
+/**
+ * `suffix`: the temp file's name after the scene file's (it sits beside the scene). `was`: the text
+ * the new one was made from; another text at the commit is an edit that must not be lost.
+ */
+type Staged = {
+  scene: string;
+  count: number;
+  tmp: string;
+  suffix: string;
+  file: string;
+  was?: string;
+};
 
 export type RenamePlan = {
   staged: Staged[];
@@ -145,6 +163,14 @@ export async function planSceneRewrites(
     return effects;
   }
   plan.staged.push(...effects.staged);
+  for (const f of DOC_FOLDERS) {
+    const docs = await planDocRewrites(root, f, item, unread);
+    if ('reason' in docs) {
+      await discard(plan.staged);
+      return docs;
+    }
+    plan.staged.push(...docs.staged);
+  }
   if (unread.length > 0) notes.unshift(`could not read ${unread.join(', ')}`);
   plan.notChecked = notes.length > 0 ? notes.join('; ') : null;
   return plan;
@@ -205,6 +231,51 @@ async function planEffectRewrites(
   return { staged };
 }
 
+/**
+ * G5P4: the documents of folder `f` that change with the rename (`renameInDoc`), staged like the
+ * scenes. The renamed document itself must be readable: its `id` has to follow.
+ */
+export async function planDocRewrites(
+  root: string,
+  f: DocFolder,
+  item: RenamedItem,
+  unread: string[],
+): Promise<{ staged: Staged[] } | { reason: string }> {
+  const staged: Staged[] = [];
+  if (!touchesDocFolder(f, item)) return { staged };
+  const refuse = async (reason: string) => {
+    await discard(staged);
+    return { reason };
+  };
+  for (const name of await listDocFiles(root, f)) {
+    const file = `${f.folder}/${name}`;
+    let was: string;
+    let doc: unknown;
+    try {
+      was = await readDocFile(root, f, name);
+      doc = JSON.parse(was);
+    } catch (e) {
+      if (file === item.from)
+        return refuse(`${file} could not be read (${errText(e)}): correct it first`);
+      unread.push(`${file} (${errText(e)})`);
+      continue;
+    }
+    const r = renameInDoc(f, name, doc, item);
+    if ('problem' in r) return refuse(`${file}: ${r.problem}`);
+    if (r.count === 0) continue;
+    const path = projectPath(root, f.folder, name);
+    const tmp = `${path}.${process.pid}.${++seq}.rename.tmp`;
+    const entry = { scene: file, count: r.count, tmp, suffix: tmp.slice(path.length), file, was };
+    staged.push(entry);
+    try {
+      await writeFile(tmp, `${JSON.stringify(r.doc, null, 2)}\n`, 'utf8');
+    } catch (e) {
+      return refuse(`${file} could not be prepared for ${item.to}: ${errText(e)}`);
+    }
+  }
+  return { staged };
+}
+
 /** Remove the staged temp files (the Rename was refused or failed). */
 export async function discard(staged: readonly Staged[]): Promise<void> {
   await Promise.all(staged.map((s) => rm(s.tmp, { force: true })));
@@ -226,15 +297,18 @@ export async function commitSceneRewrites(
   for (const s of plan.staged) {
     const moved = (p: string) => renamedPath(p, item) ?? p;
     const dest = projectPath(root, ...moved(s.file).split('/'));
+    const scene = s.scene.includes('/') ? moved(s.scene) : s.scene;
     // the temp file sits beside the scene: it moved with its folder when that was renamed
     const tmp = projectPath(root, ...moved(`${s.file}${s.suffix}`).split('/'));
     try {
       await assertRealInside(root, dest);
+      if (s.was !== undefined && (await readFile(dest, 'utf8')) !== s.was)
+        throw new Error('it changed during the rename');
       await commit(tmp, dest);
-      report.updated.push({ scene: s.scene, count: s.count });
+      report.updated.push({ scene, count: s.count });
     } catch (e) {
       await rm(tmp, { force: true }).catch(() => undefined);
-      report.failed.push({ scene: s.scene, reason: errText(e) });
+      report.failed.push({ scene, reason: errText(e) });
     }
   }
   return report;

@@ -69,6 +69,18 @@ export function assertSketchSave(name: unknown, text: unknown, file?: unknown): 
   assertSketchFile(file);
 }
 
+/** `sketch:replace` payload (G5P4): a named file, its new text, the text it must have now. */
+export function assertSketchReplace(
+  name: unknown,
+  file: unknown,
+  text: unknown,
+  expected: unknown,
+): void {
+  assertSketchSave(name, text, file);
+  if (file === undefined) throw new Error('invalid sketch file');
+  if (expected !== null) assertCode(expected, 'expected sketch text');
+}
+
 /**
  * Is this IPC sender frame the app's own page? `devUrl` is ELECTRON_RENDERER_URL (dev server);
  * `rendererFileUrl` is the file:// URL of the packaged renderer index.html.
