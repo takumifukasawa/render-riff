@@ -180,7 +180,11 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     });
     const declaration = { doc: null, params: [param('uv', 'vec2', 2), param('flip', 'bool', 1)] };
     const registry = {
-      materials: { revision: () => 0, of: () => ({ values: null, declaration }) },
+      materials: {
+        revision: () => 0,
+        declarations: () => 0,
+        of: () => ({ values: null, declaration }),
+      },
     };
     const mesh: ComponentItem = { id: 'M', type: 'mesh', data: { kind: 'cube' } };
     const plain = scene(ent('e1', 'Box', [mesh]));

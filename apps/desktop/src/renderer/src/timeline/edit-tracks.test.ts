@@ -409,7 +409,11 @@ describe('timeline add key at the playhead (D2)', () => {
         },
       ],
     };
-    registry.materials = { revision: () => 0, of: () => ({ values: null, declaration }) };
+    registry.materials = {
+      revision: () => 0,
+      declarations: () => 0,
+      of: () => ({ values: null, declaration }),
+    };
     const e = { id: 'm', name: 'm', transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] } };
     const data = { kind: 'cube', params: { tint: 7 } };
     const box = { ...e, components: [{ id: 'M', type: 'mesh', data }] } as never as Entity;

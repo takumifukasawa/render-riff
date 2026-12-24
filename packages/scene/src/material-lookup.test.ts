@@ -59,7 +59,11 @@ const UNKNOWN: MaterialAnswer = { values: null, declaration: null };
 function setup(byId: Record<string, MaterialAnswer>) {
   const registry: SceneRegistry = createSceneRegistry();
   let revision = 0;
-  registry.materials = { revision: () => revision, of: (id) => byId[id] ?? UNKNOWN };
+  registry.materials = {
+    revision: () => revision,
+    declarations: () => revision,
+    of: (id) => byId[id] ?? UNKNOWN,
+  };
   return {
     registry,
     change: (id: string, a: MaterialAnswer) => {

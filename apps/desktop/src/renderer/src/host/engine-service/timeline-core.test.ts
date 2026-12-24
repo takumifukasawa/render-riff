@@ -659,15 +659,21 @@ describe('M2b-3: the materials of the meshes', () => {
       ].map((p) => ({ ...p, min: null, max: null, unit: null, doc: '' })),
     };
     let revision = 1;
+    let declarations = 1;
     let now: { values: ReturnType<typeof resolveMaterialValues> | null; declaration: unknown } = {
       values: null,
       declaration: null,
     };
     const tell = (values: Record<string, unknown>) => {
+      if (now.declaration !== declaration) declarations++;
       now = { values: resolveMaterialValues(values, declaration), declaration };
       revision++;
     };
-    sceneRegistry.materials = { revision: () => revision, of: () => now as never };
+    sceneRegistry.materials = {
+      revision: () => revision,
+      declarations: () => declarations,
+      of: () => now as never,
+    };
     try {
       const a = asset(1000, 1, 9, 9);
       const curve = (a.tracks[0] as unknown as { clips: { curves: Record<string, unknown>[] }[] })
@@ -687,9 +693,12 @@ describe('M2b-3: the materials of the meshes', () => {
       tell({});
       t.run();
       expect(tint()).toEqual({ tint: [1, 9, 0] });
+      const { bound } = t.core.directors[0]!;
       tell({ tint: [2, 3, 4] });
       t.run();
       expect(tint()).toEqual({ tint: [2, 9, 4] });
+      // F4R: a value is read when the layer composes: nothing is bound again for it
+      expect(t.core.directors[0]!.bound).toBe(bound);
       expect(t.core.directors[0]!.bound!.fields[0]).toMatchObject({ size: 3 });
       expect(t.warnings).toEqual([]);
       t.play(false);

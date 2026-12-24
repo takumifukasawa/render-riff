@@ -330,6 +330,26 @@ describe('material files (M2b)', () => {
     expect(t.loads).toHaveLength(length);
   });
 
+  it('F4R: `declarations` moves with a declaration, not with a value', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl' }),
+      's.glsl': STRIPES,
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    const { source } = t.m;
+    const [revision, declarations] = [source.revision(), source.declarations()];
+    expect(declarations).toBeGreaterThan(0);
+    t.change('a.material.json', json('a', { shader: 's.glsl', values: { width: 3 } }));
+    await t.settle();
+    expect(t.of('a').values?.user?.get('width')).toBe(3);
+    expect(source.revision()).toBeGreaterThan(revision);
+    expect(source.declarations()).toBe(declarations);
+    t.change('s.glsl', '// params: width=0.7');
+    await t.settle();
+    expect(source.declarations()).toBeGreaterThan(declarations);
+  });
+
   it('F4R: a declared default outside its range is a warning of the material, the nearest value is used', async () => {
     const t = setup({
       'a.material.json': json('a', { shader: 's.glsl' }),

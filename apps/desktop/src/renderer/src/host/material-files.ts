@@ -35,6 +35,7 @@ import {
   type DroppedMeshParam,
   type MaterialDeclaration,
   type MaterialFile,
+  type MaterialLookup,
 } from '@render-riff/scene';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -169,7 +170,9 @@ export type Materials = {
   /** Something `refresh` looks at changed. */
   dirty: boolean;
   revision: number;
-  readonly source: MeshMaterialSource;
+  /** Bumped with `revision` when a declaration changed. */
+  declarations: number;
+  readonly source: MeshMaterialSource & Pick<MaterialLookup, 'declarations'>;
 };
 
 export type MaterialsDeps = FileSlotsDeps & {
@@ -221,8 +224,10 @@ export function createMaterials(d: MaterialsDeps): Materials {
     watching: Promise.resolve(),
     dirty: false,
     revision: 0,
+    declarations: 0,
     source: {
       revision: () => self.revision,
+      declarations: () => self.declarations,
       of: (id) => self.entries.get(id)?.now ?? UNKNOWN_MATERIAL,
       waiting: (id) => isWaitingMaterial(self, id),
       pipeline: (shader, device) => pipelineFileSlot(slots, shader, device),
@@ -649,6 +654,7 @@ function updateNow(self: Materials, e: MaterialEntry): boolean {
     const next =
       e.id === DEFAULT_MATERIAL_ID && e.state === 'missing' ? BUILTIN_MATERIAL : UNKNOWN_MATERIAL;
     if (e.now === next) return false;
+    if (e.now.declaration !== next.declaration) self.declarations++;
     e.now = next;
     return true;
   }
@@ -658,6 +664,7 @@ function updateNow(self: Materials, e: MaterialEntry): boolean {
   if (e.nowOf === e.live && e.now.declaration === declaration) return false;
   const dropped: DroppedMeshParam[] = [];
   const values = resolveMaterialValues(e.live.values ?? {}, declaration, dropped);
+  if (e.now.declaration !== declaration) self.declarations++;
   e.now = { shader: shader ?? null, values, declaration };
   e.nowOf = e.live;
   e.ignored = [

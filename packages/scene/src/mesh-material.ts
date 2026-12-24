@@ -139,6 +139,11 @@ export type MaterialAnswer = {
 export type MaterialLookup = {
   /** Changes when any answer of `of` may have changed. */
   readonly revision: () => number;
+  /**
+   * F4R: changes when a declaration may have changed, not with values alone. A timeline's binding is
+   * made from the declarations; the values are read when it composes.
+   */
+  readonly declarations: () => number;
   readonly of: (id: string) => MaterialAnswer;
 };
 
