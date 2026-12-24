@@ -27,7 +27,8 @@
  * Plain data + functions.
  */
 import { isAnimatableNumber, isPlainObject } from './checks';
-import { unstoredDataValue } from './mesh-material';
+import { curveDataValue, unstoredDataValue } from './mesh-material';
+import { sceneRegistry, type SceneRegistry } from './registry';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
 
 /** A field slot of a bound timeline (structural: `@render-riff/timeline`'s `TimelineFieldSlot`). */
@@ -298,13 +299,20 @@ export function timelineHeldWarning(who: string, id: string, field: string): str
 
 // ---- composition -------------------------------------------------------------------------------
 
+/** What a composition asks the registry: the materials of the meshes (their unstored values). */
+type Materials = Pick<SceneRegistry, 'materials'>;
+
 /** `below` (layers 1-3 of this frame) with the layer on top (`below` itself when nothing applies). */
-export function effectiveTimeline(below: Scene, layer: TimelineLayer | null): Scene {
+export function effectiveTimeline(
+  below: Scene,
+  layer: TimelineLayer | null,
+  registry: Materials = sceneRegistry,
+): Scene {
   if (!layer || (layer.held.size === 0 && layer.activations.size === 0)) return below;
   let out: Entity[] | null = null;
   for (let i = 0; i < below.entities.length; i++) {
     const e = below.entities[i]!;
-    const next = timelineEntity(e, layer);
+    const next = timelineEntity(e, layer, registry);
     if (next === e) continue;
     out ??= below.entities.slice();
     out[i] = next;
@@ -313,7 +321,11 @@ export function effectiveTimeline(below: Scene, layer: TimelineLayer | null): Sc
 }
 
 /** One entity with the layer on top (`e` itself when the layer has nothing for it). */
-export function timelineEntity(e: Entity, layer: TimelineLayer): Entity {
+export function timelineEntity(
+  e: Entity,
+  layer: TimelineLayer,
+  registry: Materials = sceneRegistry,
+): Entity {
   const fields = layer.byEntity.get(e.id);
   const active = layer.activations.get(e.id);
   let heldAny = false;
@@ -337,9 +349,10 @@ export function timelineEntity(e: Entity, layer: TimelineLayer): Entity {
       if (ci < 0) continue;
       const c = comps[ci]!;
       // M1c: a mesh value the entity does not store is the material's, not 0
-      const belowValue = readAt(c.data, f.keys) ?? unstoredDataValue(c.type, f.keys);
-      const v = f.tuple ? composeTuple(f, belowValue) : composeScalar(f, belowValue);
+      const belowValue = readAt(c.data, f.keys) ?? unstoredDataValue(c, f.keys, registry);
+      let v = f.tuple ? composeTuple(f, belowValue) : composeScalar(f, belowValue);
       if (v === undefined) continue;
+      if (typeof v === 'number') v = curveDataValue(c, f.keys, v, registry);
       if (comps === e.components) comps = comps.slice();
       comps[ci] = withData(c, setAt(c.data, f.keys, 0, v));
     }
@@ -430,8 +443,18 @@ export function createTimelineStack(): TimelineStack {
   return { layers: [createTimelineLayer()], base: 0, activationBase: 0 };
 }
 
-/** The stack's revision: bumped by every change of what any layer shows and by `setTimelineStackLayers`. */
-export function timelineStackRevision(stack: TimelineStack): number {
+/**
+ * The stack's revision: bumped by every change of what any layer shows, by `setTimelineStackLayers`
+ * and (M2b-3) by a change of the materials, whose values the layers compose over.
+ */
+export function timelineStackRevision(
+  stack: TimelineStack,
+  registry: Materials = sceneRegistry,
+): number {
+  return layersRevision(stack) + (registry.materials?.revision() ?? 0);
+}
+
+function layersRevision(stack: TimelineStack): number {
   let r = stack.base;
   for (const l of stack.layers) r += l.revision;
   return r;
@@ -451,7 +474,7 @@ export function setTimelineStackLayers(
 ): void {
   if (layers.length === stack.layers.length && layers.every((l, i) => l === stack.layers[i]))
     return;
-  const before = timelineStackRevision(stack);
+  const before = layersRevision(stack);
   const beforeActivation = timelineStackActivationRevision(stack);
   stack.layers = layers.slice();
   let sum = 0;

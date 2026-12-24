@@ -2,7 +2,7 @@
  * Timeline panel editing, tracks and keys at the playhead (TB7b, decision 0029 §7 / D2 / D4).
  *
  * - Track choices (the pickers' leaves, track-menus.ts): an entity's Transform position / rotation /
- *   scale, the numeric props of its schema-defined components, Activation; or a param the output
+ *   scale, the numeric props of its schema-defined components, a mesh's material values, Activation; or a param the output
  *   declares (`params.declared`). A new track binds the entity BY NAME (0028 §11: only the timeline is
  *   edited); a name several entities share is used anyway and the row shows red (D4).
  * - A new property / param track gets one clip over the whole timeline with one key per channel
@@ -13,10 +13,10 @@
  * Plain data + functions.
  */
 import {
+  sceneRegistry,
   unstoredDataValue,
   type ComponentItem,
   type Entity,
-  type PropMeta,
   type Scene,
   type SceneRegistry,
 } from '@render-riff/scene';
@@ -34,6 +34,7 @@ import {
   type TransformProperty,
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
+import { animatableProps } from './animatable-props';
 import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gesture';
 import { ensureClipAt } from './key-clip';
 import {
@@ -61,7 +62,7 @@ type TrackChoiceBase =
       /** `<type id>[#n]` (n-th component of the type, 0-based; no suffix for the first). */
       component: string;
       property: string;
-      /** Channels of a tuple prop (vec3 / colour 3); 0 = a single number. */
+      /** Channels of a tuple prop (a colour: 3); 0 = a single number. */
       channels: number;
     }
   | { id: string; label: string; kind: 'activation' }
@@ -84,9 +85,6 @@ export function componentAddresses(e: Entity): { item: ComponentItem; address: s
     return { item, address: n === 0 ? item.type : `${item.type}#${n}` };
   });
 }
-
-const numericChannels = (m: PropMeta): number | null =>
-  m.kind === 'number' ? 0 : m.kind === 'vec3' || m.kind === 'color' ? 3 : null;
 
 /**
  * The target a track writes, as one string (UX2: "the same track" = the same binding and the same
@@ -130,9 +128,8 @@ export function entityTrackChoices(
     property: t.property,
   }));
   for (const { item, address } of componentAddresses(e)) {
-    const def = registry.components.get(item.type);
-    for (const m of def?.props ?? []) {
-      const channels = numericChannels(m);
+    for (const m of animatableProps(registry, item)) {
+      const { channels } = m;
       if (channels === null || m.key === 'enabled') continue;
       out.push({
         id: `${address}/${m.key}`,
@@ -163,7 +160,11 @@ export const isKeyableParam = (p: DeclaredParam): boolean =>
   p.type === 'color';
 
 /** The scene value of a curve's target on an entity (null: no such field / not a value). */
-export function entityCurveValue(e: Entity, curve: CurveSpec): KeyValue | null {
+export function entityCurveValue(
+  e: Entity,
+  curve: CurveSpec,
+  registry: SceneRegistry = sceneRegistry,
+): KeyValue | null {
   const ch = curve.channel;
   if ('property' in curve && !('component' in curve)) {
     const prop = (curve as { property: string }).property;
@@ -184,7 +185,7 @@ export function entityCurveValue(e: Entity, curve: CurveSpec): KeyValue | null {
     v = (v as Record<string, unknown>)[part];
   }
   // M1c: a mesh value the entity does not store is the material's
-  v ??= unstoredDataValue(found.item.type, cc.property.split('.'));
+  v ??= unstoredDataValue(found.item, cc.property.split('.'), registry);
   if (ch !== undefined) v = Array.isArray(v) ? v[ch] : undefined;
   return typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : null;
 }

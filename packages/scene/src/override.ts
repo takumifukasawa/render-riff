@@ -252,7 +252,7 @@ export function writeOverride(
     const leaves =
       check && keys.length === 1
         ? [{ keys, value: check(keys[0]!, value, item) }]
-        : dataLeaves(base, writableData(item), keys, value);
+        : dataLeaves(base, writableData(item, registry), keys, value);
     const current = o.patch[id]?.components?.[cid]?.data ?? {};
     if (!check && def) {
       const merged = mergeOverrideData(item.data, withLeaves(current, leaves));

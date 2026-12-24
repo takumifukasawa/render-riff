@@ -61,7 +61,7 @@ export type RecordFieldBase =
 /** A recordable field and the part of it a scene path writes. */
 export type RecordField = {
   readonly base: RecordFieldBase;
-  /** 0: one number; 3: a tuple (one curve per channel). */
+  /** 0: one number; n: a tuple (one curve per channel). */
   readonly channels: number;
   /** The channel the path writes; undefined: the whole value. */
   readonly channel?: number;
@@ -106,11 +106,12 @@ export function recordableField(
   const nested = found.item.type === 'mesh' && path[3] === 'params' && typeof path[4] === 'string';
   const keys = nested ? [path[3], path[4] as string] : [path[3]];
   const key = keys.join('.');
-  const meta = animatableProp(registry, found.item.type, key);
+  const meta = animatableProp(registry, found.item, key);
+  if (!meta && nested)
+    return { problem: `the material of "${entity.name}" has no param "${keys[1]}"` };
   if (!meta) return { problem: `${found.item.type} has no prop "${key}" in its schema` };
   if (key === 'enabled') return { problem: '`enabled` is not recordable (use Activation)' };
-  const channels =
-    meta.kind === 'number' ? 0 : meta.kind === 'vec3' || meta.kind === 'color' ? 3 : null;
+  const { channels } = meta;
   if (channels === null) return { problem: `${meta.label} is not a number (only numbers record)` };
   const at = 3 + keys.length;
   const rest = path.length - at;
