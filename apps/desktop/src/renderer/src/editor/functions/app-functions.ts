@@ -25,20 +25,27 @@
  *   fragment id `map`): registered by the editor when the scene document references the file
  *   (`syncSdfMapFunctions`), applied on the engine side (host/sdf-maps.ts).
  *
+ * - `material.<name>` (M2c): one per GLSL file the materials in use name
+ *   (`sketches/materials/<name>.glsl`): the output, which reads the material files, tells the
+ *   editor the names (event `material.files`, `syncMaterialFunctions`); applied on the engine side
+ *   (host/material-files.ts). Its Save applies the text too (App.tsx).
+ *
  * Adding a function: build an `EditableFunction` and
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
-import { isSdfMapFile } from '@render-riff/scene';
+import { isMaterialShaderFile, isSdfMapFile } from '@render-riff/scene';
 import type { FunctionFiles } from '../../../../shared/function-files';
 import {
   effectModuleFiles,
+  materialShaderOfPath,
   renamedPath,
   sdfMapOfPath,
   vfxModuleFileOfPath,
   type RenamedItem,
 } from '../../../../shared/project-rename-refs';
 import type { ApplyOutcome } from '../../live/apply-controller';
+import type { EditorDiagnostic } from '../diagnostics';
 import {
   FREE_PARTICLES_FUNCTION_ID,
   VFX_MODULE_SKETCH,
@@ -47,6 +54,9 @@ import {
   freeParticlesFunction,
   isVfxModuleFile,
   mappedFunction,
+  materialFunction,
+  materialFunctionId,
+  materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
   sceneSurfaceFunction,
@@ -70,6 +80,7 @@ export {
   freeParticlesFunction,
   isVfxModuleFile,
   mappedFunction,
+  materialFunction,
   postFullPassFunction,
   postGradeFunction,
   sceneSurfaceFunction,
@@ -171,14 +182,66 @@ export function syncSdfMapFunctions(
 /** The route SDF map functions apply through (remembered from the scene sync; PB06 renames). */
 let sdfRoute: FunctionRoute | undefined;
 
+/**
+ * M2c: register a function for every material GLSL file in `files` not registered yet (names
+ * inside `materials/`, from the output's `material.files`). Files stay registered once seen, like
+ * the SDF maps. Returns the ids added.
+ */
+export function syncMaterialFunctions(
+  registry: FunctionRegistry,
+  files: Iterable<string>,
+  route?: FunctionRoute,
+): string[] {
+  if (route) materialRoute = route;
+  const added: string[] = [];
+  for (const file of files) {
+    if (!isMaterialShaderFile(file)) continue;
+    const id = materialFunctionId(file);
+    if (registry.fns.some((f) => f.id === id)) continue;
+    registerFunctionRegistry(registry, materialFunction(file, route));
+    added.push(id);
+  }
+  return added;
+}
+
+/**
+ * M2c: whether the editor applies the text of a file it saved / loaded by itself. The output runs a
+ * material's file as it is on disk but does not hear of the app's own writes: a save, and the load
+ * that created a missing file (its `Host` diagnostic: the output could not read it).
+ */
+export const materialFileApplies = (
+  event: 'load' | 'save',
+  id: string,
+  diagnostics: readonly EditorDiagnostic[],
+): boolean =>
+  materialShaderFileOf(id) !== null &&
+  (event === 'save' || diagnostics.some((d) => d.stage === 'Host'));
+
+/** The route material functions apply through (remembered from the sync; renames). */
+let materialRoute: FunctionRoute | undefined;
+
+/** The function of the file at `path` that takes the place of `id` (its file is its identity). */
+function renamedFileFunction(id: string, path: string): EditableFunction | null {
+  if (id.startsWith('sdf.')) {
+    const file = sdfMapOfPath(path);
+    return file === null ? null : sdfMapFunction(file, sdfRoute);
+  }
+  if (materialShaderFileOf(id) !== null) {
+    const file = materialShaderOfPath(path);
+    return file === null ? null : materialFunction(file, materialRoute);
+  }
+  const file = vfxModuleFileOfPath(path);
+  return file === null ? null : vfxModuleFunction(file, moduleRoute);
+}
+
 /** A function whose file followed a rename of the Project panel (for the status / Console). */
 export type FollowedFunction = { id: string; label: string; from: string; to: string };
 
 /**
  * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable
  * function whose file is it or inside it follows: a field / post / material function keeps
- * its id and reads / writes the new path; an SDF map or VFX module function (its id comes from the
- * file name) becomes the function of the new file, keeping its editor text, unsaved edits and place in the
+ * its id and reads / writes the new path; an SDF map, material or VFX module function (its id comes
+ * from the file name) becomes the function of the new file, keeping its editor text, unsaved edits and place in the
  * switcher. The Code tab then loads the new file; Save writes it (no refusal, no re-creation
  * under the old name). The caller checked `functionRenameProblem` first (a new path the sketch
  * IPC could not load never gets here).
@@ -194,10 +257,8 @@ export function followRenamedFunctions(
     const to = renamedPath(from, item);
     if (to === null) continue;
     if (fileIsIdentity(fn.id)) {
-      const sdf = fn.id.startsWith('sdf.');
-      const file = sdf ? sdfMapOfPath(to) : vfxModuleFileOfPath(to);
-      if (file === null) continue;
-      const next = sdf ? sdfMapFunction(file, sdfRoute) : vfxModuleFunction(file, moduleRoute);
+      const next = renamedFileFunction(fn.id, to);
+      if (next === null) continue;
       if (registry.fns.some((f) => f.id === next.id)) unregisterFunctionRegistry(registry, fn.id);
       else replaceFunctionRegistry(registry, fn.id, next);
       renamedFunctionSessions(sessions, fn.id, next.id);

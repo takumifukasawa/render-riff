@@ -92,6 +92,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
   const log: [string, string][] = [];
   const applied = new Map(Object.entries(o.restored ?? {}));
   const user = new Set<string>();
+  const shaders: string[][] = [];
   let clock = 0;
   let restored!: () => void;
   const ready = new Promise<void>((r) => (restored = r));
@@ -126,6 +127,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     onAutoApplied: (id, text) => void applied.set(id, text),
     onReleased: (id) => void applied.delete(id),
     now: () => clock,
+    onShaders: (files) => void shaders.push([...files]),
   });
   /** Frames until nothing is in flight. */
   const settle = async () => {
@@ -144,6 +146,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     log,
     applied,
     user,
+    shaders,
     settle,
     restored,
     advance: (ms: number) => void (clock += ms),
@@ -260,7 +263,7 @@ describe('material files (M2b)', () => {
     expect(t.of('a').values?.user?.get('width')).toBe(0.5);
   });
 
-  it('a GLSL edit that does not compile keeps pipeline and params; the message has the line', async () => {
+  it('a GLSL edit that does not compile keeps pipeline and params; the diagnostic has range and line', async () => {
     const t = setup({ 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES });
     syncMaterials(t.m, ['a']);
     await t.settle();
@@ -270,7 +273,13 @@ describe('material files (M2b)', () => {
     expect(t.m.source.pipeline('s.glsl', t.gpu.device!)).toBe(pipeline);
     expect(t.of('a').values?.user?.has('width')).toBe(true);
     expect(t.diags.get('material.s')).toEqual([
-      expect.objectContaining({ path: 'materials/s.glsl', message: 'line 3: nope', range: null }),
+      expect.objectContaining({
+        path: 'materials/s.glsl',
+        message: 'nope',
+        range: { from: 20, to: 26 },
+        // for a window that does not hold the file's text
+        position: { line: 3, col: 1 },
+      }),
     ]);
     // the fix: the new declaration comes with the new pipeline
     t.change('s.glsl', '// params: other=1');
@@ -293,10 +302,28 @@ describe('material files (M2b)', () => {
     await t.settle();
     expect(t.of('a')).toMatchObject({ shader: 's.glsl' });
     expect(t.of('a').values?.user?.get('width')).toBe(1);
-    expect(t.messages('material.bad')).toEqual(['line 1: nope']);
+    expect(t.messages('material.bad')).toEqual(['nope']);
     t.change('bad.glsl', 'ok now');
     await t.settle();
     expect(t.of('a')).toMatchObject({ shader: 'bad.glsl', values: { roughness: 1 } });
+  });
+
+  it('M2c: the GLSL files the materials in use name are told on a change only', async () => {
+    const t = setup({
+      'a.material.json': json('a', { shader: 's.glsl' }),
+      'b.material.json': json('b', { shader: 'gone.glsl' }),
+      's.glsl': STRIPES,
+    });
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.shaders).toEqual([['s.glsl']]);
+    syncMaterials(t.m, ['a', 'b']);
+    await t.settle();
+    // a missing file too: opening it in the Code tab creates it
+    expect(t.shaders).toEqual([['s.glsl'], ['gone.glsl', 's.glsl']]);
+    syncMaterials(t.m, []);
+    await t.settle();
+    expect(t.shaders.at(-1)).toEqual([]);
   });
 
   it('a missing GLSL file is reported once and read again when a material names it anew', async () => {

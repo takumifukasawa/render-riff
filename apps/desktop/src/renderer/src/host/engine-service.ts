@@ -396,6 +396,18 @@ const isSdfMapId = (id: string): boolean => sdfMapFileOf(id) !== null;
 /** Functions that run in a file-backed slot (file-slots.ts): SDF maps, material shaders (M2b). */
 const isFileSlotId = (id: string): boolean => isSdfMapId(id) || materialShaderFileOf(id) !== null;
 
+/**
+ * The running texts the editor shows (as unsaved drafts where they differ from the file). M2c: a
+ * material's is left out unless the editor applied it: the file on disk wins over the restored one.
+ */
+export const editorSources = (
+  applied: ReadonlyMap<string, string>,
+  userApplied: ReadonlySet<string>,
+): Record<string, string> =>
+  Object.fromEntries(
+    [...applied].filter(([id]) => materialShaderFileOf(id) === null || userApplied.has(id)),
+  );
+
 /** Slot meters in the editor: at most this often (ms). */
 const MIDI_STATE_MS = 33;
 
@@ -646,6 +658,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // M2b: the material files the scene's meshes name, and one pipeline per GLSL file those name
   // (function ids `material.<name>`). The file on disk wins over the restored last-good text, which
   // stays when the file's does not compile.
+  let materialShaders: string[] = [];
+  const emitMaterialShaders = () =>
+    endpoint.emit({ type: 'material.files', files: materialShaders });
   const materials = slotDeps
     ? createMaterials({
         ...slotDeps,
@@ -654,6 +669,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         onReleased: (id) => {
           ctx.applied.delete(id);
           ctx.userApplied.delete(id);
+        },
+        onShaders: (files) => {
+          materialShaders = [...files];
+          emitMaterialShaders();
         },
       })
     : null;
@@ -1659,7 +1678,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // --- connect snapshot (T411): a window that (re)connects gets the current state ---------------
   const emitSources = () =>
-    endpoint.emit({ type: 'sources.current', sources: Object.fromEntries(ctx.applied) });
+    endpoint.emit({
+      type: 'sources.current',
+      sources: editorSources(ctx.applied, ctx.userApplied),
+    });
   endpoint.onConnect(() => {
     endpoint.emit({ type: 'engine.status', status: getStatusEngine(engine) });
     endpoint.emit({ type: 'stage3.open', open: ctx.stage3Open });
@@ -1669,6 +1691,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitMidi();
     remoteFeed?.snapshot(); // F5-7
     emitSources();
+    emitMaterialShaders();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
     if (scriptProject) endpoint.emit({ type: 'scripts.state', ...scriptProject.state }); // SB02

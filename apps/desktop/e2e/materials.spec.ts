@@ -142,8 +142,12 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
     write('tint.glsl', TINT.replace('vec3(glow)', 'undefinedName'));
     await expect
       .poll(async () => (await diagnostics('material.tint'))[0]?.message, { timeout: 15_000 })
-      .toMatch(/^line 9: .*undefinedName/);
-    expect((await diagnostics('material.tint'))[0]!.path).toBe('materials/tint.glsl');
+      .toMatch(/undefinedName/);
+    // the editor never opened the file: the diagnostic has the line itself
+    expect((await diagnostics('material.tint'))[0]).toMatchObject({
+      path: 'materials/tint.glsl',
+      position: { line: 9 },
+    });
     await page.waitForTimeout(300);
     expect(await albedo('green')).toEqual([0, 1, 1]);
     // the fix is picked up too

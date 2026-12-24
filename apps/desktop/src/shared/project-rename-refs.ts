@@ -13,9 +13,11 @@
  * anything is renamed.
  */
 import {
+  MATERIALS_DIR,
   POST_LUT_PATH_ID,
   POST_PROCESS_ACTOR,
   SDF_MAP_SKETCH,
+  isMaterialShaderFile,
   isSdfMapFile,
   postFieldPath,
   postFieldRaw,
@@ -56,6 +58,14 @@ export function sdfMapOfPath(path: string): string | null {
   if (!path.startsWith(prefix)) return null;
   const file = path.slice(prefix.length);
   return isSdfMapFile(file) ? file : null;
+}
+
+/** M2c: `materials/<name>.glsl` (a material's shader); returns the file name, or null. */
+export function materialShaderOfPath(path: string): string | null {
+  const prefix = `${MATERIALS_DIR}/`;
+  if (!path.startsWith(prefix)) return null;
+  const file = path.slice(prefix.length);
+  return isMaterialShaderFile(file) ? file : null;
 }
 
 /** G2a-2: the folder of the effect files and their custom module files. */
@@ -259,10 +269,18 @@ export const noRenameRefs = (): RenameRefsReport => ({
   functionFiles: { moved: [], problem: null },
 });
 
+/** The functions whose file is their identity: the folder it must stay in. */
+const FILE_FUNCTIONS = [
+  { prefix: 'sdf.', folder: SDF_MAP_SKETCH, fileOf: sdfMapOfPath },
+  { prefix: 'vfxModule.', folder: VFX_FOLDER, fileOf: vfxModuleFileOfPath },
+  { prefix: 'material.', folder: MATERIALS_DIR, fileOf: materialShaderOfPath },
+] as const;
+
 /**
  * The editable functions' files (field / post / material / SDF map / VFX module): whether the new
  * name still loads (`isSketchFilePath`). Returns why not (the first function), or null. `sdf.*`
- * functions need `sdf/<name>.glsl`, `vfxModule.*` functions (G2a-2) `vfx/<name>.glsl`.
+ * functions need `sdf/<name>.glsl`, `vfxModule.*` functions (G2a-2) `vfx/<name>.glsl`, `material.*`
+ * functions (M2c) `materials/<name>.glsl`.
  */
 export function functionRenameProblem(
   item: RenamedItem,
@@ -275,20 +293,12 @@ export function functionRenameProblem(
     // PB07: the free-particles function's file is not in the project's function file map
     if (f.id === FREE_PARTICLES_FILE_ID)
       return `${path} is the file of ${f.label}: it cannot be renamed (the app always reads it there)`;
-    const ok = f.id.startsWith('sdf.')
-      ? sdfMapOfPath(to) !== null
-      : f.id.startsWith('vfxModule.')
-        ? vfxModuleFileOfPath(to) !== null
-        : isSketchFilePath(to) && to.endsWith('.glsl');
-    const dir = f.id.startsWith('sdf.')
-      ? 'sdf/'
-      : f.id.startsWith('vfxModule.')
-        ? 'vfx/'
-        : '<folder>/';
+    const own = FILE_FUNCTIONS.find((x) => f.id.startsWith(x.prefix));
+    const ok = own ? own.fileOf(to) !== null : isSketchFilePath(to) && to.endsWith('.glsl');
     if (!ok)
       return (
         `${path} is the file of ${f.label}: its new path ${to} could not be loaded ` +
-        `(${dir}<letters, digits, _ or ->.glsl)`
+        `(${own?.folder ?? '<folder>'}/<letters, digits, _ or ->.glsl)`
       );
   }
   return null;

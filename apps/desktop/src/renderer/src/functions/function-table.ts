@@ -12,7 +12,12 @@ import {
   DEFAULT_SURFACE_GLSL,
   DEFAULT_VFX_MODULE_GLSL,
 } from '@render-riff/features';
-import { isMaterialShaderFile, isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
+import {
+  isMaterialShaderFile,
+  isSdfMapFile,
+  MATERIALS_DIR,
+  SDF_MAP_SKETCH,
+} from '@render-riff/scene';
 import { MATERIAL_FRAGMENT_PREFIX } from '../../../shared/compiler-protocol';
 import { sanitizeFunctionFiles, type FunctionFiles } from '../../../shared/function-files';
 import { vfxModuleFileOfPath } from '../../../shared/project-rename-refs';
@@ -238,6 +243,24 @@ export function sdfMapFunction(file: string, route?: FunctionRoute): EditableFun
     sketch: SDF_MAP_SKETCH,
     file,
     defaultText: () => DEFAULT_SDF_MAP_GLSL,
+    apply: route ? (text) => route(id, text) : QUEUED,
+  };
+}
+
+/**
+ * M2c: a material's GLSL file `sketches/materials/<file>` (fragment id = the function id, template
+ * `fragmentMaterial`), applied on the engine side (host/material-files.ts). New files start from
+ * `DEFAULT_SURFACE_GLSL` (the material's values as they are).
+ */
+export function materialFunction(file: string, route?: FunctionRoute): EditableFunction {
+  const id = materialFunctionId(file);
+  return {
+    id,
+    label: `Material · ${file.replace(/\.glsl$/, '')}`,
+    group: 'Material',
+    sketch: MATERIALS_DIR,
+    file,
+    defaultText: () => DEFAULT_SURFACE_GLSL,
     apply: route ? (text) => route(id, text) : QUEUED,
   };
 }

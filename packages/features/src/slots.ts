@@ -88,5 +88,6 @@ export function slotOfFunctionId(id: string): SlotId | undefined {
   if (Object.hasOwn(FUNCTION_SLOTS, id)) return FUNCTION_SLOTS[id];
   if (/^vfxModule\.[^./]+$/.test(id)) return 'vfx.customModule';
   if (/^sdf\.[^./]+$/.test(id)) return 'sdf.map';
+  if (/^material\.[^./]+$/.test(id)) return 'surface';
   return undefined;
 }
