@@ -1,6 +1,6 @@
 # VFX の式を広げる（local の参照、公開 param、値の表、共通関数）
 
-状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a〜VX1c、VX3a、VX3b は実装済み、最終レビュー中（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
+状態: 設計確定（2026-12-23、下書き → Fable のレビュー → ユーザーの回答）。VX1a〜VX1c、VX3a、VX3b と最終レビューの修正（VXR）は済み、ユーザーの試用待ち（2026-12-24）。関連: 決定 [0043](../../decisions/0043-f4-effect-stacks.md) #3 / #4 / #5 / #11、[f4-node-graph.md](f4-node-graph.md) の G2b と G6。
 
 ## 目的
 
@@ -140,3 +140,5 @@ VX1b と VX3a は触るファイルが重ならないので並列にできる。
 - 2026-12-24: VX1b を取り込んだ（`e467cff3`）。MIDI の割り当てと、書き出した player での `Value` を e2e で確かめた。統合後の検査は pass=20 fail=1 skipped=4。落ちたのは `design-ref.spec.ts` の Mesh の Inspector で、M1a の形の選択欄が基準画像に入っていないため（M1b で更新する）。VX3b-2 で、編集が拒否されたことの表示と、`params` の無い module を続けて編集すると 2 回目が拒否される件も直す。
 - 2026-12-24: VX3b-1（`3ac322f9`）と VX1c（`aa6ad64b`）を取り込んだ。VX1c の後の検査は pass=20 fail=1 skipped=4。落ちたのは `vfx-lane-swap.spec.ts` の時間の上限で、値の表を入れる前のコードと交互に 5 回ずつ回して、遅くなっていないことを確かめた（docs/tech-debt.md）。
 - 2026-12-24: VX3b-2 を取り込んだ（`c852ccbf`）。タスクの検査は pass=21 fail=0 skipped=4。死んだ粒子の行、NaN、`unsupported` / `failed`、Stage 3 を閉じた状態、リンク切れ、続けた 2 回の編集は unit test だけで、実際の lane では確かめていない。表を開いたときの `rafMs` は、負荷の低いときに測り直す。
+- 2026-12-24: 最終レビュー（仕様と完結性、並行性と寿命の 2 観点）を 1 回行った。指摘は 9 件（高 0、中 3、低 6）で、全部直した（VXR、`400e9d5d`）。中の 3 件: 送信待ちの編集が別の effect の編集で置き換わる、編集が Undo を追い越して消える、`range` を外すと割り当て済みの MIDI の slot が何も言わずに効かなくなる。`vfx.apply` の `warnings` はパネルに出ていなかったので、下端の行に出すようにした。
+- 2026-12-24: `harness check --full`（`99d69881`）は pass=24 fail=1 skipped=0。落ちたのは e2e の 4 件（scene-helpers-engine、scene-open、scene-outline-engine、scene-render）で、検査中の 09:29〜09:53 に Mac がスリープしていた。`3f5c7c0a` で 4 件を回し直して全部通った。VXR の検査は pass=21 fail=0 skipped=4。
