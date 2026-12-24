@@ -28,7 +28,7 @@ import { createSceneSync, linkSceneSync } from '../scene/scene-sync';
 import { createSceneMirror, snapshotSceneMirror } from '../scene/scene-mirror';
 import { apiLog, consoleRead } from './editor/console';
 import { absoluteFile, diagnosticsGet } from './editor/diagnostics';
-import { lineColAt } from '../functions/diagnostics';
+import { lineColAt } from '../../../shared/line-col';
 import { selectionGet } from './editor/document';
 import { parseSceneApplyParams, sceneApply, sceneGetAuthored, sceneKeep } from './editor/scene';
 import { sceneGetRuntime, appliedSceneSeq } from './output/scene';

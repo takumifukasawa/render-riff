@@ -34,7 +34,7 @@ import {
 } from '@render-riff/scene';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
-import { lineColAt } from '../functions/diagnostics';
+import { lineColAt } from '../../../shared/line-col';
 import { materialFunctionId, materialShaderFileOf } from '../functions/function-table';
 import type { ApplyOutcome } from '../live/apply-controller';
 import {

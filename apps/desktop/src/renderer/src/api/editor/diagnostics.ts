@@ -6,7 +6,7 @@
  */
 import type { DiagnosticsGetResult, GlslDiagnostic } from '../../../../shared/api/methods-document';
 import type { EditorDiagnostic } from '../../editor/diagnostics';
-import { lineColAt } from '../../functions/diagnostics';
+import { lineColAt } from '../../../../shared/line-col';
 import type { FunctionRegistry } from '../../editor/functions/registry';
 import { absoluteFile } from '../../functions/function-table';
 import {

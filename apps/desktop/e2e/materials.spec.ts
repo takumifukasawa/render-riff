@@ -323,8 +323,18 @@ test('M2c: an edited scene.surface file is the default material after the open; 
     expect(readFileSync(file('project.json'), 'utf8')).toBe(before);
     expect(existsSync(file('materials/skin-2.glsl'))).toBe(false);
     // the web player export does not take materials yet (M2e), and does not fail on them
-    const check = await run.client.result<{ ok: boolean; problems: unknown[] }>('export.check', {});
-    expect(check.ok, JSON.stringify(check.problems)).toBe(true);
+    const check = await run.client.result<{ problems: Record<string, unknown> }>(
+      'export.check',
+      {},
+    );
+    // `player`: the web player is not built for this spec
+    expect(check.problems).toMatchObject({
+      scene: [],
+      missing: [],
+      refused: [],
+      shaders: [],
+      scripts: [],
+    });
   } finally {
     await run.app.close().catch(() => {});
     for (const d of [dir, ...apiDirs]) rmSync(d, { recursive: true, force: true });
