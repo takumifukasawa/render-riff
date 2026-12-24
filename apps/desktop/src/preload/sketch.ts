@@ -1,9 +1,11 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { FunctionFiles } from '../shared/function-files';
-import type { SketchApi } from '../shared/preload-api';
+import type { FolderChange, FolderFile, SketchApi } from '../shared/preload-api';
 
 export function createSketchApi(ipc: IpcRenderer): SketchApi {
+  /** Subscriptions per folder: main has one watch per folder and window. */
+  const folders = new Map<string, number>();
   return {
     load: (name, file, fallback) =>
       ipc.invoke(CHANNELS.sketchLoad, name, file, fallback) as Promise<string>,
@@ -19,6 +21,49 @@ export function createSketchApi(ipc: IpcRenderer): SketchApi {
       return () => {
         ipc.removeListener(CHANNELS.sketchExternalChange, listener);
       };
+    },
+    watchFolder: (folder, on) => {
+      // the answer and the changes may arrive in either order: changes wait for the answer, and
+      // those it includes already (`seq`) are dropped
+      let from: number | null = null;
+      let early: { seq: number; change: FolderChange }[] = [];
+      let open = true;
+      const listener = (_e: IpcRendererEvent, m: { seq: number; change: FolderChange }) => {
+        if (m.change.folder !== folder) return;
+        if (from === null) early.push(m);
+        else if (m.seq > from) on.onChange(m.change);
+      };
+      const close = () => {
+        if (!open) return;
+        open = false;
+        ipc.removeListener(CHANNELS.sketchFolderChange, listener);
+        const left = (folders.get(folder) ?? 1) - 1;
+        folders.set(folder, left);
+        if (left === 0) void ipc.invoke(CHANNELS.sketchUnwatchFolder, folder).catch(() => {});
+      };
+      ipc.on(CHANNELS.sketchFolderChange, listener);
+      folders.set(folder, (folders.get(folder) ?? 0) + 1);
+      (
+        ipc.invoke(CHANNELS.sketchWatchFolder, folder) as Promise<{
+          seq: number;
+          files: FolderFile[];
+        }>
+      ).then(
+        (r) => {
+          if (!open) return;
+          from = r.seq;
+          const held = early;
+          early = [];
+          on.onFiles(r.files);
+          for (const m of held) if (open && m.seq > r.seq) on.onChange(m.change);
+        },
+        (e: unknown) => {
+          if (!open) return;
+          close();
+          on.onError?.(e instanceof Error ? e.message : String(e));
+        },
+      );
+      return close;
     },
   };
 }

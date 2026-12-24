@@ -115,6 +115,7 @@ describe('RX1 pendingShaders', () => {
     functionFiles: async () => ({}),
     save: async () => {},
     onExternalChange: () => () => {},
+    watchFolder: () => () => {},
   });
 
   it('names the files being read, and an effect no frame has asked for yet', async () => {

@@ -1,6 +1,7 @@
 /**
  * Per-renderer caps on watched non-default sketch files. Each (name, file) pair costs one OS
  * watcher + listener, and a hostile / buggy renderer could otherwise open them without bound.
+ * G5P3a: a watched folder (folder-watch.ts) costs one toward the same cap and its files none.
  * Pure (no electron import) so it is unit-testable.
  */
 import { MATERIALS_DIR } from '@render-riff/scene';
@@ -9,8 +10,10 @@ import { SKETCH_FILE } from './sketch-files';
 const EFFECT_FILE_SUFFIX = '.vfx.json';
 /** The project's effect folder (packages/vfx `VFX_EFFECTS_DIR`). */
 const VFX_DIR = 'vfx';
+/** The user post passes (plan post-passes.md: up to 34 files). */
+const POST_DIR = 'post';
 /** Folders whose files count toward the per-renderer cap only. */
-const UNCAPPED_DIRS: ReadonlySet<string> = new Set([VFX_DIR, MATERIALS_DIR]);
+const UNCAPPED_DIRS: ReadonlySet<string> = new Set([VFX_DIR, MATERIALS_DIR, POST_DIR]);
 
 /** Max distinct watched (name, file) pairs per renderer. */
 export const MAX_WATCHED_PAIRS_PER_RENDERER = 64;
@@ -19,12 +22,15 @@ export const MAX_FILES_PER_SKETCH = 16;
 export type WatchLimits = {
   readonly pairs: Set<string>;
   readonly perSketch: Map<string, number>;
+  /** Folders watched as a whole. */
+  readonly folders: Set<string>;
 };
 
 export function createWatchLimits(): WatchLimits {
   const self: WatchLimits = {
     pairs: new Set<string>(),
     perSketch: new Map<string, number>(),
+    folders: new Set<string>(),
   };
   return self;
 }
@@ -33,11 +39,15 @@ export function hasWatchLimits(self: WatchLimits, name: string, file: string): b
   return self.pairs.has(`${name}/${file}`);
 }
 
+function checkTotal(self: WatchLimits): void {
+  if (self.pairs.size + self.folders.size >= MAX_WATCHED_PAIRS_PER_RENDERER)
+    throw new Error(`sketch: too many watched files (max ${MAX_WATCHED_PAIRS_PER_RENDERER})`);
+}
+
 /** Throws when adding (name, file) would pass a cap. Does not record anything. */
 export function checkWatchLimits(self: WatchLimits, name: string, file: string): void {
-  if (hasWatchLimits(self, name, file)) return;
-  if (self.pairs.size >= MAX_WATCHED_PAIRS_PER_RENDERER)
-    throw new Error(`sketch: too many watched files (max ${MAX_WATCHED_PAIRS_PER_RENDERER})`);
+  if (self.folders.has(name) || hasWatchLimits(self, name, file)) return;
+  checkTotal(self);
   // G1c: effect files (`vfx/<id>.vfx.json`) count toward the per-renderer cap only: a project may
   // hold more effects than a sketch holds editable functions
   // G2a: so do the custom module files next to them (`vfx/<name>.glsl`)
@@ -50,13 +60,34 @@ export function checkWatchLimits(self: WatchLimits, name: string, file: string):
     throw new Error(`sketch ${name}: too many files (max ${MAX_FILES_PER_SKETCH})`);
 }
 
-/** Record (name, file); throws as `check`. Returns false if it was already recorded. */
+/**
+ * Record (name, file); throws as `check`. Returns false if it needs no watch of its own: it was
+ * recorded already, or its folder is watched.
+ */
 export function addWatchLimits(self: WatchLimits, name: string, file: string): boolean {
-  if (hasWatchLimits(self, name, file)) return false;
+  if (self.folders.has(name) || hasWatchLimits(self, name, file)) return false;
   checkWatchLimits(self, name, file);
   self.pairs.add(`${name}/${file}`);
   self.perSketch.set(name, (self.perSketch.get(name) ?? 0) + 1);
   return true;
+}
+
+/**
+ * Record a watch of the whole folder `name`; throws when the cap is reached. The files of the folder
+ * recorded before are given up: their `<name>/<file>` keys are returned (their watches must end).
+ */
+export function addFolderWatchLimits(self: WatchLimits, name: string): string[] {
+  if (self.folders.has(name)) return [];
+  const freed = [...self.pairs].filter((k) => k.startsWith(`${name}/`));
+  if (freed.length === 0) checkTotal(self);
+  for (const k of freed) self.pairs.delete(k);
+  self.perSketch.delete(name);
+  self.folders.add(name);
+  return freed;
+}
+
+export function removeFolderWatchLimits(self: WatchLimits, name: string): void {
+  self.folders.delete(name);
 }
 
 /**

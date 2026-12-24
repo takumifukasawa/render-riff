@@ -4,9 +4,11 @@ import {
   MAX_FILES_PER_SKETCH,
   MAX_WATCHED_PAIRS_PER_RENDERER,
   createWatchLimits,
+  addFolderWatchLimits,
   addWatchLimits,
   checkWatchLimits,
   isWatchedSketchFile,
+  removeFolderWatchLimits,
 } from './sketch-watch-limits';
 
 describe('WatchLimits', () => {
@@ -93,5 +95,33 @@ describe('material files vs the caps (M2b)', () => {
     expect([...w.pairs]).toEqual(before);
     // a reload of a file watched already still works
     expect(addWatchLimits(w, 'sdf', 'm0.glsl')).toBe(false);
+  });
+});
+
+describe('watched folders (G5P3a)', () => {
+  it('materials/ and post/ with 34 files each cost 2 and leave room for the SDF and VFX files', () => {
+    const w = createWatchLimits();
+    addFolderWatchLimits(w, 'materials');
+    addFolderWatchLimits(w, 'post');
+    for (const folder of ['materials', 'post'])
+      for (let i = 0; i < 34; i++) expect(addWatchLimits(w, folder, `m${i}.glsl`)).toBe(false);
+    for (let i = 0; i < MAX_SDF_MAP_FILES; i++) addWatchLimits(w, 'sdf', `m${i}.glsl`);
+    const vfx = MAX_WATCHED_PAIRS_PER_RENDERER - 2 - MAX_SDF_MAP_FILES;
+    for (let i = 0; i < vfx; i++) addWatchLimits(w, 'vfx', `m${i}.glsl`);
+    expect(() => addWatchLimits(w, 'vfx', 'extra.glsl')).toThrow(/too many watched files/);
+    checkWatchLimits(w, 'materials', 'late.glsl'); // still free
+  });
+
+  it('takes over the pairs of files read before, and gives its own back', () => {
+    const w = createWatchLimits();
+    for (let i = 0; i < MAX_WATCHED_PAIRS_PER_RENDERER - 1; i++)
+      addWatchLimits(w, 'vfx', `m${i}.glsl`);
+    addWatchLimits(w, 'materials', 'a.glsl');
+    expect(() => addFolderWatchLimits(w, 'post')).toThrow(/too many watched files/);
+    expect(addFolderWatchLimits(w, 'materials')).toEqual(['materials/a.glsl']);
+    expect(addFolderWatchLimits(w, 'materials')).toEqual([]);
+    expect(() => addFolderWatchLimits(w, 'post')).toThrow(/too many watched files/);
+    removeFolderWatchLimits(w, 'materials');
+    expect(addFolderWatchLimits(w, 'post')).toEqual([]);
   });
 });

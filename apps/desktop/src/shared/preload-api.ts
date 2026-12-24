@@ -64,6 +64,21 @@ export interface TimelineFilesApi {
   create(name: string, opts?: TimelineCreateOptions): Promise<TimelineWriteResult>;
 }
 
+/** G5P3a: the project folders `SketchApi.watchFolder` takes. */
+export type WatchedFolder = 'materials' | 'post';
+export type FolderFile = { file: string; text: string };
+export type FolderChange =
+  | { folder: WatchedFolder; file: string; kind: 'added' | 'changed'; text: string }
+  | { folder: WatchedFolder; file: string; kind: 'removed' };
+export type FolderWatchHandlers = {
+  /** Called once, first: the files the folder has now (sorted; [] when there is no folder). */
+  onFiles(files: FolderFile[]): void;
+  /** Every difference after that, made outside this app. */
+  onChange(change: FolderChange): void;
+  /** Instead of `onFiles`: the folder cannot be watched; nothing else is called. */
+  onError?(message: string): void;
+};
+
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
   /**
@@ -82,9 +97,17 @@ export interface SketchApi {
   save(name: string, text: string, file?: string): Promise<void>;
   /**
    * Fires when a loaded file changes on disk outside this app (`file` is absent for the default
-   * `acceleration.glsl`). Returns an unsubscribe function.
+   * `acceleration.glsl`), except in a folder this window watches (`watchFolder`). Returns an unsubscribe function.
    */
   onExternalChange(cb: (change: { name: string; file?: string; text: string }) => void): () => void;
+  /**
+   * G5P3a: watch a whole project folder, whether it exists yet or not: `*.glsl` and
+   * `*.material.json` of `materials/`, `*.post.json` of `post/`. An atomic save is one `changed`; a
+   * `save` of this app (either window) is not reported, a new file made by one included. While this
+   * window watches a folder, `onExternalChange` says nothing about the files it loads from it.
+   * Returns an unsubscribe function.
+   */
+  watchFolder(folder: WatchedFolder, on: FolderWatchHandlers): () => void;
 }
 
 export interface CaptureApi {

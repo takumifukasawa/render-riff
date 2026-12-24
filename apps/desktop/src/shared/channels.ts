@@ -7,6 +7,10 @@ export const CHANNELS = {
   /** PB07: both windows, the project's function file map (project.json). */
   sketchFunctionFiles: 'sketch:function-files',
   sketchExternalChange: 'sketch:external-change',
+  /** G5P3a: both windows, watch a whole project folder (answers its files) / stop / one change. */
+  sketchWatchFolder: 'sketch:watch-folder',
+  sketchUnwatchFolder: 'sketch:unwatch-folder',
+  sketchFolderChange: 'sketch:folder-change',
   /** G1c: both windows, the file names of a sketch folder. */
   sketchList: 'sketch:list',
   /** Last-good persistence (T410): load / save `<userData>/last-good.json`. */
