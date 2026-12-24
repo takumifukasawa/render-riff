@@ -1,8 +1,8 @@
 {
-  "harness_version": "2.17.0",
+  "harness_version": "2.17.1",
   "source": "https://github.com/takumifukasawa/agent-harness.git",
   "source_ref": "main",
-  "source_commit": "4cc27d60bff55573bc94f6d7dd86c15b89253f60",
+  "source_commit": "690307ffe55fcb7cb72a81e7602d9175ca65aa9a",
   "installed_at": "2026-12-24",
   "agents": "claude,codex",
   "files": [
@@ -43,10 +43,10 @@
     {"path":"docs/rules/README.md","src":"docs-template/rules/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/spec/README.md","src":"docs-template/spec/README.md","ownership":"seed","sha256":"-","source_sha256":"-"},
     {"path":"docs/tech-debt.md","src":"docs-template/tech-debt.md","ownership":"seed","sha256":"-","source_sha256":"-"},
-    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"b65c45e864e7e6678206ea36cde176ffabb8bae2","source_sha256":"-"},
+    {"path":"AGENTS.md","src":"AGENTS.core.md","ownership":"merge","sha256":"fbe7f1311113805c9f7b5fe9ed726e45836543a4","source_sha256":"-"},
     {"path":"CLAUDE.md","src":"adapters/claude/CLAUDE.md.template","ownership":"managed","sha256":"fcaf5d8406e36b729c4fb77c017027bc2d5eab1e","source_sha256":""},
     {"path":".harness/adapters/claude.settings.fragment.json","src":"adapters/claude/settings.fragment.json","ownership":"managed","sha256":"42eda135e1057bc604bd6c003d7cbbabf03e6869","source_sha256":""},
-    {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"1f7e54b1fdf95992c439be3ea2f11697a5270e11","source_sha256":""},
+    {"path":".harness/scripts/push-gate.sh","src":"adapters/claude/push-gate.sh","ownership":"managed","sha256":"01f642848b5e2e2d3fc135d4ce9d78bf5d762383","source_sha256":""},
     {"path":".harness/scripts/stop-gate.sh","src":"adapters/claude/stop-gate.sh","ownership":"managed","sha256":"603a3a18661d862b2ddd3894e369596cd5bcfcc3","source_sha256":""},
     {"path":".claude/agents/implementer.md","src":"docs-template/roles/implementer.md","ownership":"generated","sha256":"6365f1c7e21b0094d17f661d695ae1bd41add590","source_sha256":"79a4a4104490b0cfc66134e6008548a9e3996b9c"},
     {"path":".claude/agents/reviewer.md","src":"docs-template/roles/reviewer.md","ownership":"generated","sha256":"1e2baec0768b2b3f02b281fbf48e96a38d8cd53d","source_sha256":"8ce7658a4d82d774b1768e8188664bff5a5f2257"},
