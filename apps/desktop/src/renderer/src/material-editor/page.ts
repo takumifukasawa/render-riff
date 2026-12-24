@@ -13,9 +13,11 @@ import {
   createDocEditStore,
   openDocEdit,
   subscribeDocEdit,
+  type DocDrag,
   type DocEditDeps,
   type DocEditStore,
   type DocPreview,
+  type DocValue,
 } from '../doc-edit/store';
 import { onEngineLink } from '../host/editor-boot';
 import { getEngineClient, latestEvent, subscribeLatest } from '../host/engine-client';
@@ -31,9 +33,12 @@ import { panelPresence, subscribePanelPresence } from '../shell/panel-presence';
 import {
   liveWrites,
   noteFileValues,
+  noteLiveParams,
   pageMaterialLive,
+  sameMaterialValue,
   settleMaterialLive,
   tickMaterialLive,
+  type LiveField,
   type LiveNumberOrVector,
   type MaterialLive,
 } from './live';
@@ -48,17 +53,25 @@ export function createMaterialEdit(
   warn: (message: string) => void = () => {},
   now: () => number = Date.now,
 ): MaterialEditStore {
-  const field = (d: { name: string; field: string }) =>
-    // (the preview of another document can only end: the declaration of a vec4 is then not at hand)
-    liveFieldNamed(s.state.copy?.name === d.name ? s.state.copy : null, d.field);
-  const write = (d: { name: string; field: string }, value: unknown) => {
-    for (const w of liveWrites(live, d.name, field(d), value as LiveNumberOrVector))
+  /**
+   * What each drag moves (its declaration as the drag began) and the live ids it wrote. It can end
+   * with another document shown, or on a new link before the first tick: neither is at hand then.
+   */
+  const drags = new WeakMap<Readonly<DocDrag>, { field: LiveField; wrote: Set<string> }>();
+  const write = (d: Readonly<DocDrag>, value: DocValue) => {
+    const { field, wrote } = drags.get(d)!;
+    for (const w of liveWrites(live, d.name, field, value as LiveNumberOrVector, wrote)) {
+      wrote.add(w.id);
       client.send({ type: 'param.set', ...w });
+    }
   };
-  const settle = (d: { name: string; field: string }, value: unknown) =>
-    settleMaterialLive(live, d.name, field(d), value as LiveNumberOrVector, now());
+  const settle = (d: Readonly<DocDrag>, value: DocValue) => {
+    const { field, wrote } = drags.get(d)!;
+    settleMaterialLive(live, d.name, field, value as LiveNumberOrVector, now(), wrote);
+  };
   const preview: DocPreview = {
-    begin: () => {},
+    begin: (d) =>
+      void drags.set(d, { field: liveFieldNamed(s.state.copy, d.field), wrote: new Set() }),
     move: (d) => write(d, d.value),
     end: (d) => settle(d, d.value),
     cancel: (d) => {
@@ -67,12 +80,13 @@ export function createMaterialEdit(
     },
   };
   const s: MaterialEditStore = createDocEditStore(
-    MATERIAL_DOC,
+    { ...MATERIAL_DOC, same: sameMaterialValue },
     { ...engineDocIo(client, 'material'), warn },
     preview,
   );
   subscribeDocEdit(s, () => {
     const { copy } = s.state;
+    if (copy?.params) noteLiveParams(live, copy.name, copy.params);
     if (copy?.values) noteFileValues(live, 'doc', copy.name, copy.values);
   });
   return s;
@@ -112,8 +126,10 @@ export function pageMaterialEdit(): MaterialEditStore {
   const tick = () => tickMaterialLive(live, latestEvent('hud.tick')?.engine ?? null, Date.now());
   subscribeLatest('hud.tick', tick);
   subscribeLatest('material.files', () => {
-    for (const m of latestEvent('material.files')?.materials ?? [])
+    for (const m of latestEvent('material.files')?.materials ?? []) {
+      if (m.declaration) noteLiveParams(live, m.id, m.declaration.params);
       noteFileValues(live, 'report', m.id, m.values);
+    }
   });
   onEngineLink((up) => {
     if (!up) tickMaterialLive(live, null, Date.now());

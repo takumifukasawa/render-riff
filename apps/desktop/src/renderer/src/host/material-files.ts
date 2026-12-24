@@ -87,6 +87,7 @@ import {
 } from './material-live';
 import { reportMisnamed } from './misnamed-files';
 import type { PostParams } from './post-params';
+import { shaderErrors } from './material-shader-errors';
 import type { MaterialInfo, MaterialsReport } from './protocol/material-report';
 
 /** `MAX_MATERIAL_FILES` named ones + `default` (the scene's cap does not count it). */
@@ -221,7 +222,12 @@ export function createMaterials(d: MaterialsDeps): Materials {
     onDiagnostics: (id, list) => {
       const file = materialShaderFileOf(id);
       const shown = withPositions(list, (file && params.get(file)?.text) ?? '');
-      if (file) paramsOf(params, file).shown = shown;
+      if (file) {
+        const p = paramsOf(params, file);
+        // a compile that failed changes nothing else the editor is told of
+        if (p.shown.length > 0 || shown.length > 0) self.dirty = true;
+        p.shown = shown;
+      }
       d.onDiagnostics(id, shown);
     },
     onReleased: (id) => {
@@ -527,6 +533,7 @@ function reportGoneShaders(self: Materials): void {
       if (self.slots.loadErrors.has(file)) continue; // said so already: it never was read
       const message = 'the file is gone: its last version is used until it comes back';
       self.slots.loadErrors.set(file, message);
+      self.dirty = true; // the editor is told
       self.d.onDiagnostics(s.id, [hostDiagnostic(file, message)]);
       continue;
     }
@@ -620,20 +627,27 @@ function tellChange(self: Materials): void {
   const project = [...self.folder].sort();
   const used = [...self.referenced].map((id) => entryOf(self, id));
   // `fileRevision` stands for every value and declaration; a live value is not told
+  const materials = used.map((e) => infoOf(self, e));
   const key = [
     files.join(),
     project.join(),
     self.fileRevision,
     ...used.map((e) => `${e.id} ${e.state} ${e.problem ?? ''}`),
+    ...materials.map((m) => m.shaderProblems?.join() ?? ''),
   ].join('\n');
   if (key === self.told) return;
   self.told = key;
-  self.d.onChange?.({ files, project, materials: used.map(infoOf) });
+  self.d.onChange?.({ files, project, materials });
 }
 
-function infoOf(e: MaterialEntry): MaterialInfo {
+function infoOf(self: Materials, e: MaterialEntry): MaterialInfo {
   const { shader, values, declaration } = e.now;
   const { user, ...builtin } = values ?? {};
+  const file = e.file?.shader;
+  const shaderProblems =
+    file === undefined
+      ? []
+      : [...shaderErrors(self, file), ...(self.params.get(file)?.problems ?? [])];
   return {
     id: e.id,
     state: e.state === 'idle' ? 'loading' : e.state,
@@ -641,6 +655,7 @@ function infoOf(e: MaterialEntry): MaterialInfo {
     shader,
     values: { ...builtin, ...(user ? Object.fromEntries(user) : {}) },
     ...(declaration === undefined ? {} : { declaration }),
+    ...(shaderProblems.length > 0 ? { shaderProblems } : {}),
   };
 }
 

@@ -10,9 +10,12 @@
  * goes back to the file. Plain data + functions.
  */
 import {
+  coerce,
   createParamSet,
+  liveParamValue,
   registerParamSet,
   reschemaParamSet,
+  sameValue,
   setParamAny,
   type ParamRegistry,
   type ParamSchema,
@@ -52,6 +55,25 @@ export function addFileParamSet(h: FileParamHost, set: ParamSet): () => void {
 function noteFileParamSets(h: FileParamHost): void {
   h.files.revision++;
   for (const l of [...h.files.listeners]) l();
+}
+
+/** `material.<id>.*` / `post.<id>.*`: the value lives in a set of `FileParamSets`, nowhere else. */
+export const isFileParamId = (id: string): boolean => /^(material|post)\./.test(id);
+
+/**
+ * The live values of the files' params, into `into` (what a session saves). A value that is the
+ * file's is none: saved, it would hide what the file says by the time it is read again. Of a held
+ * param that is the value under the hold.
+ */
+export function liveFileValues(h: FileParamHost, into: Record<string, unknown>): void {
+  for (const set of h.files.sets)
+    for (const d of set.schema.params) {
+      const id = `${set.id}.${d.id}`;
+      const v = liveParamValue(set, d.id);
+      const file = coerce(d, d.default); // as the set took it
+      if (file.ok && sameValue(v, file.value)) delete into[id];
+      else into[id] = v;
+    }
 }
 
 /** Keep the files' sets registered in `into`, now and later. Returns the end of it. */

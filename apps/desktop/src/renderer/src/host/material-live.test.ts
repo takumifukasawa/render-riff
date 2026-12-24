@@ -42,6 +42,7 @@ import {
   statsMaterials,
   syncMaterials,
 } from './material-files';
+import { liveFileValues } from './file-param-sets';
 import { restartMaterials, resumeMaterialValue } from './material-live';
 import { stateMaterial } from './material-state';
 import { createPostParams } from './post-params';
@@ -426,6 +427,24 @@ describe('live params of the materials (M3a)', () => {
     t.place(mesh('1', { material: 'b' }));
     await t.settle();
     expect(t.frame()).toEqual(B);
+  });
+
+  it('C2: a file edited while no page was there is drawn with its new values; a live value comes back', async () => {
+    const before = setup(FILES);
+    before.place(mesh('1', { material: 'a' }));
+    await before.settle();
+    before.set('a.width', 6);
+    const saved: Record<string, ParamValue> = {};
+    liveFileValues(before.params, saved);
+    const values = { roughness: 0.8, width: 3 };
+    const t = setup({
+      ...FILES,
+      'a.material.json': json('a', { shader: 'a.glsl', values }),
+    });
+    for (const [id, v] of Object.entries(saved)) resumeMaterialValue(t.m, id, v);
+    t.place(mesh('1', { material: 'a' }));
+    await t.settle();
+    expect(t.frame()).toEqual({ roughness: 0.8, user: [6, 0, 0, 0] });
   });
 
   it('a restart before the shader is compiled drops the value that waited for it', async () => {

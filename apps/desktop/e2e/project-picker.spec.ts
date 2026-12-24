@@ -97,7 +97,8 @@ test('Open Project: the in-app browser lists folders, marks projects, hides dot 
     await expect(picker.getByRole('heading')).toHaveText('Open Project');
     // starts at the last project's parent: folders only, no hidden ones, the project marked
     await expect(picker.getByTestId('folder-picker-path')).toHaveValue(parent);
-    expect(await entries(editor)).toEqual(['plain', 'proj-a']);
+    // (the path field shows the folder before its listing has loaded)
+    await expect.poll(() => entries(editor)).toEqual(['plain', 'proj-a']);
     await expect(
       picker.locator('[data-testid="folder-picker-entry"][data-name="proj-a"]'),
     ).toHaveAttribute('data-project', 'true');

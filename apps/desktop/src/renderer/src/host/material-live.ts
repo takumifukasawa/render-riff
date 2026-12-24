@@ -215,3 +215,14 @@ export function resumeMaterialValue(self: Materials, id: string, value: ParamVal
   if (set?.schema.get(id.slice(set.id.length + 1))) resumeFileParam(self.saved, set, id);
   return true;
 }
+
+/**
+ * A live write of `id`, which no set has (yet): kept for a material whose file is not read or whose
+ * shader is not compiled. The editor ends a drag that a reload of this page cut that early. False =
+ * there is no such param.
+ */
+export function keepEarlyMaterialValue(self: Materials, id: string, value: ParamValue): boolean {
+  const live = self.entries.get(materialOf(id))?.liveSet;
+  if (live?.params && live.declaration !== null) return false; // all it has is known
+  return resumeMaterialValue(self, id, value);
+}

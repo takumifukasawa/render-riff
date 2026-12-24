@@ -14,7 +14,8 @@
  * - Link down: the copy is dropped, everything pending fails. Link up: `get`.
  * - Drag: every move is a preview, release = one edit, Esc = the value from before. A drag that ends
  *   as it began, or at the file's value, is no edit. The previews of a link that broke are settled
- *   on the next one: kept when the file has the value, else cancelled.
+ *   on the next one: kept when the file has the value, else cancelled. When the file gets another
+ *   value during a drag that began at the file's, that is the value Esc gives back.
  */
 import type { DocOp } from '@render-riff/timeline';
 import type { DocStepResult } from '../../../shared/api/doc-schemas';
@@ -44,6 +45,8 @@ export type DocKind<G> = {
   read: (copy: G, field: string) => DocValue | undefined;
   /** The edit a released drag makes. */
   edit: (field: string, value: DocValue) => DocEdit<G>;
+  /** Whether a shown value is the file's (default: exactly equal). */
+  same?: (a: DocValue, b: DocValue) => boolean;
 };
 
 export type DocEditIo<G> = {
@@ -58,8 +61,10 @@ export type DocEditIo<G> = {
 export type DocDrag = {
   readonly name: string;
   readonly field: string;
-  /** What `cancel` gives back: the value shown when the drag began. */
+  /** What `cancel` gives back: the value shown when the drag began, or the file's (`followFile`). */
   from: DocValue;
+  /** The file's value as last read. */
+  file: DocValue | undefined;
   value: DocValue;
 };
 
@@ -205,6 +210,23 @@ const sameValue = (a: DocValue | undefined, b: DocValue | undefined): boolean =>
 const active = <G extends DocCopy>(s: DocEditStore<G>): boolean =>
   s.shown && s.linked && s.state.name !== null;
 
+/**
+ * `copy` of document `name` was read: a drag that began at the file's value goes back to the one the
+ * file has now. One that began at another value (a live one) keeps it.
+ */
+function followFile<G extends DocCopy>(s: DocEditStore<G>, name: string, copy: G): void {
+  if (copy.status !== 'ok') return;
+  const { read, same = sameValue } = s.kind;
+  const drags = new Set([...(s.drag ? [s.drag.d] : []), ...s.previews, ...s.broken]);
+  for (const d of drags) {
+    if (d.name !== name) continue;
+    const now = read(copy, d.field);
+    if (now === undefined || (d.file !== undefined && same(d.file, now))) continue;
+    if (d.file !== undefined && same(d.from, d.file)) d.from = now;
+    d.file = now;
+  }
+}
+
 async function fetchOnce<G extends DocCopy>(s: DocEditStore<G>): Promise<void> {
   const { epoch } = s;
   const { name, status } = s.state;
@@ -215,6 +237,7 @@ async function fetchOnce<G extends DocCopy>(s: DocEditStore<G>): Promise<void> {
     const r = await s.io.get(name);
     if (epoch !== s.epoch) return;
     if (r.ok) {
+      followFile(s, name, r.result);
       setState(s, { status: r.result.status === 'ok' ? 'ready' : 'bad', copy: r.result });
       return;
     }
@@ -544,10 +567,11 @@ export function beginDocDrag<G extends DocCopy>(
   shown?: DocValue,
 ): boolean {
   cancelDocDrag(s);
-  const { name, status } = s.state;
+  const { name, status, copy } = s.state;
   const from = shown ?? shownDocValue(s, field);
   if (!active(s) || name === null || status !== 'ready' || from === undefined) return false;
-  s.drag = { d: { name, field, from, value: from }, moved: false, claim: 0 };
+  const file = copy ? s.kind.read(copy, field) : undefined;
+  s.drag = { d: { name, field, from, file, value: from }, moved: false, claim: 0 };
   return true;
 }
 
