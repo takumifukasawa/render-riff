@@ -69,7 +69,7 @@ describe('sketch:watch-folder (G5P3a)', () => {
     const w = createWindow();
     put('materials/a.glsl', '1');
     const first = (await w.call(CHANNELS.sketchWatchFolder, 'materials')) as { seq: number };
-    expect(first).toMatchObject({ files: [{ file: 'a.glsl', text: '1' }] });
+    expect(first).toMatchObject({ files: [{ file: 'a.glsl', text: '1' }], misnamed: [] });
     put('materials/b.glsl', '1');
     await soon(() => expect(w.changes()).toHaveLength(1));
     expect(w.changes()[0]!.seq).toBeGreaterThan(first.seq);
@@ -84,6 +84,17 @@ describe('sketch:watch-folder (G5P3a)', () => {
     expect(w.changes()).toHaveLength(1);
     w.destroy();
     other.destroy();
+  });
+
+  it('G5R S3: the misnamed files go with the answer, a new list as a message', async () => {
+    const w = createWindow();
+    put('post/a b.glsl', '1');
+    expect(await w.call(CHANNELS.sketchWatchFolder, 'post')).toMatchObject({
+      misnamed: ['a b.glsl'],
+    });
+    rmSync(join(project, 'post/a b.glsl'));
+    await soon(() => expect(w.changes()).toMatchObject([{ folder: 'post', misnamed: [] }]));
+    w.destroy();
   });
 
   it('refuses any other folder', async () => {

@@ -15,6 +15,7 @@ import {
   watchMaterials,
 } from '../../host/material-files';
 import type { MaterialsReport } from '../../host/protocol/material-report';
+import { MAX_FOLDER_FILES } from '../../../../shared/ipc-validation';
 import { createApiHandlerRegistry } from '../registry';
 import { createMaterialDocs, registerOutputMaterialHandlers } from './material';
 import {
@@ -53,7 +54,7 @@ beforeAll(() => {
 });
 
 function setup(files: Record<string, string> = {}, entities: Entity[] = []) {
-  const { disk, race, sketch } = createDocDisk(files);
+  const { disk, race, unreadable, sketch } = createDocDisk(files);
   const compile = compileWith(sc);
   const device = fakeDevice();
   const reports: MaterialsReport[] = [];
@@ -88,6 +89,7 @@ function setup(files: Record<string, string> = {}, entities: Entity[] = []) {
     ...docCaller(reg, 'material', () => frameMaterials(m)),
     disk,
     race,
+    unreadable,
     place,
     outside: (name: string, text: string) => {
       disk.set(name, text);
@@ -257,6 +259,51 @@ describe('material.apply / check / undo / redo (M2d)', () => {
     const r = await t.raw('apply', { name: 'a', ops: [set(['values', 'metallic'], 1)] });
     expect(r.error).toMatchObject({ code: 'busy', data: { reason: 'conflict' } });
     expect(t.disk.get('a.material.json')).toBe(theirs);
+  });
+
+  it('G5R C5: one file that cannot be read does not hide the others', async () => {
+    const t = setup({ 'a.material.json': file('a'), 'big.material.json': file('big') });
+    t.unreadable.add('big.material.json');
+    const bad = {
+      status: 'bad',
+      problems: ['materials/big.material.json: cannot read: too large'],
+    };
+    expect(await t.call('list')).toMatchObject({
+      materials: [
+        { name: 'a', status: 'ok' },
+        { name: 'big', ...bad },
+      ],
+    });
+    expect(await t.call('get', { name: 'big' })).toMatchObject(bad);
+  });
+
+  it('G5R C6: a create that failed between its two files can be repeated, in a full folder too', async () => {
+    const t = setup(
+      Object.fromEntries(
+        Array.from({ length: MAX_FOLDER_FILES - 2 }, (_, i) => [`f${i}.glsl`, '']),
+      ),
+    );
+    let n = 0;
+    t.race.edit = () => {
+      if (++n === 2) throw new Error('ENOSPC');
+    };
+    const args = { name: 'l', glsl: TINT };
+    expect((await t.raw('create', args)).error).toBeDefined();
+    t.race.edit = null;
+    expect(await t.call('create', args)).toMatchObject({ status: 'stored' });
+    expect(t.disk.size).toBe(MAX_FOLDER_FILES);
+  });
+
+  it('G5R C7: an edit from outside right after the save is not answered as the outcome of the call', async () => {
+    const t = setup({ 'a.material.json': file('a') }, [mesh('m', 'a')]);
+    await t.call('list');
+    t.race.after = () => void setTimeout(() => t.outside('a.material.json', 'not json'), 0);
+    const ops = [set(['values'], { roughness: 1 })];
+    expect(await t.call('apply', { name: 'a', ops })).toMatchObject({
+      status: 'stored',
+      errors: [],
+      warnings: [expect.stringMatching(/a\.material\.json was changed again after this edit/)],
+    });
   });
 
   it('a file that is not valid is listed and read, not edited', async () => {

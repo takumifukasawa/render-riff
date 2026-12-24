@@ -29,11 +29,14 @@ export const GPU_GLOBALS = {
 
 export function createDocDisk(files: Record<string, string>) {
   const disk = new Map(Object.entries(files));
-  /** Called inside `replace`, before it compares: an edit from outside at the worst moment. */
-  const race: { edit: (() => void) | null } = { edit: null };
+  /** `edit` is called inside `replace` before it compares, `after` when it has written: edits from outside at the worst moment. */
+  const race: { edit: (() => void) | null; after?: () => void } = { edit: null };
+  /** Files `load` fails for. */
+  const unreadable = new Set<string>();
   const sketch: SketchApi = {
     list: async () => [...disk.keys()].sort(),
     load: async (_dir, file) => {
+      if (unreadable.has(file!)) throw new Error('too large');
       const t = disk.get(file!);
       if (t === undefined) throw new Error('ENOENT');
       return t;
@@ -45,6 +48,7 @@ export function createDocDisk(files: Record<string, string>) {
       const current = disk.get(file) ?? null;
       if (current !== expected) return { ok: false, current };
       disk.set(file, text);
+      race.after?.();
       return { ok: true };
     },
     onExternalChange: () => () => {},
@@ -53,7 +57,7 @@ export function createDocDisk(files: Record<string, string>) {
       return () => {};
     },
   };
-  return { disk, race, sketch };
+  return { disk, race, unreadable, sketch };
 }
 
 type Compiler = {

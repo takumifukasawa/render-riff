@@ -1439,6 +1439,259 @@ describe('engine service last-good restore (R401)', () => {
     expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']);
   });
 
+  describe('G5R: file-backed functions on a GPU (fake device): post, material, SDF map', () => {
+    /** Every other method gives an empty object. */
+    const device = () =>
+      new Proxy(
+        {
+          popErrorScope: async () => null,
+          createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+          createTexture: () => ({ createView: () => ({}) }),
+          createRenderPipelineAsync: async () => ({}),
+          queue: { writeTexture: () => {}, writeBuffer: () => {} },
+        } as Record<string, unknown>,
+        { get: (own, key) => (key === 'then' ? undefined : (own[key as string] ?? (() => ({})))) },
+      ) as unknown as GPUDevice;
+    const entity = (id: string, role: 'mesh' | 'sdf', data: Record<string, unknown>) =>
+      testEntity({
+        id,
+        name: id,
+        parent: null,
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role,
+        ...(role === 'mesh' ? { sub: 'cube' } : {}),
+        data,
+        components: [],
+      } as never);
+    const scene = {
+      name: 'main',
+      scene: {
+        version: 8 as const,
+        entities: [
+          entity('m1', 'mesh', { material: 'a' }),
+          entity('s1', 'sdf', { map: 's.glsl', size: [1, 1, 1], color: [1, 1, 1] }),
+        ],
+      } as never,
+    };
+    const FOLDERS = { post: 'post', materials: 'material', sdf: 'sdf' } as const;
+    type Folder = keyof typeof FOLDERS;
+    const folders = Object.keys(FOLDERS) as Folder[];
+
+    async function start(
+      sources: Record<string, string>,
+      functionFiles: Record<string, string> = {},
+    ) {
+      for (const [k, v] of Object.entries({
+        GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 },
+        GPUBufferUsage: { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 },
+        GPUTextureUsage: { COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 },
+      }))
+        vi.stubGlobal(k, v);
+      const disk: Record<string, Record<string, string>> = {
+        post: {
+          'a.post.json': JSON.stringify({
+            version: 1,
+            id: 'a',
+            shader: 's.glsl',
+            point: 'final',
+          }),
+          's.glsl': 'one',
+        },
+        materials: {
+          'a.material.json': JSON.stringify({ version: 1, id: 'a', shader: 's.glsl' }),
+          's.glsl': 'one',
+        },
+        sdf: { 's.glsl': 'one' },
+      };
+      const watching = new Map<string, FolderWatchHandlers>();
+      const sketch = {
+        list: async (n: string) => Object.keys(disk[n] ?? {}).sort(),
+        load: async (n: string, file: string) => {
+          const t = disk[n]?.[file];
+          if (t === undefined) throw new Error('ENOENT');
+          return t;
+        },
+        functionFiles: async () => functionFiles,
+        save: async () => {},
+        onExternalChange: () => () => {},
+        watchFolder: (folder: string, on: FolderWatchHandlers) => {
+          watching.set(folder, on);
+          on.onFiles(Object.entries(disk[folder]!).map(([file, text]) => ({ file, text })));
+          return () => {};
+        },
+      } as unknown as PreloadApi['sketch'];
+      const lg = deferredLastGood({ version: 1, sources, params: {}, scene });
+      const s = setup({ ok: true, lastGood: lg.api, sketch });
+      s.compile.mockImplementation(async (req: CompileRequest) => ({
+        sketchPath: req.sketchPath,
+        fragmentId: req.fragmentId,
+        revision: req.revision,
+        result: (req.code.includes('broken')
+          ? { wgsl: null, diagnostics: [{ stage: 'parse', message: 'nope', location: null }] }
+          : { wgsl: '/* wgsl */', diagnostics: [], map: [] }) as never,
+        vfxModule: undefined as never,
+        hostError: null,
+        timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
+        wasmLoads: 1,
+      }));
+      const host = s.host as unknown as {
+        dev: GPUDevice | null;
+        restoreHandlers: { cb: (d: GPUDevice) => void }[];
+      };
+      host.dev = device();
+      host.restoreHandlers = host.restoreHandlers ?? [];
+      lg.release();
+      ready(s);
+      const frames = async () => {
+        for (let i = 0; i < 15; i++) {
+          for (const c of s.host.clients) if (c.order !== 0) c.frame({} as never);
+          await tick();
+        }
+      };
+      await Promise.all([s.service.restored, frames()]);
+      await frames();
+      const change = (folder: Folder, file: string, text: string | null) => {
+        const kind = text === null ? 'removed' : file in disk[folder]! ? 'changed' : 'added';
+        if (text === null) delete disk[folder]![file];
+        else disk[folder]![file] = text;
+        watching.get(folder)?.onChange({ folder, file, kind, text } as never);
+      };
+      return {
+        ...s,
+        lg,
+        host,
+        frames,
+        change,
+        problems: async () => (await s.client.request('export.shaders', {})).problems,
+        messages: (id: string) => {
+          const all = s.events.filter((e) => e.type === 'function.diagnostics' && e.id === id);
+          const last = all.at(-1) as { diagnostics: { message: string }[] } | undefined;
+          return (last?.diagnostics ?? []).map((x) => x.message);
+        },
+      };
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each(folders)(
+      'S1: %s: a saved source whose file is gone and unused does not block the export and leaves last-good',
+      async (folder) => {
+        const id = `${FOLDERS[folder]}.old`;
+        const s = await start({ [id]: 'one' });
+        s.hud();
+        expect(Object.keys(s.lg.saved.at(-1)!.sources)).toContain(id); // it was restored
+        expect(await s.problems()).toEqual([]);
+        await tick();
+        expect(Object.keys(s.lg.saved.at(-1)!.sources).sort()).toEqual([
+          'material.s',
+          'post.s',
+          'sdf.s',
+        ]);
+        s.service.dispose();
+      },
+    );
+
+    it.each(folders)(
+      'S2: %s: a failed compile goes with its file; one in use goes on blocking',
+      async (folder) => {
+        const name = FOLDERS[folder];
+        const s = await start({});
+        // a function nothing uses: broken, its file is not there
+        await s.client.request('function.apply', { id: `${name}.old`, text: 'broken' });
+        // the one in use: broken too
+        await s.client.request('function.apply', { id: `${name}.s`, text: 'broken' });
+        const problems = await s.problems();
+        expect(problems.map((p) => 'source' in p && p.source)).toEqual([`${folder}/s.glsl`]);
+        expect(s.messages(`${name}.old`)).toEqual([]);
+        expect(s.messages(`${name}.s`)).toEqual(['nope']);
+        s.service.dispose();
+      },
+    );
+
+    it.each(['post', 'materials'] as const)(
+      'C1: %s: an edit during a device loss is what runs after it; a broken file keeps its diagnostic',
+      async (folder) => {
+        const id = `${FOLDERS[folder]}.s`;
+        const s = await start({});
+        const lose = () => void (s.host.dev = null);
+        const recover = () => {
+          s.host.dev = device();
+          for (const h of s.host.restoreHandlers) h.cb(s.host.dev);
+        };
+        const running = () => {
+          s.hud();
+          return s.lg.saved.at(-1)!.sources[id];
+        };
+        lose();
+        s.change(folder, 's.glsl', 'two');
+        await s.frames();
+        recover();
+        await s.frames();
+        expect([running(), s.messages(id)]).toEqual(['two', []]);
+        s.change(folder, 's.glsl', 'broken');
+        await s.frames();
+        lose();
+        await s.frames();
+        recover();
+        await s.frames();
+        expect([running(), s.messages(id)]).toEqual(['two', ['nope']]);
+        const slots = folder === 'post' ? s.service.postPasses()! : s.service.materials()!;
+        const built = slots.builds;
+        await s.frames();
+        expect(slots.builds).toBe(built);
+        s.service.dispose();
+      },
+    );
+
+    it.each([
+      ['post.grade', 'post/my-grade.glsl', 'grade'],
+      ['post.fullpass', 'sdf/my-full.glsl', 'fragmentPass'],
+    ])(
+      'S1: %s kept in %s: an unsaved edit and a failed compile go on blocking',
+      async (id, path, fragmentId) => {
+        const s = await start({}, { [id]: path });
+        const [folder, file] = path.split('/') as [Folder, string];
+        s.change(folder, file, 'saved');
+        const user = s.host as unknown as { user: Record<string, { apply: unknown }> };
+        for (const slot of Object.values(user.user))
+          slot.apply = async (_wgsl: string, revision: number) => ({
+            status: 'applied',
+            revision,
+            timings: { moduleMs: 0, pipelineMs: 0, firstFrameAt: null },
+          });
+        const apply = (text: string) => s.client.request('function.apply', { id, text });
+        expect(await apply('edited')).toMatchObject({ status: 'applied' });
+        const notApplied = expect.objectContaining({
+          type: 'not-applied',
+          functionId: id,
+          file: path,
+        });
+        expect(await s.problems()).toContainEqual(notApplied);
+        // its file is gone: still a problem, not a source to forget
+        s.change(folder, file, null);
+        expect(await s.problems()).toContainEqual(notApplied);
+        await apply('broken');
+        const failed = { type: 'compile-failed', kind: 'slot', id: fragmentId };
+        expect(await s.problems()).toEqual(
+          expect.arrayContaining([notApplied, expect.objectContaining(failed)]),
+        );
+        s.service.dispose();
+      },
+    );
+
+    it.each(folders)('S1: %s: a source in use and not saved goes on blocking', async (folder) => {
+      const id = `${FOLDERS[folder]}.s`;
+      const s = await start({});
+      const done = s.client.request('function.apply', { id, text: 'draft' });
+      await s.frames();
+      expect(await done).toMatchObject({ status: 'applied', diagnostics: [] });
+      expect(await s.problems()).toEqual([
+        expect.objectContaining({ type: 'not-applied', functionId: id }),
+      ]);
+      s.service.dispose();
+    });
+  });
+
   it('M2b: a scene mesh loads its material file, then its shader under the marker; an outside edit compiles', async () => {
     const disk: Record<string, string> = {
       'a.material.json': JSON.stringify({ version: 1, id: 'a', shader: 's.glsl' }),

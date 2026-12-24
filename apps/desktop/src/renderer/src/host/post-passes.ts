@@ -59,6 +59,7 @@ import {
   disposePostHistories,
   movePostPass,
   postHistoryBytes,
+  preparePostHistory,
   POST_USER_PARAMS,
   removePostHistory,
   type PostHistories,
@@ -86,6 +87,7 @@ import {
   type FileSlotsDeps,
   type FileSlotsStats,
 } from './file-slots';
+import { reportMisnamed } from './misnamed-files';
 import { addPostPassSet, notePostPassSets, type PostParams } from './post-params';
 
 /** A pass names one GLSL file, so the passes cannot need more. */
@@ -129,7 +131,8 @@ type PostEntry = {
   pass: { remove: () => void; place: PostPlace; on: boolean } | null;
   /** It was there at the start: the previous page's live values are its own. */
   readonly fromStart: boolean;
-  gone: boolean;
+  /** Its file was deleted: `drawn` one frame more unless another file came in (a rename). */
+  gone: false | 'new' | 'drawn';
   /** Why the file is not used as it is (its text). */
   problem: string | null;
   /** Values its shader does not take, params that cannot be live. */
@@ -179,6 +182,8 @@ export type PostPasses = {
   listed: boolean;
   /** Something `refresh` looks at changed. */
   dirty: boolean;
+  /** A pass came in since the last frame. */
+  added: boolean;
 };
 
 export function createPostPasses(d: PostPassesDeps): PostPasses {
@@ -191,6 +196,8 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
       const res = await d.compile(req);
       const declaration = res.result?.post;
       if (file && declaration) shaderOf(shaders, file).compiled.set(req.revision, declaration);
+      // off the frame path, before the shader's own pipeline: no frame has to create them
+      if (declaration?.reads.includes('prev')) await prepareHistory(d);
       return res;
     },
     onDiagnostics: (id, list) => {
@@ -219,8 +226,18 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     named: '',
     listed: d.sketch === undefined,
     dirty: false,
+    added: false,
   };
   return self;
+}
+
+/** Failing is no reason to keep the shader back: the history then creates its pipelines itself. */
+async function prepareHistory(d: PostPassesDeps): Promise<void> {
+  try {
+    await preparePostHistory(d.device() ?? (await d.acquire()));
+  } catch (e) {
+    console.warn(`[post] history pipelines: ${String(e)}`);
+  }
 }
 
 function shaderOf(shaders: Map<string, ShaderParams>, file: string): ShaderParams {
@@ -262,6 +279,7 @@ export function watchPostPasses(self: PostPasses): () => void {
     },
     onChange: (c) =>
       c.kind === 'removed' ? removedPostFile(self, c.file) : changedPostFile(self, c.file, c.text),
+    onMisnamed: reportMisnamed(POST_DIR, self.d.onDiagnostics),
     onError: (message) => {
       console.warn(`[post] ${POST_DIR}/ is not watched: ${message}`);
       void readOnce(self);
@@ -302,7 +320,7 @@ export function removedPostFile(self: PostPasses, file: string): void {
   }
   if (self.waiting.delete(id)) self.d.onDiagnostics(filePath(file), []);
   const e = self.entries.get(id);
-  if (e) e.gone = true;
+  if (e) e.gone = 'new';
   self.dirty = true;
 }
 
@@ -310,7 +328,8 @@ function takeFile(self: PostPasses, file: string, text: string, fromStart: boole
   const id = postIdOfFile(file)!;
   self.dirty = true;
   let e = self.entries.get(id);
-  if (!e) {
+  // (also one that went and came back within a frame: its place may be taken)
+  if (!e || e.gone) {
     let used = 0;
     for (const x of self.entries.values()) if (!x.gone) used++;
     if (used >= MAX_POST_FILES) {
@@ -319,9 +338,13 @@ function takeFile(self: PostPasses, file: string, text: string, fromStart: boole
         self.d.onDiagnostics(filePath(file), [hostDiagnostic(file, message)]);
       }
       self.waiting.set(id, text);
+      if (e) e.shown = ''; // what is shown now is the line above
       return;
     }
-    self.entries.set(id, (e = createEntry(self, id, fromStart)));
+    if (!e) {
+      self.entries.set(id, (e = createEntry(self, id, fromStart)));
+      self.added = true;
+    }
   }
   e.gone = false;
   const r = parsePostFile(file, text);
@@ -388,12 +411,12 @@ function removeEntry(self: PostPasses, e: PostEntry): void {
 
 /** Frame boundary: pipelines swap in; the graph and the live params follow the files. */
 export function framePostPasses(self: PostPasses): void {
-  if (self.dirty) followFiles(self);
+  const again = self.dirty && followFiles(self);
   if (self.gone.size > 0) reportGoneShaders(self);
   swapFileSlots(self.slots);
   followShaders(self);
   if (self.dirty) {
-    self.dirty = false;
+    self.dirty = again;
     refresh(self);
     syncFileSlots(self.slots, shadersInUse(self));
     tellShaders(self);
@@ -401,16 +424,28 @@ export function framePostPasses(self: PostPasses): void {
   if (self.entries.size > 0) placePasses(self);
 }
 
-/** The deleted files' passes go, and files that waited for a place come in. */
-function followFiles(self: PostPasses): void {
-  for (const e of [...self.entries.values()]) if (e.gone) removeEntry(self, e);
+/**
+ * The deleted files' passes go, and files that waited for a place come in. A rename is a deletion
+ * and a new file in two messages: a frame between the two still draws the old pass. True = look
+ * again at the next frame.
+ */
+function followFiles(self: PostPasses): boolean {
+  let again = false;
+  for (const e of [...self.entries.values()]) {
+    if (e.gone === 'new' && !self.added) {
+      e.gone = 'drawn';
+      again = true;
+    } else if (e.gone) removeEntry(self, e);
+  }
   for (const id of [...self.waiting.keys()].sort()) {
-    if (self.entries.size >= MAX_POST_FILES) return;
+    if (self.entries.size >= MAX_POST_FILES) break;
     const text = self.waiting.get(id)!;
     self.waiting.delete(id);
     self.d.onDiagnostics(filePath(postFileName(id)), []);
     takeFile(self, postFileName(id), text, false);
   }
+  self.added = false;
+  return again;
 }
 
 /** A shader's declaration goes live with its pipeline; a pass a throw had stopped tries again. */
@@ -424,13 +459,14 @@ function followShaders(self: PostPasses): void {
     p.declaration = p.compiled.get(rev) ?? null;
     for (const r of p.compiled.keys()) if (r <= rev) p.compiled.delete(r);
     self.dirty = true;
-    const g = self.d.graph();
-    if (!g) continue;
-    for (const err of graphErrors(g)) {
-      const e = [...self.entries.values()].find((x) => nameOf(x) === err.pass);
-      if (e?.live?.shader === s.file) resetGraphPass(g, err.pass);
-    }
+    for (const e of self.entries.values()) if (e.live?.shader === s.file) retryPass(self, e);
   }
+}
+
+/** If a throw had stopped the pass, it gets another try. */
+function retryPass(self: PostPasses, e: PostEntry): void {
+  const g = self.d.graph();
+  if (g && graphErrors(g).some((x) => x.pass === nameOf(e))) resetGraphPass(g, nameOf(e));
 }
 
 const nameOf = (e: PostEntry) => `post:${e.id}`;
@@ -488,10 +524,13 @@ const compiledOnce = (self: PostPasses, f: PostFile): boolean =>
 /** Bring every pass's version, params and history up to date. */
 function refresh(self: PostPasses): void {
   for (const e of self.entries.values()) {
+    const drawn = e.live;
     // a new version whose shader never compiled waits while the drawn one still works
     if (e.file && (!e.live || compiledOnce(self, e.file) || !compiledOnce(self, e.live)))
       e.live = e.file;
     const { live } = e;
+    // the shader a throw had stopped is not the pass's any more
+    if (drawn && live !== drawn && live!.shader !== drawn.shader) retryPass(self, e);
     if (live) {
       const declaration = self.shaders.get(live.shader)?.declaration ?? null;
       if (e.madeOf?.live !== live || e.madeOf.declaration !== declaration)
@@ -610,11 +649,7 @@ export function applyPostShader(
   text: string,
 ): Promise<ApplyOutcome> | undefined {
   const file = postShaderFileOf(id);
-  if (file) {
-    // the text is the user's now
-    self.gone.delete(file);
-    self.slots.loadErrors.delete(file);
-  }
+  if (file) self.gone.delete(file); // the text is the user's now
   return applyFileSlot(self.slots, id, text);
 }
 

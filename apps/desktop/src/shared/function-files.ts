@@ -20,8 +20,14 @@ export type FunctionFiles = Record<string, string>;
 
 const FUNCTION_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
-/** Families whose file is their identity (function-table.ts `fileIsIdentity`): never mapped. */
-const FILE_ID_PREFIXES = ['sdf.', 'material.', 'vfxModule.'];
+/**
+ * Families whose file is their identity (function-table.ts `fileIsIdentity`): never mapped. `post.` is
+ * one too, but for the chain's own slots.
+ */
+const FILE_ID_PREFIXES = ['sdf.', 'material.', 'vfxModule.', 'post.'];
+const MAPPED_POST_IDS = ['post.grade', 'post.fullpass'];
+const isFileId = (id: string) =>
+  FILE_ID_PREFIXES.some((p) => id.startsWith(p)) && !MAPPED_POST_IDS.includes(id);
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -37,7 +43,7 @@ export function sanitizeFunctionFiles(raw: unknown): FunctionFiles {
     if (Object.keys(out).length >= MAX_FUNCTION_FILES) break;
     // the SDF map / material / VFX module functions: their file is their identity (G2a-2: an old project's
     // `vfx.<lane>.update` entry names a function that no longer exists; it is kept as it is and unused)
-    if (!FUNCTION_ID_RE.test(id) || FILE_ID_PREFIXES.some((p) => id.startsWith(p))) continue;
+    if (!FUNCTION_ID_RE.test(id) || isFileId(id)) continue;
     if (typeof path !== 'string' || !isSketchFilePath(path) || !path.endsWith('.glsl')) continue;
     out[id] = path;
   }

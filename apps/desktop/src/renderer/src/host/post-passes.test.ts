@@ -21,6 +21,7 @@ import {
   gatherTimelineParams,
   releaseTimelineParams,
 } from './engine-service/timeline-params';
+import { FILE_SLOT_RETRY_MS, restoreFileSlots } from './file-slots';
 import { createPostParams } from './post-params';
 import {
   applyPostShader,
@@ -30,6 +31,7 @@ import {
   pendingPostPasses,
   restartPostPasses,
   savePostPassValue,
+  statePostPass,
   statsPostPasses,
   watchPostPasses,
 } from './post-passes';
@@ -91,6 +93,9 @@ vi.stubGlobal('GPUShaderStage', { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
 vi.stubGlobal('GPUBufferUsage', { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 });
 vi.stubGlobal('GPUTextureUsage', { COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 });
 
+/** Labels of the pipelines created off the frame path. */
+const pipelines: string[] = [];
+
 const fakeDevice = () =>
   ({
     pushErrorScope: () => {},
@@ -100,15 +105,27 @@ const fakeDevice = () =>
     createPipelineLayout: () => ({}),
     createSampler: () => ({}),
     createTexture: () => ({ createView: () => ({}) }),
-    createRenderPipelineAsync: async () => ({}),
+    createBuffer: () => ({}),
+    createRenderPipelineAsync: async (o: { label: string }) => {
+      pipelines.push(o.label);
+      return {};
+    },
   }) as unknown as GPUDevice;
 
 const json = (id: string, rest: Record<string, unknown> = {}) =>
   JSON.stringify({ version: 1, id, shader: 's.glsl', point: 'final', ...rest });
 
-function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) {
+type Options = {
+  watchFails?: boolean;
+  now?: () => number;
+  skipped?: string[];
+  compile?: (req: CompileRequest) => CompileResponse;
+};
+
+function setup(files: Record<string, string>, o: Options = {}) {
   const disk = new Map(Object.entries(files));
   const gpu = { device: fakeDevice() as GPUDevice | null };
+  const lost = fakeDevice();
   const graph: RenderGraph = createRenderGraph({ queues: ['post'] });
   for (const name of ['fullPass.scene', 'fullPass.post', 'gradeUser'])
     addGraphPass(graph, { name, queue: 'post' });
@@ -143,8 +160,9 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
   };
   const p = createPostPasses({
     device: () => gpu.device,
-    acquire: async () => gpu.device!,
-    compile: async (req) => compileFake(req),
+    // the lost one while the host recovers, as render-host.ts does
+    acquire: async () => gpu.device ?? lost,
+    compile: async (req) => (o.compile ?? compileFake)(req),
     onDiagnostics: (id, list) => {
       diags.set(id, list);
       for (const x of list) log.push([id, x.message]);
@@ -152,10 +170,12 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
     onShaders: (files) => void shaders.push([...files]),
     sketch,
     ready: async () => {},
-    hasSource: (id) => user.has(id),
+    hasSource: (id) => user.has(id) || !!o.skipped?.includes(id),
+    skipped: (id) => !!o.skipped?.includes(id),
     appliedText: (id) => applied.get(id),
     onAutoApplied: (id, text) => void applied.set(id, text),
     onReleased: (id) => void applied.delete(id),
+    ...(o.now ? { now: o.now } : {}),
     params,
     graph: () => graph,
     onParamsGone: (ids) => void goneIds.push(...ids),
@@ -169,6 +189,13 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
   watchPostPasses(p);
   return {
     p,
+    user,
+    lose: () => void (gpu.device = null),
+    /** What the engine service does once the host has a new device. */
+    recover: () => {
+      gpu.device = fakeDevice();
+      restoreFileSlots(p.slots);
+    },
     disk,
     gpu,
     graph,
@@ -186,6 +213,7 @@ function setup(files: Record<string, string>, o: { watchFails?: boolean } = {}) 
       disk.delete(file);
       watching.onChange({ folder: 'post', file, kind: 'removed' });
     },
+    misnamed: (files: string[]) => watching.onMisnamed!(files),
     diags,
     shaders,
     messages: (id: string) => (diags.get(id) ?? []).map((x) => x.message),
@@ -344,6 +372,8 @@ describe('post passes (G5P3)', () => {
     t.remove('a.post.json');
     expect(t.on()).toEqual(['a']); // until the frame boundary
     framePostPasses(t.p);
+    expect(t.on()).toEqual(['a']); // one more frame: it may be a rename
+    framePostPasses(t.p);
     expect(t.order()).not.toContain('post:a');
     expect(t.p.histories.passes.size).toBe(0);
     expect(t.params.set('post.a.amount', 1)).toBe(false);
@@ -438,6 +468,74 @@ describe('post passes (G5P3)', () => {
     expect(t.messages('post/p26.post.json')).toEqual([]);
   });
 
+  it('S3: a file whose name is not allowed: one diagnostic that says the rule, until it is gone', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    t.misnamed(['my pass.post.json']);
+    t.misnamed(['my pass.post.json', 'scan.json']);
+    expect(t.log.map(([id]) => id)).toEqual(['post/my pass.post.json', 'post/scan.json']);
+    expect(t.log[0]![1]).toMatch(/is <name>\.glsl or <name>\.post\.json, <name> = 1 to 64 letters/);
+    t.misnamed(['scan.json']);
+    expect(t.messages('post/my pass.post.json')).toEqual([]);
+    expect(t.messages('post/scan.json')).toHaveLength(1);
+  });
+
+  it('C10: removed, another added, back again, all within a frame: still 16 passes', async () => {
+    const files: Record<string, string> = { 's.glsl': AMOUNT };
+    for (let i = 0; i < 16; i++) files[`p${i}.post.json`] = json(`p${i}`);
+    const t = setup(files);
+    await t.settle();
+    t.remove('p0.post.json');
+    t.write('q.post.json', json('q'));
+    t.write('p0.post.json', json('p0'));
+    await t.settle();
+    expect(t.on()).toHaveLength(16);
+    expect(t.on()).toContain('q');
+    expect(t.messages('post/p0.post.json')).toEqual([expect.stringMatching(/^too many/)]);
+    t.remove('p1.post.json');
+    await t.settle();
+    expect(t.on()).toHaveLength(16);
+    expect(t.on()).toContain('p0');
+    expect(t.messages('post/p0.post.json')).toEqual([]);
+  });
+
+  it('C2: a rename, reported together: every frame draws exactly one of the two passes', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.remove('a.post.json');
+    t.write('b.post.json', json('b'));
+    framePostPasses(t.p);
+    expect(t.on()).toEqual(['b']);
+    // a frame between the two messages
+    t.remove('b.post.json');
+    framePostPasses(t.p);
+    expect(t.on()).toEqual(['b']);
+    t.write('c.post.json', json('c'));
+    framePostPasses(t.p);
+    expect(t.on()).toEqual(['c']);
+    t.remove('c.post.json');
+    framePostPasses(t.p);
+    framePostPasses(t.p);
+    expect(t.on()).toEqual([]);
+  });
+
+  it('C8: the history pipelines are built before the first shader that reads prev, on each device', async () => {
+    pipelines.length = 0;
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    expect(pipelines).toEqual(['post pass']);
+    const withPrev = ['post history fsGuard', 'post history fsResample', 'post pass'];
+    pipelines.length = 0;
+    t.write('s.glsl', `${AMOUNT} prev`);
+    await t.settle();
+    expect(pipelines).toEqual(withPrev);
+    pipelines.length = 0;
+    t.lose();
+    t.recover();
+    await t.settle();
+    expect(pipelines).toEqual(withPrev);
+    expect(t.on()).toEqual(['a']);
+  });
+
   it('the fifth pass that reads prev does not run until another one gives its history back', async () => {
     const files: Record<string, string> = { 's.glsl': 'prev', 'plain.glsl': '' };
     for (const id of 'abcde') files[`${id}.post.json`] = json(id);
@@ -471,6 +569,135 @@ describe('post passes (G5P3)', () => {
     expect(t.p.histories.passes.get('a')).toBe(history);
   });
 
+  it('C3: what is said about a shader goes with the last pass that names it, and comes back with one', async () => {
+    const t = setup({
+      'a.post.json': json('a'),
+      'b.post.json': json('b', { shader: 'x.glsl' }),
+      'x.glsl': 'broken',
+    });
+    await t.settle();
+    expect(t.messages('post.s')).toEqual(['cannot load post/s.glsl: no such file']);
+    expect(t.messages('post.x')).toEqual(['nope']);
+    t.remove('a.post.json');
+    t.remove('b.post.json');
+    await t.settle();
+    expect([t.messages('post.s'), t.messages('post.x')]).toEqual([[], []]);
+    t.write('a.post.json', json('a'));
+    t.write('b.post.json', json('b', { shader: 'x.glsl' }));
+    await t.settle();
+    expect(t.messages('post.s')).toEqual(['cannot load post/s.glsl: no such file']);
+    expect(t.messages('post.x')).toEqual(['nope']);
+    // the JSON goes first, its broken shader some frames later
+    t.remove('b.post.json');
+    await t.settle();
+    t.remove('x.glsl');
+    await t.settle();
+    expect(t.messages('post.x')).toEqual([]);
+  });
+
+  it('C3: a shader edited after its last pass went says nothing', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.remove('a.post.json');
+    framePostPasses(t.p);
+    framePostPasses(t.p);
+    t.write('s.glsl', 'broken');
+    await t.settle();
+    expect([t.log, t.messages('post.s')]).toEqual([[], []]);
+  });
+
+  it('C4: a shader the crash-loop breaker left out: one diagnostic, failed for the API, until it is edited', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT }, { skipped: ['post.s'] });
+    await t.settle();
+    expect(t.on()).toEqual([]);
+    expect(t.log).toEqual([['post.s', expect.stringMatching(/did not survive the last start/)]]);
+    expect(statePostPass(t.p, 'a')).toMatchObject({
+      state: 'failed',
+      errors: [expect.stringMatching(/^post\/s.glsl: not loaded/)],
+    });
+    t.write('s.glsl', `${AMOUNT} // lighter`);
+    await t.settle();
+    expect(t.on()).toEqual(['a']);
+    expect(t.messages('post.s')).toEqual([]);
+    expect(statePostPass(t.p, 'a').state).toBe('ready');
+  });
+
+  it('C1: an edit made while the device is lost wins after the recovery', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.lose();
+    t.write('s.glsl', '// params: amount=9');
+    await t.settle();
+    t.recover();
+    await t.settle();
+    expect(t.on()).toEqual(['a']);
+    expect(t.value('post.a.amount')).toBe(9);
+    expect(t.applied.get('post.s')).toBe('// params: amount=9');
+    expect(t.messages('post.s')).toEqual([]);
+  });
+
+  it('C1: the same for an apply of the user, whether it ended before the recovery or not', async () => {
+    for (const ended of [true, false]) {
+      const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+      await t.settle();
+      t.lose();
+      t.user.add('post.s');
+      const done = applyPostShader(t.p, 'post.s', '// params: amount=9')!;
+      if (ended) expect((await done).status).toBe('gpu-failed');
+      t.recover();
+      await t.settle();
+      expect([t.on(), t.value('post.a.amount'), t.messages('post.s')]).toEqual([['a'], 9, []]);
+    }
+  });
+
+  it('C1: a file that does not compile keeps its diagnostic; the last good text draws again', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    await t.settle();
+    t.write('s.glsl', 'broken');
+    await t.settle();
+    t.lose();
+    await t.settle();
+    t.recover();
+    await t.settle();
+    expect(t.on()).toEqual(['a']);
+    expect(t.messages('post.s')).toEqual(['nope']);
+    expect(statePostPass(t.p, 'a').state).toBe('failed');
+    // broken during the loss
+    t.lose();
+    t.write('s.glsl', 'broken again');
+    await t.settle();
+    t.recover();
+    await t.settle();
+    expect([t.on(), t.messages('post.s')]).toEqual([['a'], ['nope']]);
+    // and the file as it was clears it
+    t.write('s.glsl', AMOUNT);
+    await t.settle();
+    expect(t.messages('post.s')).toEqual([]);
+  });
+
+  it('C1: the compiler host is down during the recovery: tried again, then the diagnostic goes', async () => {
+    let clock = 0;
+    let down = false;
+    const t = setup(
+      { 'a.post.json': json('a'), 's.glsl': AMOUNT },
+      {
+        now: () => clock,
+        compile: (req) =>
+          down ? { ...compileFake(req), result: null, hostError: 'down' } : compileFake(req),
+      },
+    );
+    await t.settle();
+    t.lose();
+    down = true;
+    t.recover();
+    await t.settle();
+    expect([t.on(), t.messages('post.s')]).toEqual([[], ['compiler host: down']]);
+    down = false;
+    clock += FILE_SLOT_RETRY_MS;
+    await t.settle();
+    expect([t.on(), t.messages('post.s')]).toEqual([['a'], []]);
+  });
+
   it('a pass that threw gets another try when its shader is fixed', async () => {
     const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
     await t.settle();
@@ -486,6 +713,22 @@ describe('post passes (G5P3)', () => {
     expect(graphErrors(t.graph)).toHaveLength(1);
     t.write('s.glsl', `${AMOUNT} // fixed`);
     await t.settle();
+    expect(graphErrors(t.graph)).toEqual([]);
+  });
+
+  it('C9: a pass that threw gets another try when its file names another shader', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT, 'x.glsl': AMOUNT });
+    await t.settle();
+    t.graph.errors_.set('post:a', {
+      pass: 'post:a',
+      phase: 'encode',
+      message: 'x',
+      count: 1,
+      disabled: true,
+    } as never);
+    t.write('a.post.json', json('a', { shader: 'x.glsl' }));
+    await t.settle();
+    expect(t.info('a').file!.shader).toBe('x.glsl');
     expect(graphErrors(t.graph)).toEqual([]);
   });
 

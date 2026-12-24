@@ -16,7 +16,8 @@ import { LAST_GOOD_SETTING_PARAM_IDS, type LastGoodParam } from './last-good';
 
 /** Minimum gap between two sends (<= 4 Hz): a param drag does not flood IPC. */
 export const SESSION_SEND_MIN_MS = 250;
-const MAX_ENTRIES = 256;
+/** 16 post passes alone have up to 272 (15 floats + `enabled` + `mix` each), then the effects' params. */
+const MAX_ENTRIES = 2048;
 const MAX_ID_LEN = 128;
 
 export type SessionValues = Record<string, LastGoodParam>;

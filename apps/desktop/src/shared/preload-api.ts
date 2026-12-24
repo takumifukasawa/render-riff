@@ -70,11 +70,18 @@ export type FolderFile = { file: string; text: string };
 export type FolderChange =
   | { folder: WatchedFolder; file: string; kind: 'added' | 'changed'; text: string }
   | { folder: WatchedFolder; file: string; kind: 'removed' };
+/** What main sends about a watched folder: a change, or the misnamed files it has now. */
+export type FolderNews = { change: FolderChange } | { folder: WatchedFolder; misnamed: string[] };
 export type FolderWatchHandlers = {
   /** Called once, first: the files the folder has now (sorted; [] when there is no folder). */
   onFiles(files: FolderFile[]): void;
   /** Every difference after that, made outside this app. */
   onChange(change: FolderChange): void;
+  /**
+   * All the files that are not read because of their name (`isMisnamedFile`), when that list
+   * changes; after `onFiles`, unless there are none.
+   */
+  onMisnamed?(files: string[]): void;
   /** Instead of `onFiles`: the folder cannot be watched; nothing else is called. */
   onError?(message: string): void;
 };

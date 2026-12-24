@@ -1,12 +1,7 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import type { FunctionFiles } from '../shared/function-files';
-import type {
-  FolderChange,
-  FolderFile,
-  SketchApi,
-  SketchReplaceResult,
-} from '../shared/preload-api';
+import type { FolderFile, FolderNews, SketchApi, SketchReplaceResult } from '../shared/preload-api';
 
 export function createSketchApi(ipc: IpcRenderer): SketchApi {
   /** Subscriptions per folder: main has one watch per folder and window. */
@@ -39,12 +34,14 @@ export function createSketchApi(ipc: IpcRenderer): SketchApi {
       // the answer and the changes may arrive in either order: changes wait for the answer, and
       // those it includes already (`seq`) are dropped
       let from: number | null = null;
-      let early: { seq: number; change: FolderChange }[] = [];
+      let early: (FolderNews & { seq: number })[] = [];
       let open = true;
-      const listener = (_e: IpcRendererEvent, m: { seq: number; change: FolderChange }) => {
-        if (m.change.folder !== folder) return;
+      const tell = (m: FolderNews) =>
+        'change' in m ? on.onChange(m.change) : on.onMisnamed?.(m.misnamed);
+      const listener = (_e: IpcRendererEvent, m: FolderNews & { seq: number }) => {
+        if (('change' in m ? m.change : m).folder !== folder) return;
         if (from === null) early.push(m);
-        else if (m.seq > from) on.onChange(m.change);
+        else if (m.seq > from) tell(m);
       };
       const close = () => {
         if (!open) return;
@@ -60,6 +57,7 @@ export function createSketchApi(ipc: IpcRenderer): SketchApi {
         ipc.invoke(CHANNELS.sketchWatchFolder, folder) as Promise<{
           seq: number;
           files: FolderFile[];
+          misnamed: string[];
         }>
       ).then(
         (r) => {
@@ -68,7 +66,8 @@ export function createSketchApi(ipc: IpcRenderer): SketchApi {
           const held = early;
           early = [];
           on.onFiles(r.files);
-          for (const m of held) if (open && m.seq > r.seq) on.onChange(m.change);
+          if (open && r.misnamed.length > 0) on.onMisnamed?.(r.misnamed);
+          for (const m of held) if (open && m.seq > r.seq) tell(m);
         },
         (e: unknown) => {
           if (!open) return;

@@ -131,13 +131,13 @@ describe('session values hardening (RV02)', () => {
     expect(Object.getPrototypeOf(loadSessionValues(s))).toBeNull();
   });
 
-  it('only the first 256 own keys are looked at', () => {
+  it('only the first 2048 own keys are looked at', () => {
     const raw: Record<string, number> = {};
-    for (let i = 0; i < 1000; i++) raw[`p${i}`] = i;
+    for (let i = 0; i < 3000; i++) raw[`p${i}`] = i;
     const v = cleanSessionValues(raw);
-    expect(Object.keys(v)).toHaveLength(256);
-    expect(v['p255']).toBe(255);
-    expect(v['p256']).toBeUndefined();
+    expect(Object.keys(v)).toHaveLength(2048);
+    expect(v['p2047']).toBe(2047);
+    expect(v['p2048']).toBeUndefined();
   });
 
   it('a failed send counts as not sent: the next offer sends the same values again', async () => {

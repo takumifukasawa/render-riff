@@ -2,6 +2,7 @@
 // compiler and a folder in memory.
 import { existsSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_POST_GLSL } from '@render-riff/features';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import { addGraphPass, createRenderGraph } from '@render-riff/render-graph';
 import { createPostParams } from '../../host/post-params';
@@ -37,7 +38,7 @@ beforeAll(() => {
 });
 
 function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {}) {
-  const { disk, race, sketch } = createDocDisk(files);
+  const { disk, race, unreadable, sketch } = createDocDisk(files);
   const compile = compileWith(sc);
   const device = fakeDevice();
   const graph = createRenderGraph({ queues: ['post'] });
@@ -67,6 +68,7 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
   return {
     disk,
     race,
+    unreadable,
     raw,
     call,
     params,
@@ -83,6 +85,65 @@ function setup(files: Record<string, string> = {}, o: { frames?: boolean } = {})
     builds: () => statsPostPasses(passes).builds,
   };
 }
+
+describe('G5R: files that fail, change or stay behind', () => {
+  it('C5: one file that cannot be read does not hide the others, and is not edited', async () => {
+    const t = setup({ 'a.post.json': pass('a'), 'big.post.json': pass('big'), 'lines.glsl': HALF });
+    await t.call('get', { name: 'big' });
+    t.unreadable.add('big.post.json');
+    const problem = 'post/big.post.json: cannot read: too large';
+    expect(await t.call('list')).toMatchObject({
+      passes: [
+        { name: 'a', status: 'ok' },
+        { name: 'big', status: 'bad', problems: [problem] },
+      ],
+    });
+    expect(await t.call('get', { name: 'big' })).toMatchObject({
+      status: 'bad',
+      problems: [problem],
+      canUndo: false,
+    });
+    const r = await t.raw('apply', { name: 'big', ops: [set(['mix'], 0.5)] });
+    expect(r.error).toMatchObject({ code: 'invalid', message: expect.stringContaining(problem) });
+    t.unreadable.clear();
+    expect(await t.call('get', { name: 'big' })).toMatchObject({ status: 'ok', canUndo: false });
+  });
+
+  it('C6: a create that failed between its two files can be repeated', async () => {
+    const t = setup();
+    let n = 0;
+    t.race.edit = () => {
+      if (++n === 2) throw new Error('ENOSPC');
+    };
+    const args = { name: 'l', point: 'final', glsl: HALF };
+    expect((await t.raw('create', args)).error).toBeDefined();
+    expect([...t.disk.keys()]).toEqual(['l.glsl']);
+    t.race.edit = null;
+    expect(await t.call('create', args)).toMatchObject({ status: 'applied' });
+    // another text is still never written over
+    const other = await t.raw('create', {
+      ...args,
+      name: 'm',
+      shader: 'l.glsl',
+      glsl: `${HALF}\n`,
+    });
+    expect(other.error).toMatchObject({ message: expect.stringMatching(/l\.glsl already exists/) });
+    expect(t.disk.get('l.glsl')).toBe(HALF);
+  });
+
+  it('C7: an edit from outside right after the save is not answered as the outcome of the call', async () => {
+    const t = setup({ 'a.post.json': pass('a'), 'lines.glsl': HALF });
+    await t.call('list');
+    t.race.after = () => void setTimeout(() => t.outside('a.post.json', 'not json'), 0);
+    const r = await t.call('apply', { name: 'a', ops: [set(['mix'], 0.5)] });
+    expect(r).toMatchObject({
+      status: 'stored',
+      errors: [],
+      warnings: [expect.stringMatching(/a\.post\.json was changed again after this edit/)],
+    });
+    expect((await t.call('get', { name: 'a' }))['build']).toBeUndefined();
+  });
+});
 
 describe('post.create (G5P4)', () => {
   it('the example of post.blocks: two files, off, running after enabled is set', async () => {
@@ -123,6 +184,31 @@ describe('post.create (G5P4)', () => {
     expect(await t.call('list')).toMatchObject({
       passes: [{ name: 'lines', status: 'ok', running: true, enabled: false, priority: 0 }],
     });
+  });
+
+  it('G5R S4: the text New Shader writes in post/ runs as a post shader', async () => {
+    const t = setup();
+    expect(
+      await t.call('create', { name: 'n', point: 'final', glsl: DEFAULT_POST_GLSL }),
+    ).toMatchObject({ status: 'applied', errors: [] });
+  });
+
+  it('G5R S7: a declared default outside its range is a warning, and the value the clamped one', async () => {
+    const t = setup();
+    const glsl = `/* rr-post
+{"doc": "d", "params": {"gain": {"type": "float", "default": 5, "min": 0, "max": 1, "doc": "g"}}}
+*/
+vec3 post(vec3 color, vec2 uv, float gain) { return color * gain; }
+`;
+    const made = await t.call('create', { name: 'n', point: 'final', glsl });
+    expect(made).toMatchObject({
+      status: 'applied',
+      errors: [],
+      warnings: expect.arrayContaining([
+        'param gain: declared default: out of range [0, 1] (the nearest value is used)',
+      ]),
+    });
+    expect(t.params.values()['post.n.gain']).toBe(1);
   });
 
   it('never writes over a file, in any case of its name, nor one that appears meanwhile', async () => {

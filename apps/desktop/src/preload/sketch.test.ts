@@ -5,7 +5,7 @@ import { CHANNELS } from '../shared/channels';
 import type { FolderChange, FolderFile } from '../shared/preload-api';
 import { createSketchApi } from './sketch';
 
-type Answer = { seq: number; files: FolderFile[] };
+type Answer = { seq: number; files: FolderFile[]; misnamed: string[] };
 
 function setup() {
   const invoked: string[] = [];
@@ -27,6 +27,7 @@ function setup() {
     const end = api.watchFolder(folder, {
       onFiles: (f) => log.push(`files ${f.map((x) => x.file).join()}`),
       onChange: (c) => log.push(`${c.kind} ${c.file}`),
+      onMisnamed: (f) => log.push(`misnamed ${f.join()}`),
       onError: (m) => log.push(`error ${m}`),
     });
     return { log, end };
@@ -43,17 +44,26 @@ describe('SketchApi.watchFolder (G5P3a)', () => {
     t.change(6, 'new.glsl');
     t.change(7, 'p.glsl', 'post');
     expect(a.log).toEqual([]);
-    t.answers[0]!.ok({ seq: 5, files: [{ file: 'a.glsl', text: '' }] });
+    t.answers[0]!.ok({ seq: 5, files: [{ file: 'a.glsl', text: '' }], misnamed: ['b c.glsl'] });
     await tick();
     t.change(8, 'last.glsl');
-    expect(a.log).toEqual(['files a.glsl', 'removed new.glsl', 'removed last.glsl']);
+    const misnamed = { seq: 9, folder: 'materials', misnamed: [] };
+    t.ipc.emit(CHANNELS.sketchFolderChange, {}, misnamed);
+    t.ipc.emit(CHANNELS.sketchFolderChange, {}, { ...misnamed, folder: 'post' });
+    expect(a.log).toEqual([
+      'files a.glsl',
+      'misnamed b c.glsl',
+      'removed new.glsl',
+      'removed last.glsl',
+      'misnamed ',
+    ]);
   });
 
   it('main is told to stop when the last listener of the folder leaves', async () => {
     const t = setup();
     const a = t.listen();
     const b = t.listen();
-    for (const x of t.answers) x.ok({ seq: 0, files: [] });
+    for (const x of t.answers) x.ok({ seq: 0, files: [], misnamed: [] });
     await tick();
     a.end();
     a.end();
@@ -70,7 +80,7 @@ describe('SketchApi.watchFolder (G5P3a)', () => {
     const t = setup();
     const a = t.listen();
     a.end();
-    t.answers[0]!.ok({ seq: 0, files: [] });
+    t.answers[0]!.ok({ seq: 0, files: [], misnamed: [] });
     const b = t.listen();
     t.answers[1]!.fail(new Error('no'));
     await tick();

@@ -82,7 +82,13 @@ import {
   syncSdfMaps,
   type SdfMapsStats,
 } from './sdf-maps';
-import type { FileSlotsDeps } from './file-slots';
+import {
+  compiledFileOf,
+  releaseGoneFileSlots,
+  restoreFileSlots,
+  type FileSlots,
+  type FileSlotsDeps,
+} from './file-slots';
 import {
   applyMaterial,
   createMaterials,
@@ -248,6 +254,7 @@ import {
   notAppliedProblems,
   recordingCompile,
   exportSettingsOf,
+  forgetCompiles,
   shaderTableOf,
 } from './engine-service/compile-record';
 import { setModuleCompile } from '../stage3/vfx/module-files';
@@ -637,6 +644,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // its file either (the file normally holds the same text): the user applies it again
         hasSource: (id) =>
           ctx.applied.has(id) || ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
+        skipped: (id) => ctx.restore.skipped.includes(id),
+        appliedText: (id) => ctx.applied.get(id),
         onAutoApplied: (id, text) => {
           ctx.applied.set(id, text);
           void saveLastGood();
@@ -668,7 +677,20 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
       }
     : null;
-  const sdfMaps = slotDeps ? createSdfMaps(slotDeps) : null;
+  /** The slot of `id` was given up: nothing of it goes to last-good or into an export any more. */
+  const forgetSource = (id: string) => {
+    ctx.applied.delete(id);
+    ctx.userApplied.delete(id);
+  };
+  const sdfMaps = slotDeps
+    ? createSdfMaps({
+        ...slotDeps,
+        onReleased: (id) => {
+          forgetSource(id);
+          emitDiagnostics(id, []);
+        },
+      })
+    : null;
   // M2b: the material files the scene's meshes name, and one pipeline per GLSL file those name
   // (function ids `material.<name>`). The file on disk wins over the restored last-good text, which
   // stays when the file's does not compile.
@@ -678,11 +700,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ? createMaterials({
         ...slotDeps,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
-        appliedText: (id) => ctx.applied.get(id),
-        onReleased: (id) => {
-          ctx.applied.delete(id);
-          ctx.userApplied.delete(id);
-        },
+        onReleased: forgetSource,
         onChange: (now) => {
           materialsNow = now;
           emitMaterials();
@@ -728,11 +746,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ? createPostPasses({
         ...slotDeps,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
-        appliedText: (id) => ctx.applied.get(id),
-        onReleased: (id) => {
-          ctx.applied.delete(id);
-          ctx.userApplied.delete(id);
-        },
+        onReleased: forgetSource,
         onShaders: (files) => {
           postShaders = [...files];
           emitPostShaders();
@@ -1052,15 +1066,43 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     void saveLastGood();
     return { moved: text !== undefined };
   });
+  // G5R: a function in a file-backed slot counts for an export only while something names its file.
+  // One whose file is gone too (renamed, deleted) is forgotten here: its source would be compiled
+  // again at every start, and could never be saved
+  const slotFamilies = (): FileSlots[] =>
+    [sdfMaps, materials?.slots, postPasses?.slots].filter((x) => x != null);
+  const forgetGoneSources = async (): Promise<void> => {
+    let forgot = false;
+    for (const slots of slotFamilies()) {
+      const gone = await releaseGoneFileSlots(slots, ctx.applied.keys());
+      if (gone.length === 0) continue;
+      forgot = true;
+      forgetCompiles(compileRecord, (t) => {
+        const file = compiledFileOf(slots, t);
+        return file !== null && gone.includes(file);
+      });
+    }
+    if (forgot) void saveLastGood();
+  };
+  // by the function, not by the path: a fixed one (the grade) always counts, wherever its file is
+  const inUse = (fileIn: (slots: FileSlots) => string | null): boolean =>
+    slotFamilies().every((slots) => {
+      const file = fileIn(slots);
+      return file === null || slots.referenced.has(file);
+    });
   // F6-3: the shader table of what the output runs now, and what keeps it from being exported
   endpoint.handle('export.shaders', async () => {
-    const { table, problems } = await shaderTableOf(compileRecord);
+    await forgetGoneSources();
+    const { table, problems } = await shaderTableOf(compileRecord, (t) =>
+      inUse((slots) => compiledFileOf(slots, t)),
+    );
     const sketch = d.sketch;
     const notApplied = sketch
       ? await notAppliedProblems(
           ctx.applied,
           (name, file) => sketch.load(name, file),
           await sketch.functionFiles().catch(() => ({})),
+          (id) => inUse((slots) => slots.family.fileOf(id)),
         )
       : [];
     return { table, problems: [...problems, ...notApplied] };
@@ -1459,10 +1501,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
     // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
     // the restore handlers (the passes draw their defaults until the swap).
-    for (const id of [...USER_PASS_FUNCTION_IDS, ...[...ctx.applied.keys()].filter(isFileSlotId)]) {
+    for (const id of USER_PASS_FUNCTION_IDS) {
       const text = ctx.applied.get(id);
       if (text !== undefined) void applierOf(id)?.(text).catch(() => null);
     }
+    // G5R: the files' slots by themselves: an edit that arrived during the loss wins over them
+    for (const slots of slotFamilies()) restoreFileSlots(slots);
   });
 
   // --- panic action (T410): works with the editor / stage-3 view in any state --------------------

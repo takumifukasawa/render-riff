@@ -1,5 +1,6 @@
 import { app, ipcMain, type BrowserWindow, type WebContents } from 'electron';
 import { CHANNELS } from '../shared/channels';
+import type { FolderNews } from '../shared/preload-api';
 import {
   assertSketchLoad,
   assertSketchName,
@@ -122,14 +123,25 @@ export function registerSketchIpc(): {
         w.files.get(key)?.();
         w.files.delete(key);
       }
-      f = createFolderWatch(files, folder, (change) => {
+      const send = (m: FolderNews) => {
         const seq = ++folderSeq;
-        if (!sender.isDestroyed()) sender.send(CHANNELS.sketchFolderChange, { seq, change });
-      });
+        if (!sender.isDestroyed()) sender.send(CHANNELS.sketchFolderChange, { seq, ...m });
+      };
+      f = createFolderWatch(
+        files,
+        folder,
+        (change) => send({ change }),
+        (misnamed) => send({ folder, misnamed }),
+      );
       w.folders.set(folder, f);
     }
     try {
-      return await listFolderWatch(f, (list) => ({ seq: folderSeq, files: list }));
+      const watch = f;
+      return await listFolderWatch(watch, (list) => ({
+        seq: folderSeq,
+        files: list,
+        misnamed: watch.misnamed,
+      }));
     } catch (err) {
       if (!f.listed) endFolder(w, folder, f);
       throw err;
