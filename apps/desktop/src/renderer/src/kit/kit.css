@@ -680,8 +680,8 @@ textarea {
 .rr-section-body {
   display: flex;
   flex-direction: column;
-  gap: var(--vj-space-1);
-  padding: var(--vj-space-2);
+  gap: var(--vj-gap-row);
+  padding: var(--vj-pad-section) var(--vj-space-2);
 }
 
 /* notice / confirm strip */
@@ -1288,7 +1288,8 @@ button.rr-chip:is(:hover, [data-force~='hover']) {
 .rr-header {
   display: flex;
   flex: none;
-  /* UI12 (decision 0017 Q137): one row at every width, a fixed height (the owner sets it) */
+  /* UI12 (decision 0017 Q137): one row at every width, a fixed height */
+  height: var(--vj-size-header);
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--vj-space-2);

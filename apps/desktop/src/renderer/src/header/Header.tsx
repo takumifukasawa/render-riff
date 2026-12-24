@@ -229,14 +229,12 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
       testId: 'chip-play',
     },
   ];
-  // U11: one row is TITLE_BAR_HEIGHT (40 px = min-h-10) in both layouts, the height the system buttons are centred in
-  const h = 'h-10';
   return (
     <>
       <header
         data-testid="header"
         data-variant={show ? 'slim' : 'full'}
-        className={`rr-header ${h} app-titlebar`}
+        className="rr-header app-titlebar"
       >
         {/* U11: room for the macOS traffic lights (zero elsewhere); only the first row has it */}
         <div className="app-titlebar-spacer" data-testid="header-inset" aria-hidden />
@@ -265,7 +263,8 @@ export function Header({ layout, projectName, hud: hudOverride }: HeaderProps) {
         {sceneName !== null && (
           <Tooltip text={`Open scene: ${scenePathOfName(sceneName)}`}>
             <span className="rr-header-scene rr-truncate" data-testid="header-scene">
-              {`Scene: ${sceneName}`}
+              <span className="rr-header-scene-prefix">{'Scene: '}</span>
+              {sceneName}
             </span>
           </Tooltip>
         )}

@@ -235,6 +235,9 @@
   --vj-size-icon-md: 14px;
   --vj-size-icon-lg: 16px;
   --vj-size-tab: 26px;
+  /* the editor header; keep equal to TITLE_BAR_HEIGHT (shared/title-bar.ts), which centres the
+     macOS traffic lights */
+  --vj-size-header: 40px;
   /* a fixed text / chip slot beside controls (the capture bar's link state and elapsed time) */
   /* the macOS traffic lights' reserved width at the header's left (shared/title-bar.ts) */
   --vj-size-titlebar-mac-left: 78px;
@@ -293,6 +296,9 @@
   --vj-space-3: 12px;
   --vj-space-4: 16px;
   --vj-space-5: 24px;
+  /* Section rows (Inspector, Settings): between two rows, and above the first / below the last */
+  --vj-gap-row: var(--vj-space-1);
+  --vj-pad-section: var(--vj-space-2);
 
   /* ---- type scale: sizes (never under 11 px), weights, line heights ---- */
   --vj-type-size-xs: 11px;
