@@ -35,6 +35,8 @@
 // 9. G5P7: post passes: two at different points (one reads `prev`), values from the file, one that is
 //    off: the colours of the app and of the arithmetic in Chrome; an edit of a pass's shader that
 //    was applied and not saved stops the export; one before bloom, and a shader file that was renamed.
+//    PL1: the project's own `grade()` (in a renamed file) and full fragment pass too, from the first
+//    frame after the start screen.
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -827,7 +829,8 @@ async function playerColours(
       await new Promise((done) => setTimeout(done, 1500));
       await r.continue();
     });
-    await player.goto(server.url);
+    // PL1: a published page plays its own folder, whatever the query says
+    await player.goto(`${server.url}?export=elsewhere/`);
     const start = player.locator('.rr-player-start');
     await start.waitFor({ timeout: 30_000 });
     await start.click();
@@ -1012,6 +1015,16 @@ vec3 post(vec3 color, vec2 uv) {
 /** Before bloom: what the chain makes of it is seen where `PAINT` lets the picture through. */
 const GREEN = 'vec3 post(vec3 color, vec2 uv) { return vec3(0.0, 0.5, 0.0); }\n';
 const BLACK = 'vec3 post(vec3 color, vec2 uv) { return vec3(0.0); }\n';
+/** PL1: `post.grade`: a colour at the right end; the picture elsewhere. */
+const GRADE = `vec3 grade(vec3 color, vec2 uv) {
+    return uv.x > 0.9 ? vec3(0.0, 0.1, 0.5) : color;
+}
+`;
+/** PL1: `post.fullpass`: a colour at the bottom; the picture elsewhere. */
+const FULL_PASS = `void main() {
+    outColor = vec4(vUv.y > 0.9 ? vec3(0.0, 0.6, 0.3) : rrSceneLod(vUv, 0.0).rgb, 1.0);
+}
+`;
 
 test('G5P7: post passes have the same colours in Chrome as in the app; an unsaved shader stops the export', async () => {
   test.setTimeout(300_000);
@@ -1034,6 +1047,13 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
   write('rise.glsl', RISE);
   write('green.glsl', GREEN);
   write('black.glsl', BLACK);
+  write('grade-mine.glsl', GRADE);
+  write('fullpass.glsl', FULL_PASS);
+  const settings = { functionFiles: { 'post.grade': 'post/grade-mine.glsl' } };
+  writeFileSync(
+    join(sketchRoot, 'project.json'),
+    JSON.stringify({ kind: 'render-riff.project', version: 1, project: { name: 'own', settings } }),
+  );
   pass('green', { point: 'beforeBloom' });
   pass('paint', { point: 'afterTonemap', values: { left: [0.1, 0.5, 0.2] } });
   pass('rise', { point: 'final', priority: 2 });
@@ -1059,16 +1079,74 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
       { u: 0.25, v: 0.5 },
       { u: 0.75, v: 0.5 },
       { u: 0.5, v: 0.1 }, // green, through bloom and the tone curve
+      { u: 0.95, v: 0.1 }, // `GRADE`
+      { u: 0.5, v: 0.95 }, // `FULL_PASS`
     ];
     const srgb = (x: number) => (x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055);
     const want = [
       [1, 0.5, 0.2],
       [1, 0.1, 0.6],
     ].map((c) => c.map(srgb) as Rgb);
+    /** `GRADE` and `FULL_PASS` (their red is `RISE`'s). */
+    const own = [
+      [0.1, 0.5],
+      [0.6, 0.3],
+    ].map((c) => c.map(srgb));
+    const nearOwn = (seen: readonly Rgb[]) =>
+      own.every((c, i) => c.every((x, k) => Math.abs(x - seen[3 + i]![1 + k]!) < 0.04));
     const near = (seen: readonly Rgb[]) =>
+      nearOwn(seen) &&
       want.every((c, i) => c.every((x, k) => Math.abs(x - seen[i]![k]!) < 0.04)) &&
       seen[2]![0] > 0.96 &&
       seen[2]![1] - seen[2]![2] > 0.3;
+    const apply = async (fn: string, text: string) => {
+      const r = await client.result<{ result: { status: string } }>('commands.run', {
+        id: 'editor.apply',
+        args: { function: fn, text },
+      });
+      expect(r.result.status).toBe('applied');
+    };
+    await apply('post.grade', GRADE);
+    await apply('post.fullpass', FULL_PASS);
+    // the full pass is on in the app now, and in the player from the timeline's first tick
+    const on = { 'fullpass.enabled': true, 'fullpass.mode': 'post' };
+    await page.evaluate((v) => window.__renderRiffTest!.graph.setPost(v as never), on);
+    await client.result('timeline.create', { name: 'full', duration: 60 });
+    await client.result('timeline.apply', {
+      name: 'full',
+      ops: Object.entries(on).map(([param, value]) => ({
+        op: 'insert',
+        path: ['tracks'],
+        value: {
+          id: param.replace('.', '-'),
+          kind: 'param',
+          param,
+          clips: [
+            {
+              id: `${param}-clip`.replace('.', '-'),
+              start: 0,
+              duration: 24_000,
+              curves: [{ keys: [{ tick: 0, value, interpolation: 'constant' }] }],
+            },
+          ],
+        },
+      })),
+    });
+    const data = { timeline: 'full', playOnAwake: true, wrap: 'hold' };
+    await client.result('scene.apply', {
+      ops: [
+        {
+          op: 'add',
+          entities: [
+            testEntity({
+              id: 'pl1-director',
+              name: 'Director',
+              components: [{ id: 'dir', type: 'timelineDirector', data }],
+            }),
+          ],
+        },
+      ],
+    });
     await expect.poll(async () => near(await appColours(page, at)), { timeout: 60_000 }).toBe(true);
     // what the Render Graph panel shows too
     const graph = await client.result<GraphGetResult>('graph.get', {});
@@ -1080,21 +1158,14 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     });
 
     // applied, not saved: the file is not what the output runs
-    const apply = async (text: string) => {
-      const r = await client.result<{ result: { status: string } }>('commands.run', {
-        id: 'editor.apply',
-        args: { function: 'post.paint', text },
-      });
-      expect(r.result.status).toBe('applied');
-    };
-    await apply(PAINT.replace('? left : right', '? right : left'));
+    await apply('post.paint', PAINT.replace('? left : right', '? right : left'));
     const stopped = await client.result<Report>('export.run', { dir: site });
     expect(stopped.ok).toBe(false);
     expect(stopped.problems['shaders']).toEqual([
       { element: 'function post.paint', message: expect.stringContaining('post/paint.glsl') },
     ]);
     expect(existsSync(site)).toBe(false);
-    await apply(PAINT);
+    await apply('post.paint', PAINT);
 
     // G5R: a shader renamed on disk leaves nothing behind that stops the export
     renameSync(join(sketchRoot, 'post/rise.glsl'), join(sketchRoot, 'post/lift.glsl'));
@@ -1111,10 +1182,11 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
     await expect.poll(async () => near(await appColours(page, at))).toBe(true);
     const inApp = await appColours(page, at);
     const manifest = JSON.parse(readFileSync(join(site, 'export.json'), 'utf8')) as ExportJson;
-    const exported = manifest.files.filter((f) => /^post\/(?!grade|fullpass)/.test(f.path));
+    const exported = manifest.files.filter((f) => /^post\/(?!fullpass)/.test(f.path));
     expect(exported.map((f) => f.path)).toEqual([
       'post/black.glsl',
       'post/black.post.json',
+      'post/grade-mine.glsl',
       'post/green.glsl',
       'post/green.post.json',
       'post/lift.glsl',
@@ -1123,12 +1195,18 @@ test('G5P7: post passes have the same colours in Chrome as in the app; an unsave
       'post/rise.post.json',
     ]);
 
+    const shots: (readonly Rgb[])[] = [];
     const seen = await playerColours(browser, site, at, {
-      late: '**/post/paint.glsl',
-      settled: near,
+      late: '**/post/{paint,grade-mine,fullpass}.glsl',
+      settled: (c) => {
+        shots.push(c);
+        return near(c);
+      },
     });
     const text = `app ${JSON.stringify(inApp)} player ${JSON.stringify(seen)}`;
     console.log(`[g5p7] ${text}`);
+    // PL1: from the first look on, never the picture without them
+    expect(nearOwn(shots[0]!), `first look ${JSON.stringify(shots[0]!.slice(3))}`).toBe(true);
     expectNear(seen.slice(0, 2), want, text);
     expectNear(seen, inApp, text);
   } finally {
