@@ -95,6 +95,7 @@ function setup(
   const gpu = { device: fakeDevice() as GPUDevice | null };
   const compiled: CompileRequest[] = [];
   const loads: string[] = [];
+  const unreadable = new Set<string>();
   const diags = new Map<string, readonly EditorDiagnostic[]>();
   const log: [string, string][] = [];
   const applied = new Map(Object.entries(o.restored ?? {}));
@@ -110,6 +111,7 @@ function setup(
     list: async () => [...disk.keys()].sort(),
     load: async (_dir, file) => {
       loads.push(file!);
+      if (unreadable.has(file!)) throw new Error('busy');
       const t = disk.get(file!);
       if (t === undefined) throw new Error('ENOENT');
       return t;
@@ -161,6 +163,7 @@ function setup(
     gpu,
     compiled,
     loads,
+    unreadable,
     diags,
     log,
     applied,
@@ -290,6 +293,41 @@ describe('material files (M2b)', () => {
       'values.nope: the material has no such param (this value is ignored)',
     ]);
     expect(t.of('a').values?.user?.get('width')).toBe(0.5);
+  });
+
+  it('F4R: a material file that could not be read is read again after a backoff, as a GLSL file is', async () => {
+    const t = setup({ 'a.material.json': json('a', { values: { roughness: 0.3 } }) });
+    t.unreadable.add('a.material.json');
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.messages('materials/a.material.json')).toEqual(['cannot load: busy']);
+    expect(t.loads).toHaveLength(1);
+    t.advance(999);
+    await t.settle();
+    expect(t.loads).toHaveLength(1);
+    t.advance(1);
+    await t.settle();
+    expect(t.loads).toHaveLength(2);
+    // the second wait is twice as long; the message stays meanwhile
+    t.unreadable.clear();
+    t.advance(1999);
+    await t.settle();
+    expect(t.loads).toHaveLength(2);
+    expect(t.messages('materials/a.material.json')).toEqual(['cannot load: busy']);
+    t.advance(1);
+    await t.settle();
+    expect(t.messages('materials/a.material.json')).toEqual([]);
+    expect(t.of('a').values).toEqual({ roughness: 0.3 });
+    // one the scene does not use is not asked for
+    t.unreadable.add('b.material.json');
+    t.disk.set('b.material.json', json('b'));
+    syncMaterials(t.m, ['b']);
+    await t.settle();
+    syncMaterials(t.m, ['a']);
+    const { length } = t.loads;
+    t.advance(60_000);
+    await t.settle();
+    expect(t.loads).toHaveLength(length);
   });
 
   it('F4R: a declared default outside its range is a warning of the material, the nearest value is used', async () => {

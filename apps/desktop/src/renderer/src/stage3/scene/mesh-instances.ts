@@ -65,6 +65,8 @@ export interface MeshSceneSource {
   scene: Scene;
   runtime: Scene;
   revision: number;
+  /** The scene's name (the mirror's): another one starts with no kept looks. */
+  name?: string | null;
 }
 
 /** The instances of one shape whose material has the GLSL file `shader` (null = none). */
@@ -92,6 +94,8 @@ export type MeshInstances = {
   warned: Set<string>;
   /** What each mesh of the last build is drawn with, by entity id. */
   readonly looks: Map<string, MeshLook>;
+  /** The scene `looks` are of. */
+  looksOf: string | null;
   readonly log: Pick<Console, 'warn'>;
 };
 
@@ -120,6 +124,7 @@ export function createMeshInstances(
     version: 0,
     warned: new Set(),
     looks: new Map(),
+    looksOf: null,
     log,
   };
 }
@@ -300,6 +305,11 @@ export function syncMeshInstances(
   }
   if (src.revision === m.revision && (materials?.revision() ?? 0) === m.materialRevision)
     return false;
+  // F4R: a new scene does not show the old scene's look, also where an entity id is in both
+  if (m.looksOf !== (src.name ?? null)) {
+    m.looks.clear();
+    m.looksOf = src.name ?? null;
+  }
   packMeshInstances(m, src, materials);
   return true;
 }

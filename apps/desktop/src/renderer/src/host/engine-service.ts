@@ -61,7 +61,6 @@ import {
 } from '../functions/function-table';
 import type { Engine } from '../engine/engine';
 import {
-  isSdfMapFile,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
@@ -75,7 +74,6 @@ import {
   createSdfMaps,
   pendingSdfMaps,
   pipelineSdfMaps,
-  releaseSdfMap,
   statsSdfMaps,
   swapSdfMaps,
   syncSdfMaps,
@@ -101,6 +99,7 @@ import {
   type Materials,
   type MaterialsStats,
 } from './material-files';
+import { renameFileSlot } from './file-slot-rename';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
@@ -1051,28 +1050,25 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           diagnostics: o.diagnostics ? [...o.diagnostics] : null,
         };
   });
-  endpoint.handle('sdf.rename', async ({ from, to }): Promise<{ moved: boolean }> => {
-    if (!sdfMaps || !isSdfMapFile(from) || !isSdfMapFile(to) || from === to)
-      return { moved: false };
-    // the scene's references were rewritten before this (the same port, in order); a file the
-    // scene still uses keeps its slot (it would be re-created at the next scan anyway)
-    if (sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).includes(from))
-      return { moved: false };
-    const fromId = sdfMapFunctionId(from);
-    const toId = sdfMapFunctionId(to);
-    const text = ctx.applied.get(fromId);
-    releaseSdfMap(sdfMaps, from);
-    ctx.applied.delete(fromId);
-    ctx.userApplied.delete(fromId);
-    emitDiagnostics(fromId, []);
-    if (text !== undefined) {
-      // what runs (applied, maybe never saved) is kept: the new file's own text is not loaded over it
-      ctx.userApplied.add(toId);
-      const o = await applySdfMaps(sdfMaps, toId, text);
-      if (o?.status === 'applied') ctx.applied.set(toId, text);
-    }
+  // PB07 / F4R: what runs for a renamed file goes on running under its new function id
+  endpoint.handle('function.rename', async ({ from, to }): Promise<{ moved: boolean }> => {
+    const moved = await renameFileSlot(
+      {
+        families: slotFamilies(),
+        applied: ctx.applied,
+        userApplied: ctx.userApplied,
+        // (the SDF maps' references were rewritten before this: the same port, in order)
+        named: (slots, file) =>
+          slots === sdfMaps
+            ? sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).includes(file)
+            : slots.referenced.has(file),
+        apply: (id, text) => applierOf(id)?.(text),
+      },
+      from,
+      to,
+    );
     void saveLastGood();
-    return { moved: text !== undefined };
+    return { moved };
   });
   // G5R: a function in a file-backed slot counts for an export only while something names its file.
   // One whose file is gone too (renamed, deleted) is forgotten here: its source would be compiled

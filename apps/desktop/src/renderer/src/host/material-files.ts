@@ -49,6 +49,7 @@ import {
 } from '../stage3/scene/mesh-material-source';
 import { buildMaterialPipeline } from '../stage3/scene/mesh-pass';
 import {
+  backoff,
   applyFileSlot,
   changedFileSlot,
   createFileSlots,
@@ -64,6 +65,7 @@ import {
   type FileSlotsDeps,
   type FileSlotsStats,
 } from './file-slots';
+import { movedFileSlot } from './file-slot-rename';
 import {
   addLeavingShaders,
   compiledOnce,
@@ -121,6 +123,10 @@ type MaterialEntry = {
   /** Bumped by every read / outside change: an older read in flight stops. */
   job: number;
   readAt: number;
+  /** The read failed (the file may be fine): it is read again then, as a GLSL file is; null = not so. */
+  retryAt: number | null;
+  /** Failed reads in a row. */
+  failures: number;
 };
 
 /** The declaration of each compiled revision of a shader until it goes live. */
@@ -328,6 +334,8 @@ function entryOf(self: Materials, id: string): MaterialEntry {
       shown: '',
       job: 0,
       readAt: -Infinity,
+      retryAt: null,
+      failures: 0,
     };
     self.entries.set(id, e);
   }
@@ -365,7 +373,10 @@ export function noteMaterialFile(self: Materials, file: string, exists: boolean)
 
 async function readMaterials(self: Materials, read: readonly MaterialEntry[]): Promise<void> {
   const { sketch } = self.d;
-  const jobs = read.map((e) => ++e.job);
+  const jobs = read.map((e) => {
+    e.retryAt = null;
+    return ++e.job;
+  });
   await self.watching;
   const changes = self.folderChanges;
   const files = sketch ? await listed(sketch) : new Set<string>();
@@ -385,15 +396,30 @@ async function readMaterials(self: Materials, read: readonly MaterialEntry[]): P
         const text = await sketch.load(MATERIALS_DIR, e.fileName);
         if (mine()) takeText(self, e, text);
       } catch (err) {
+        if (mine()) e.retryAt = nowMs(self) + backoff(e.failures++);
         fail('failed', `cannot load: ${err instanceof Error ? err.message : String(err)}`);
       }
     }),
   );
 }
 
+/** Read the used files again whose read failed, after a backoff. What is shown stays until then. */
+function retryReads(self: Materials): void {
+  let due: MaterialEntry[] | null = null;
+  for (const id of self.referenced) {
+    const e = self.entries.get(id);
+    if (e && e.retryAt !== null && nowMs(self) >= e.retryAt) (due ??= []).push(e);
+  }
+  if (!due) return;
+  for (const e of due) e.readAt = nowMs(self);
+  void readMaterials(self, due);
+}
+
 /** The text of a material file (read, or changed outside). */
 function takeText(self: Materials, e: MaterialEntry, text: string): void {
   const r = parseMaterialFile(e.fileName, text);
+  e.retryAt = null;
+  e.failures = 0;
   self.dirty = true;
   if (!r.ok) {
     e.state = 'failed';
@@ -489,6 +515,7 @@ export function watchMaterials(self: Materials): () => void {
         ready(); // the files are read when the scene names them
       },
       onChange: (c) => {
+        if (movedFileSlot(self.slots, c)) return;
         if (c.kind !== 'changed') noteMaterialFile(self, c.file, c.kind === 'added');
         if (c.kind === 'removed') removedMaterialFile(self, c.file);
         else if (c.kind === 'added') addedMaterialFile(self, c.file, c.text);
@@ -522,6 +549,7 @@ export const applyMaterial = (
 /** Frame boundary: pipelines swap in, and what the meshes are drawn with is brought up to date. */
 export function frameMaterials(self: Materials): void {
   giveUpUnasked(self);
+  retryReads(self);
   reportGoneShaders(self);
   swapFileSlots(self.slots);
   for (const s of self.slots.slots.values()) {

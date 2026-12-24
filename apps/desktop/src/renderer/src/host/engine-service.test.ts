@@ -1406,7 +1406,7 @@ describe('engine service last-good restore (R401)', () => {
     expect(lg.saved.at(-1)!.restoring).toBeUndefined();
   });
 
-  it('PB07: sdf.rename frees the old slot once the scene stopped using the file; the new file loads', async () => {
+  it('PB07: function.rename frees the old slot once the scene stopped using the file; the new file loads', async () => {
     const lg = deferredLastGood({ version: 1, sources: {}, params: {}, scene: sdfScene });
     const sk = sdfSketch();
     const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
@@ -1416,7 +1416,9 @@ describe('engine service last-good restore (R401)', () => {
     frame(s);
     await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl']));
     // the scene still uses the file: nothing moves (the editor rewrites the references first)
-    expect(await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' })).toEqual({
+    expect(
+      await s.client.request('function.rename', { from: 'sdf.sphere', to: 'sdf.ball' }),
+    ).toEqual({
       moved: false,
     });
     expect(s.service.sdfMaps()?.files.map((f) => f.file)).toEqual(['sphere.glsl']);
@@ -1430,7 +1432,7 @@ describe('engine service last-good restore (R401)', () => {
       runtime: { version: 8, entities: [] } as never,
     });
     await tick();
-    await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' });
+    await s.client.request('function.rename', { from: 'sdf.sphere', to: 'sdf.ball' });
     frame(s);
     await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']));
     // the old slot is gone (MAX_SDF_MAP_FILES), the old file is never read again
@@ -1562,6 +1564,7 @@ describe('engine service last-good restore (R401)', () => {
         host,
         frames,
         change,
+        read: (folder: Folder, file: string) => disk[folder]![file]!,
         problems: async () => (await s.client.request('export.shaders', {})).problems,
         messages: (id: string) => {
           const all = s.events.filter((e) => e.type === 'function.diagnostics' && e.id === id);
@@ -1675,6 +1678,115 @@ describe('engine service last-good restore (R401)', () => {
         expect(await s.problems()).toEqual(
           expect.arrayContaining([notApplied, expect.objectContaining(failed)]),
         );
+        s.service.dispose();
+      },
+    );
+
+    it.each([
+      ['post', 'before'],
+      ['post', 'after'],
+      ['materials', 'before'],
+      ['materials', 'after'],
+    ] as const)(
+      'F4R: %s: an applied, unsaved text goes on running under the new name of its file (the engine hears of the rename %s the folder)',
+      async (folder, order) => {
+        const name = FOLDERS[folder];
+        const [from, to] = [`${name}.s`, `${name}.t`];
+        const s = await start({});
+        const user = s.client.request('function.apply', { id: from, text: 'draft' });
+        await s.frames();
+        expect(await user).toMatchObject({ status: 'applied' });
+        // the document names the new file; the folder: one went, one came
+        const doc = folder === 'post' ? 'a.post.json' : 'a.material.json';
+        const events = async () => {
+          s.change(folder, doc, s.read(folder, doc).replace('s.glsl', 't.glsl'));
+          await s.frames();
+          s.change(folder, 's.glsl', null);
+          s.change(folder, 't.glsl', 'one');
+          await s.frames();
+        };
+        const rename = async () => {
+          const r = s.client.request('function.rename', { from, to });
+          await s.frames();
+          expect(await r).toEqual({ moved: true });
+        };
+        if (order === 'before') {
+          await rename();
+          await events();
+        } else {
+          await events();
+          await rename();
+        }
+        const running = () => {
+          s.hud();
+          return s.lg.saved.at(-1)!.sources;
+        };
+        expect(running()).toMatchObject({ [to]: 'draft' });
+        // it is still not saved: the export stops, under the new id only
+        expect(await s.problems()).toEqual([
+          expect.objectContaining({
+            type: 'not-applied',
+            functionId: to,
+            file: `${folder}/t.glsl`,
+          }),
+        ]);
+        await tick();
+        expect(running()).not.toHaveProperty([from]);
+        expect(s.messages(from)).toEqual([]);
+        expect(s.messages(to)).toEqual([]);
+        // an edit from outside goes on winning, also after the file was away
+        s.change(folder, 't.glsl', 'two');
+        await s.frames();
+        expect(running()).toMatchObject({ [to]: 'two' });
+        s.change(folder, 't.glsl', null);
+        await s.frames();
+        s.change(folder, 't.glsl', 'three');
+        await s.frames();
+        expect(running()).toMatchObject({ [to]: 'three' });
+        s.service.dispose();
+      },
+    );
+
+    it('F4R: a saved text is not moved: the new file is read', async () => {
+      const s = await start({});
+      const r = s.client.request('function.rename', { from: 'material.s', to: 'material.t' });
+      expect(await r).toEqual({ moved: false });
+      // another family, no family, the same name
+      for (const [from, to] of [
+        ['material.s', 'post.t'],
+        ['vfxModule.a', 'vfxModule.b'],
+        ['material.s', 'material.s'],
+      ] as const)
+        expect(await s.client.request('function.rename', { from, to })).toEqual({ moved: false });
+      s.service.dispose();
+    });
+
+    it.each(['post.grade', 'post.fullpass'])(
+      'F4R: %s keeps its id when its file is renamed: nothing moves, the edit goes on blocking',
+      async (id) => {
+        const files = { [id]: 'post/mine.glsl' };
+        const s = await start({}, files);
+        s.change('post', 'mine.glsl', 'saved');
+        const user = s.host as unknown as { user: Record<string, { apply: unknown }> };
+        for (const slot of Object.values(user.user))
+          slot.apply = async (_wgsl: string, revision: number) => ({
+            status: 'applied',
+            revision,
+            timings: { moduleMs: 0, pipelineMs: 0, firstFrameAt: null },
+          });
+        const done = await s.client.request('function.apply', { id, text: 'edited' });
+        expect(done).toMatchObject({ status: 'applied' });
+        s.change('post', 'mine.glsl', null);
+        s.change('post', 'yours.glsl', 'saved');
+        files[id] = 'post/yours.glsl';
+        for (const to of [id, 'post.yours'])
+          expect(await s.client.request('function.rename', { from: id, to })).toEqual({
+            moved: false,
+          });
+        await s.frames();
+        expect(await s.problems()).toEqual([
+          expect.objectContaining({ type: 'not-applied', functionId: id, file: 'post/yours.glsl' }),
+        ]);
         s.service.dispose();
       },
     );
