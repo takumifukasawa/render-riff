@@ -116,6 +116,7 @@ export function installOutputTestHooks(): RenderRiffTestHook | null {
     sceneTab: { stats: () => service.sceneTab() },
     gameTab: { stats: () => service.gameTab() },
     materials: { stats: () => service.materials() },
+    postPasses: { stats: () => service.postPasses() },
     play: { playing: () => service.playing() },
     scripts: {
       status: () => service.scripts(),

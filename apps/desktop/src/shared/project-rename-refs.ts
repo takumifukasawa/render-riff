@@ -12,6 +12,7 @@
  * the `sdf` folder itself, a LUT renamed to `.txt`) is refused up front (`problem`), before
  * anything is renamed.
  */
+import { isPostShaderFile, POST_DIR } from '@render-riff/features';
 import {
   MATERIALS_DIR,
   POST_LUT_PATH_ID,
@@ -66,6 +67,14 @@ export function materialShaderOfPath(path: string): string | null {
   if (!path.startsWith(prefix)) return null;
   const file = path.slice(prefix.length);
   return isMaterialShaderFile(file) ? file : null;
+}
+
+/** G5P3: `post/<name>.glsl` (a post pass's shader); returns the file name, or null. */
+export function postShaderOfPath(path: string): string | null {
+  const prefix = `${POST_DIR}/`;
+  if (!path.startsWith(prefix)) return null;
+  const file = path.slice(prefix.length);
+  return isPostShaderFile(file) ? file : null;
 }
 
 /** G2a-2: the folder of the effect files and their custom module files. */
@@ -269,18 +278,22 @@ export const noRenameRefs = (): RenameRefsReport => ({
   functionFiles: { moved: [], problem: null },
 });
 
+/** The post chain's own slots: their file is theirs by the function file map. */
+const POST_SLOTS: ReadonlySet<string> = new Set(['post.grade', 'post.fullpass']);
+
 /** The functions whose file is their identity: the folder it must stay in. */
 const FILE_FUNCTIONS = [
   { prefix: 'sdf.', folder: SDF_MAP_SKETCH, fileOf: sdfMapOfPath },
   { prefix: 'vfxModule.', folder: VFX_FOLDER, fileOf: vfxModuleFileOfPath },
   { prefix: 'material.', folder: MATERIALS_DIR, fileOf: materialShaderOfPath },
+  { prefix: 'post.', folder: POST_DIR, fileOf: postShaderOfPath },
 ] as const;
 
 /**
  * The editable functions' files (field / post / material / SDF map / VFX module): whether the new
  * name still loads (`isSketchFilePath`). Returns why not (the first function), or null. `sdf.*`
  * functions need `sdf/<name>.glsl`, `vfxModule.*` functions (G2a-2) `vfx/<name>.glsl`, `material.*`
- * functions (M2c) `materials/<name>.glsl`.
+ * functions (M2c) `materials/<name>.glsl`, a post pass's (G5P3) `post/<name>.glsl`.
  */
 export function functionRenameProblem(
   item: RenamedItem,
@@ -293,7 +306,7 @@ export function functionRenameProblem(
     // PB07: the free-particles function's file is not in the project's function file map
     if (f.id === FREE_PARTICLES_FILE_ID)
       return `${path} is the file of ${f.label}: it cannot be renamed (the app always reads it there)`;
-    const own = FILE_FUNCTIONS.find((x) => f.id.startsWith(x.prefix));
+    const own = FILE_FUNCTIONS.find((x) => f.id.startsWith(x.prefix) && !POST_SLOTS.has(f.id));
     const ok = own ? own.fileOf(to) !== null : isSketchFilePath(to) && to.endsWith('.glsl');
     if (!ok)
       return (

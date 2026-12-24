@@ -204,6 +204,14 @@ describe('SketchFiles', () => {
       dispose();
     });
 
+    it('G5P3: a post file is saved, listed and loaded; a missing one is not created', async () => {
+      const file = 'scan.post.json';
+      await expect(loadSketchFiles(files, 'post', file)).rejects.toMatchObject({ code: 'ENOENT' });
+      await saveSketchFiles(files, 'post', '{"v": 1}', file);
+      expect(await listSketchFiles(files, 'post')).toEqual([file]);
+      expect(await loadSketchFiles(files, 'post', file)).toBe('{"v": 1}');
+    });
+
     it('throws ENOENT for a missing non-default file without a fallback', async () => {
       await expect(loadSketchFiles(files, FN, 'update.glsl')).rejects.toMatchObject({
         code: 'ENOENT',
