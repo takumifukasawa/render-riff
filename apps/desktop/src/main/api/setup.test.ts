@@ -6,13 +6,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { routeApiCall, type ApiInstance } from 'app-mcp-bridge/host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppRole } from '../../shared/app-windows';
 import type { ApiCall } from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { registerSenderRole } from '../ipc-guard';
-import type { ApiInstance } from './discovery';
-import { routeApiCall } from './router';
 import { setupExternalApi, type ExternalApi } from './setup';
 
 const electron = vi.hoisted(() => ({
@@ -117,6 +116,20 @@ describe('external API with the endpoint off (S1b)', () => {
     expect(readdirSync(dir)).toEqual([]);
     expect(electron.appEvents.size).toBe(0);
     expect(log).toEqual([]);
+  });
+
+  it("RENDER_RIFF_API_REFUSE can name render-riff's own effect (0021 G)", async () => {
+    vi.stubEnv('RENDER_RIFF_API_ENDPOINT', '0');
+    vi.stubEnv('RENDER_RIFF_API_REFUSE', 'writesProject');
+    const { api } = setup();
+    const call = routeApiCall(api.router, 'modules.set', { name: 'a', enabled: true });
+    await expect(call).rejects.toMatchObject({
+      apiError: {
+        code: 'disabled',
+        message:
+          'refused from the API by the method policy (decision 0021 G): modules.set has effect writesProject (RENDER_RIFF_API_REFUSE)',
+      },
+    });
   });
 });
 

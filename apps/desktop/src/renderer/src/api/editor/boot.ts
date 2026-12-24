@@ -15,7 +15,7 @@ import {
   createApiHandlerRegistry,
   registerApiHandler,
   type ApiHandlerRegistry,
-} from '../registry';
+} from 'app-mcp-bridge/window';
 import { registerEditorDocumentHandlers } from './document';
 import { registerEditorGraphHandlers } from './graph';
 import { editorStatusPart, pageEditorStatusSources } from './status';

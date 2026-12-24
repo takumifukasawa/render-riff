@@ -3,7 +3,7 @@ import { API_METHODS } from '../../shared/api/methods';
 import { EXPORT_INTERNAL } from '../../shared/api/methods-export';
 import type { ExportReport, ExportWindowInfo } from '../../shared/export/report';
 import { registerExportHandlers } from './export-handlers';
-import { createApiRouter, routeApiCall } from './router';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
 
 const info: ExportWindowInfo = {
   scene: 'main',

@@ -4,7 +4,7 @@ import { API_METHODS } from '../../shared/api/methods';
 import { DOCUMENT_INTERNAL } from '../../shared/api/methods-document';
 import { createApiError } from '../../shared/api/protocol';
 import { apiOutcome, registerDocumentHandlers, withApiCallLog } from './document-handlers';
-import { createApiRouter, routeApiCall } from './router';
+import { createApiRouter, routeApiCall } from 'app-mcp-bridge/host';
 
 type Call = { role: AppRole; method: string; params: unknown };
 

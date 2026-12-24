@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isApiError } from '../../../../shared/api/protocol';
 import type { GraphDescribe } from '../../host/protocol/graph-describe';
-import { createApiHandlerRegistry } from '../registry';
+import { createApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { graphGet, graphGetCall, registerEditorGraphHandlers, type GraphGetHud } from './graph';
 
 const tex = (name: string, o: Record<string, unknown> = {}) => ({

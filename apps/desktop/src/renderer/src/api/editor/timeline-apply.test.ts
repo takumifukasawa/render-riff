@@ -16,7 +16,7 @@ import {
   undoTimelineDoc,
   type TimelineDocsChange,
 } from '../../timeline/docs';
-import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
+import { createApiHandlerRegistry, dispatchApiCall } from 'app-mcp-bridge/window';
 import { TIMELINE_APPLY_MAX_LABEL } from '../../../../shared/api/methods-timeline';
 import { registerEditorTimelineHandlers, type EditorTimelineEditing } from './timeline';
 

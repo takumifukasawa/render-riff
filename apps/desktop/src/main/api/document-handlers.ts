@@ -4,14 +4,18 @@
  * `createApiCallLog` writes one Console line (source `api`) per external call, through the editor.
  * Plain Node, no Electron.
  */
+import {
+  createCallLog,
+  registerMainApiHandler,
+  withCallLog,
+  type ApiCallLog,
+} from 'app-mcp-bridge/host';
 import { DOCUMENT_INTERNAL, type SceneGetResult } from '../../shared/api/methods-document';
 import { CAPTURE_WAIT_MS } from '../../shared/api/methods-capture';
 import { createApiError } from '../../shared/api/protocol';
 import type { ApiRouter } from './app-router';
-import { createCallLog, withCallLog, type ApiCallLog } from './call-log';
-import { registerMainApiHandler } from './router';
 
-export { apiOutcome } from './call-log';
+export { apiOutcome } from 'app-mcp-bridge/host';
 
 /** Calls that are not logged: the Console reader would flood the 500-line window with itself. */
 export const UNLOGGED_API_METHODS: ReadonlySet<string> = new Set(['console.read']);

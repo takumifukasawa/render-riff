@@ -14,7 +14,7 @@ import {
   createApiHandlerRegistry,
   registerApiHandler,
   type ApiHandlerRegistry,
-} from '../registry';
+} from 'app-mcp-bridge/window';
 import type { Scene } from '@render-riff/scene';
 import type { SceneMirror } from '../../scene/scene-mirror';
 import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';

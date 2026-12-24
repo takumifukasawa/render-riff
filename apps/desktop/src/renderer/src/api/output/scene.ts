@@ -5,7 +5,7 @@
  */
 import type { SceneGetResult } from '../../../../shared/api/methods-document';
 import { createApiError } from '../../../../shared/api/protocol';
-import { afterSeqState } from '../../../../shared/api/seq';
+import { afterSeqState } from 'app-mcp-bridge/contract';
 import type { Scene } from '@render-riff/scene';
 import type { SceneMirror } from '../../scene/scene-mirror';
 

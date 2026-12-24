@@ -14,7 +14,7 @@ import type { RecallPreset } from '../../remote/preset';
 import type { CaptureStatus } from '../../../../shared/capture';
 import type { RemoteStateEvent } from '../../host/protocol';
 import { outputRefusal } from '../output-params';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 export type RemoteApiSources = {
   /** The engine service's remote status (null: no remote wired in this window). */

@@ -26,6 +26,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
+    "app-mcp-bridge": "^0.1.0",
     "dockview-react": "^8.10.0",
     "es-module-lexer": "^2.3.2",
     "react": "^19.3.1",

@@ -8,7 +8,7 @@ import {
   timelineDoc,
   type TimelineDocs,
 } from '../../timeline/docs';
-import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
+import { createApiHandlerRegistry, dispatchApiCall } from 'app-mcp-bridge/window';
 import { registerEditorTimelineHandlers } from './timeline';
 
 /** TB3 (decision 0029 §3): timeline.list / get answer from the editor's documents. */

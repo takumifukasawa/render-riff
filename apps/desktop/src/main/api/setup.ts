@@ -1,19 +1,42 @@
 /**
  * The external API in the running app (F7, decision 0021 A / F / G), render-riff's composition of
- * the reusable parts (S1b): the router with main's handlers and the line to the windows over IPC
+ * the package `app-mcp-bridge` (decision 0047): the router with main's handlers and the line to the windows over IPC
  * (`api:call` / `api:reply` / `api:ready`) always; the local endpoint and this instance's discovery
- * file only when enabled (enable.ts), cleaned up on quit. index.ts tells it when a window reloads /
+ * file only when enabled (`apiEndpointEnabled`), cleaned up on quit. index.ts tells it when a window reloads /
  * crashes / closes (`windowGone`).
  *
  * Main-side methods of later modules register on `router` (`registerMainApiHandler`); window-side
  * ones in the window's registry (renderer/src/api/).
  */
 import { app, ipcMain, type BrowserWindow } from 'electron';
+import {
+  apiEndpointEnabled,
+  apiMethodPolicyFromEnv,
+  apiMode,
+  callWindowBridge,
+  closeOpenedEndpoint,
+  closeOpenedEndpointSync,
+  createApiRouter,
+  createWindowBridge,
+  findWorktreeRoot,
+  goneWindowBridge,
+  openApiEndpoint,
+  readyWindowBridge,
+  replyWindowBridge,
+  routeApiCall,
+  type MethodRefusalText,
+} from 'app-mcp-bridge/host';
 import type { AppRole } from '../../shared/app-windows';
 import { API_METHODS } from '../../shared/api/methods';
 import type { AudioSnapshot } from '../../shared/audio-files';
 import type { ProjectWriteTypesResult } from '../../shared/api/methods-project';
-import { API_VERSION, isApiReply, type ApiErrorCode } from '../../shared/api/protocol';
+import {
+  API_METHOD_EFFECTS,
+  API_VERSION,
+  isApiReply,
+  type ApiErrorCode,
+  type ApiMethodEffect,
+} from '../../shared/api/protocol';
 import { CHANNELS } from '../../shared/channels';
 import { guardedOn } from '../ipc-guard';
 import { RENDER_RIFF_API_IDENTITY } from './app-identity';
@@ -21,26 +44,10 @@ import type { ApiRouter } from './app-router';
 import { registerCaptureHandlers } from './capture-handlers';
 import { registerCommandsHandlers } from './commands-handlers';
 import { helloResult, registerCoreHandlers, type CoreHandlerDeps } from './core-handlers';
-import { findWorktreeRoot } from './discovery';
 import { createApiCallLog, registerDocumentHandlers, withApiCallLog } from './document-handlers';
-import { apiEndpointEnabled, apiMode } from './enable';
 import { registerExportHandlers, type ExportHandlerDeps } from './export-handlers';
 import { registerModulesHandlers, type ModulesHandlerDeps } from './modules-handlers';
-import { closeOpenedEndpoint, closeOpenedEndpointSync, openApiEndpoint } from './open-endpoint';
 import { registerProjectHandlers } from './project-handlers';
-import {
-  apiMethodPolicyFromEnv,
-  createApiRouter,
-  routeApiCall,
-  type MethodRefusalText,
-} from './router';
-import {
-  callWindowBridge,
-  createWindowBridge,
-  goneWindowBridge,
-  readyWindowBridge,
-  replyWindowBridge,
-} from './window-bridge';
 
 export type ExternalApi = {
   readonly router: ApiRouter;
@@ -93,9 +100,9 @@ function createRouting(deps: ExternalApiDeps, core: CoreHandlerDeps): ExternalAp
       return true;
     },
   });
-  const router: ApiRouter = createApiRouter<AppRole>({
+  const router: ApiRouter = createApiRouter<AppRole, ApiMethodEffect>({
     methods: API_METHODS,
-    policy: apiMethodPolicyFromEnv(RENDER_RIFF_API_IDENTITY, process.env), // F5-8 (0021 G)
+    policy: apiMethodPolicyFromEnv(RENDER_RIFF_API_IDENTITY, process.env, API_METHOD_EFFECTS), // F5-8 (0021 G)
     refusalText,
     callWindow: (role, method, params, timeoutMs) =>
       callWindowBridge(bridge, role, method, params, timeoutMs),
@@ -142,7 +149,7 @@ function openEndpoint(router: ApiRouter, deps: ExternalApiDeps, core: CoreHandle
 
 /**
  * Set up the API. The router always exists, so main can call its methods in-process
- * (`routeApiCall`); the endpoint opens only when enabled (enable.ts). Off: nothing listens, no
+ * (`routeApiCall`); the endpoint opens only when enabled (`apiEndpointEnabled`). Off: nothing listens, no
  * discovery file.
  */
 export function setupExternalApi(deps: ExternalApiDeps): ExternalApi {

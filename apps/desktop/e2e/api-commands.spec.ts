@@ -9,7 +9,7 @@ import { connect, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { discoveryFile, type ApiInstance } from '../src/main/api/discovery';
+import { discoveryFile, type ApiInstance } from 'app-mcp-bridge/host';
 import type { ApiCommandInfo, CommandsListResult } from '../src/shared/api/methods-commands';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test } from './fixtures';

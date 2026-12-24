@@ -34,7 +34,7 @@ import {
   type CommandRegistry,
 } from '../commands/registry';
 import { runFromApi } from './origin';
-import { registerApiHandler, type ApiHandlerRegistry } from './registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 /** Why the API refuses `cmd` whatever the state (null = allowed). */
 export function apiRefusal(cmd: Pick<Command, 'effects'>, allowRelaunch: boolean): string | null {

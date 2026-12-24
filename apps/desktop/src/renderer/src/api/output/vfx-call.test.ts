@@ -2,7 +2,7 @@
 // external API's `vfx.*` handlers, and returns an API error as data.
 import { describe, expect, it } from 'vitest';
 import { effectTemplate, serializeEffectFile } from '@render-riff/vfx';
-import { createApiHandlerRegistry, dispatchApiCall } from '../registry';
+import { createApiHandlerRegistry, dispatchApiCall } from 'app-mcp-bridge/window';
 import { createVfxDocs } from '../../stage3/vfx/vfx-docs';
 import { registerOutputVfxHandlers, runVfxCall } from './vfx';
 

@@ -14,7 +14,7 @@ import {
   discoveryFile,
   listApiInstances,
   type ApiInstance,
-} from '../src/main/api/discovery';
+} from 'app-mcp-bridge/host';
 import { expect, launchApp, test } from './fixtures';
 
 type Client = {

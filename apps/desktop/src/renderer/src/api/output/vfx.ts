@@ -39,7 +39,7 @@ import {
   vfxDocModuleInfos,
   type VfxDocs,
 } from '../../stage3/vfx/vfx-docs';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 
 export type OutputVfxSources = () => VfxDocs | null;
 

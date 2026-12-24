@@ -8,7 +8,7 @@
 import { createApiError } from '../../../../shared/api/protocol';
 import type { EngineService } from '../../host/engine-service';
 import type { RemoteTimelineOp } from '../../remote/exec';
-import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
+import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import {
   playTimeline,
   previewTimeline,

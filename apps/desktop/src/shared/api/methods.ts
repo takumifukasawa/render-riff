@@ -40,4 +40,4 @@ export const API_METHOD_MODULES: readonly (readonly ApiMethodSpec[])[] = [
 
 export const API_METHODS: readonly ApiMethodSpec[] = API_METHOD_MODULES.flat();
 
-export { methodTable } from './contract';
+export { methodTable } from 'app-mcp-bridge/contract';

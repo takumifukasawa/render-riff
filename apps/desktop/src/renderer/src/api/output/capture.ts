@@ -16,7 +16,7 @@ import {
   type CaptureFrameResult,
 } from '../../../../shared/api/methods-capture';
 import { createApiError } from '../../../../shared/api/protocol';
-import { afterSeqState } from '../../../../shared/api/seq';
+import { afterSeqState } from 'app-mcp-bridge/contract';
 import { staleSeqError } from './scene';
 
 /** A canvas a frame tap hands over (snapshot it in the same task: it holds that frame). */

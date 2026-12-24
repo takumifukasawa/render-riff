@@ -23,7 +23,7 @@ import {
   type CaptureStore,
 } from './capture-png';
 import type { ApiRouter } from './app-router';
-import { registerMainApiHandler } from './router';
+import { registerMainApiHandler } from 'app-mcp-bridge/host';
 
 export type CaptureHandlerDeps = {
   /**
