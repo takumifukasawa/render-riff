@@ -99,8 +99,11 @@ export function failureStatus(
   if (r.state === 'recovering') return `GPU lost (${r.lastReason ?? '?'}): recovering...`;
   if (r.state === 'failed') return 'GPU recovery failed: restart the app';
   const parts: string[] = skipped ? [skipped] : [];
-  if (h.failedPasses.length > 0)
-    parts.push(`pass disabled: ${h.failedPasses.join(', ')} (fallback blit)`);
+  // an optional pass (one of `post/`) is only left out; for any other the fallback blit stands in
+  const disabled = h.failedPasses.filter((p) => !h.skippedPasses.includes(p));
+  if (disabled.length > 0) parts.push(`pass disabled: ${disabled.join(', ')} (fallback blit)`);
+  if (h.skippedPasses.length > 0)
+    parts.push(`post pass failed: ${h.skippedPasses.join(', ')} (skipped, the others run)`);
   if (r.count > 0 && r.lastMs !== null)
     parts.push(`GPU recovered in ${(r.lastMs / 1000).toFixed(1)} s (x${r.count})`);
   return parts.length > 0 ? parts.join('; ') : null;

@@ -117,12 +117,6 @@ function UseCell(p: { row: PassRow; col: ResourceColumn; i: number }) {
   );
 }
 
-function rowStatus(r: PassRow): string {
-  if (r.failed) return 'failed';
-  if (!r.enabled) return 'off';
-  return '';
-}
-
 /** Per-row link (Q-F36 (a)): game view passes only; disabled with the reason otherwise. */
 function FrameDebuggerButton(p: { row: PassRow; views: string[]; onOpen: (n: string) => void }) {
   const link = frameDebuggerLink(p.row, p.views);
@@ -197,7 +191,7 @@ function Table(p: {
               className={p.selected === r.name ? 'rr-rg-selected' : ''}
               data-testid="render-graph-pass"
               data-pass={r.name}
-              data-status={rowStatus(r)}
+              data-status={r.status ?? ''}
               aria-selected={p.selected === r.name}
             >
               <td className="rr-rg-name">
@@ -212,7 +206,18 @@ function Table(p: {
                   </Button>
                   <FrameDebuggerButton row={r} views={views} onOpen={p.onOpenInFrameDebugger} />
                 </div>
-                {rowStatus(r) && <span className="text-vj-state-danger-fg"> ({rowStatus(r)})</span>}
+                {r.place && (
+                  <span className="text-vj-panel-fg-muted block" data-testid="render-graph-place">
+                    {r.place}
+                  </span>
+                )}
+                {r.status && (
+                  <span className="text-vj-state-danger-fg" data-testid="render-graph-pass-status">
+                    {' '}
+                    ({r.status}
+                    {r.statusReason ? `: ${r.statusReason}` : ''})
+                  </span>
+                )}
                 {r.error && (
                   <span className="text-vj-state-danger-fg block" data-testid="render-graph-error">
                     {r.error.text}
@@ -268,6 +273,8 @@ function Details(p: { row: PassRow | null }) {
         <span className="font-mono">{r.name}</span>
       </Field>
       <Field label="Queue">{r.queue}</Field>
+      {r.place && <Field label="Post point">{r.place}</Field>}
+      {r.status && <Field label="Status">{r.statusReason ?? r.status}</Field>}
       <Field label="Reads">{r.reads.join(', ') || 'none'}</Field>
       <Field label="Writes">{r.writes.join(', ') || 'none'}</Field>
       <Field label="Phases">{r.phases.join(', ') || 'none'}</Field>
@@ -286,6 +293,11 @@ function Details(p: { row: PassRow | null }) {
       <Field label="Source">
         {r.source ? (
           <span>
+            {(r.source.files ?? []).map((f) => (
+              <span key={f} className="block font-mono" data-testid="render-graph-file">
+                {f}
+              </span>
+            ))}
             {(r.source.shaders ?? []).map((f) => (
               <span key={f.path} className="block font-mono" data-testid="render-graph-shader">
                 {f.path} <span className="text-vj-panel-fg-muted">({f.language})</span>

@@ -50,6 +50,13 @@ describe('frame capture (D401, output side)', () => {
       functions: ['material.a'],
     });
     expect(appPassSource('bloom')).toBeUndefined();
+    // a pass of `post/`: its GLSL and its file; one that code added under such a name has neither
+    const post = new Map([['scan', 'post.scanlines']]);
+    expect(appPassSource('post:scan', (p) => passUserFunctions(p, { post }))).toEqual({
+      functions: ['post.scanlines'],
+      files: ['post/scan.post.json'],
+    });
+    expect(appPassSource('post:code', (p) => passUserFunctions(p, { post }))).toBeUndefined();
   });
 
   it('a view that does not render fails after the timeout (and frees the graph for the next one)', async () => {

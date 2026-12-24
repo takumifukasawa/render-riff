@@ -11,6 +11,7 @@
  *   queues, exclude) with no passes and `ranLastFrame: false`.
  * - `source` per pass: the pass's own `GraphPass.source` merged with what the host knows of app
  *   passes (`appPassSource`; the user functions come from the engine service, `functionsOf`).
+ * - `post` per pass of the `post/` folder (`postPassGraphInfo`): point, priority, why it does not run.
  * - `graphJSONRenderHost` keeps its meaning (views of the last frame; the test hooks use it).
  *
  * Plain functions over the host's state.
@@ -23,10 +24,17 @@ import {
   type GraphJSON,
   type PassSource,
 } from '@render-riff/render-graph';
+import { POST_PASS_PREFIX } from '@render-riff/render-graph/standard';
+import { POST_DIR } from '@render-riff/features';
 import { appPassSource } from './frame-capture';
 import type { RenderHost } from './render-host';
 import { presetSize } from './render-resolution';
-import type { GraphDescribe, GraphDescribeSource } from './protocol/graph-describe';
+import type { PostPassesStats } from './post-passes';
+import type {
+  GraphDescribe,
+  GraphDescribePost,
+  GraphDescribeSource,
+} from './protocol/graph-describe';
 
 /** Why a view does not run a pass (checked in this order). */
 export type PassSkipReason = 'failed' | 'off' | 'not-in-view' | 'queue-off' | 'exclude';
@@ -40,7 +48,7 @@ type GraphViewJSON = GraphJSON['views'][number];
  */
 export type HostGraphJSON = Omit<GraphJSON, 'passes' | 'views'> & {
   /** `source`: shader source the host knows (WGSL files, user function ids); absent = none. */
-  passes: Array<GraphPassJSON & { source?: PassSource }>;
+  passes: Array<GraphPassJSON & { source?: PassSource; post?: GraphDescribePost }>;
   views: Array<
     GraphViewJSON & {
       /** The view was in the host's last rendered frame, or ran within its last `divisor` frames. */
@@ -56,7 +64,38 @@ export type HostGraphJSON = Omit<GraphJSON, 'passes' | 'views'> & {
 export type DescribeGraphOptions = {
   /** User function ids a pass runs (by pass name). */
   functionsOf?: (pass: string) => readonly string[];
+  /** The passes of `post/` (`statsPostPasses`). */
+  post?: PostPassesStats | null;
 };
+
+/** Place and state of the passes of `post/`, by graph pass name. */
+export function postPassGraphInfo(
+  s: Pick<PostPassesStats, 'passes' | 'files'>,
+): Map<string, GraphDescribePost> {
+  const out = new Map<string, GraphDescribePost>();
+  for (const p of s.passes) {
+    if (!p.file || p.point === null) continue; // not in the graph
+    const place = { point: p.point, priority: p.priority ?? 0 };
+    const set = (state: GraphDescribePost['state'], reason?: string) =>
+      out.set(`${POST_PASS_PREFIX}${p.id}`, { ...place, state, ...(reason ? { reason } : {}) });
+    if (p.on) {
+      set('on');
+      continue;
+    }
+    if (p.values['enabled'] === false) {
+      set('off');
+      continue;
+    }
+    const { shader } = p.file;
+    const slot = s.files.find((f) => f.file === shader);
+    const path = `${POST_DIR}/${shader}`;
+    if (slot && slot.revision !== null) set('failed', p.problems[0] ?? 'the pass does not run');
+    else if (slot?.state === 'done') set('failed', `its shader ${path} did not compile`);
+    else if (slot?.state === 'missing') set('waiting', `waits for its shader: no file ${path}`);
+    else set('waiting', `waits for its shader ${path}`);
+  }
+  return out;
+}
 
 /** Why `v` does not run `p`; null = it runs it. */
 export function passSkipReason(
@@ -74,8 +113,13 @@ export function passSkipReason(
 function mergeSource(a?: PassSource, b?: PassSource): PassSource | undefined {
   const wgsl = [...new Set([...(a?.wgsl ?? []), ...(b?.wgsl ?? [])])];
   const functions = [...new Set([...(a?.functions ?? []), ...(b?.functions ?? [])])];
-  if (!wgsl.length && !functions.length) return undefined;
-  return { ...(wgsl.length ? { wgsl } : {}), ...(functions.length ? { functions } : {}) };
+  const files = [...new Set([...(a?.files ?? []), ...(b?.files ?? [])])];
+  if (!wgsl.length && !functions.length && !files.length) return undefined;
+  return {
+    ...(wgsl.length ? { wgsl } : {}),
+    ...(functions.length ? { functions } : {}),
+    ...(files.length ? { files } : {}),
+  };
 }
 
 /** The output's graph and every registered view (see top); null before the device exists. */
@@ -117,12 +161,14 @@ export function describeGraphRenderHost(
       ...info,
     };
   });
+  const post = o.post ? postPassGraphInfo(o.post) : null;
   const passes = json.passes.map((p): HostGraphJSON['passes'][number] => {
     const source = mergeSource(
       getGraphPass(g, p.name)?.source,
       appPassSource(p.name, o.functionsOf),
     );
-    return source ? { ...p, source } : p;
+    const info = post?.get(p.name);
+    return { ...p, ...(source ? { source } : {}), ...(info ? { post: info } : {}) };
   });
   return { ...json, passes, views };
 }
@@ -137,6 +183,7 @@ export function graphDescribeOf(j: HostGraphJSON): GraphDescribe {
       if (source.wgsl?.length)
         out.shaders = source.wgsl.map((path) => ({ language: 'wgsl', path }));
       if (source.functions?.length) out.functions = [...source.functions];
+      if (source.files?.length) out.files = [...source.files];
       return { ...p, source: out };
     }),
   };

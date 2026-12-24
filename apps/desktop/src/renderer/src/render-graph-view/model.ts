@@ -10,7 +10,11 @@
  * - Times: `<view>/<pass>` is only shown when the view ran the pass in its last frame; the stats
  *   map keeps the last mean of a pass that stopped running, which must not be shown (A3).
  */
-import type { GraphDescribe, GraphDescribeSource } from '../host/protocol/graph-describe';
+import type {
+  GraphDescribe,
+  GraphDescribePost,
+  GraphDescribeSource,
+} from '../host/protocol/graph-describe';
 
 // ---- input ----
 
@@ -70,6 +74,9 @@ export type PassViewCell = {
 
 export type PassError = { phase: string; message: string; count: number; text: string };
 
+/** `off` and `failed` of any pass; `waiting`: a pass of `post/` without a shader yet. */
+export type RowStatus = 'off' | 'waiting' | 'failed';
+
 export type PassRow = {
   index: number;
   name: string;
@@ -78,6 +85,12 @@ export type PassRow = {
   writes: string[];
   enabled: boolean;
   failed: boolean;
+  /** Why the pass does not run in any view; null = it is on. */
+  status: RowStatus | null;
+  /** The reason behind `status`, when the output gave one. */
+  statusReason: string | null;
+  /** A pass of `post/` (G5P7): `final, priority 10`; null for the others. */
+  place: string | null;
   phases: Array<'compute' | 'encode'>;
   views: PassViewCell[];
   /** `compute/<pass>` rolling mean (once per frame, all views); null when none. */
@@ -242,6 +255,21 @@ export function splitIssues(issues: HostGraphJSON['issues']): {
   return { byPass, loose, errors };
 }
 
+/** The status of a pass: what the graph says, and for one of `post/` why it is off there. */
+export function passStatus(p: Pick<JsonPass, 'enabled' | 'failed' | 'post'>): {
+  status: RowStatus | null;
+  reason: string | null;
+} {
+  if (p.failed) return { status: 'failed', reason: null }; // (its error is in the row)
+  if (p.enabled) return { status: null, reason: null };
+  const state = p.post?.state;
+  if (state === 'waiting' || state === 'failed')
+    return { status: state, reason: p.post?.reason ?? null };
+  return { status: 'off', reason: null };
+}
+
+const placeText = (p: GraphDescribePost) => `${p.point}, priority ${p.priority}`;
+
 function bandOf(v: JsonView, rates: ModelOptions['rates']): ViewBand {
   const dynamic: ViewBand['dynamic'] =
     v.name === 'scene' ? 'not-applicable' : v.dynamic ? 'on' : 'off';
@@ -317,6 +345,7 @@ export function buildGraphViewModel(json: HostGraphJSON, opts: ModelOptions = {}
 
   const visible = json.passes.filter((p) => !(opts.hideDisabled && (!p.enabled || p.failed)));
   const rows: PassRow[] = visible.map((p, index) => {
+    const { status, reason } = passStatus(p);
     const views = json.views.map<PassViewCell>((v) => {
       const state = passViewState(p, v);
       const ran = state === 'ran' && v.ranLastFrame;
@@ -324,7 +353,7 @@ export function buildGraphViewModel(json: HostGraphJSON, opts: ModelOptions = {}
       return {
         view: v.name,
         state,
-        reason: state === 'ran' ? null : STATE_REASON[state],
+        reason: state === 'ran' ? null : (state === 'off' && reason) || STATE_REASON[state],
         gpuMs: raw,
       };
     });
@@ -344,6 +373,9 @@ export function buildGraphViewModel(json: HostGraphJSON, opts: ModelOptions = {}
       writes: [...p.writes],
       enabled: p.enabled,
       failed: p.failed,
+      status,
+      statusReason: reason,
+      place: p.post ? placeText(p.post) : null,
       phases: p.phases ? [...p.phases] : [],
       views,
       computeGpuMs: computeRan ? (times.get(`compute/${p.name}`) ?? null) : null,
