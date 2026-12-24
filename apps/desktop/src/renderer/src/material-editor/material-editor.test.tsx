@@ -142,6 +142,12 @@ describe('what the screen shows', () => {
     expect([dim('roughness'), dim('width')]).toEqual([false, true]);
   });
 
+  it('S2: the swatches of Colour show the sRGB values as they are, live and in the file', () => {
+    setLive('color', [0.5, 0, 1]);
+    const css = [...host.querySelectorAll<HTMLElement>('[data-row="material-color"] .rr-swatch')];
+    expect(css.map((e) => e.style.background)).toEqual(['rgb(128, 0, 255)', 'rgb(204, 204, 204)']);
+  });
+
   it('a live value that differs is what the field shows, with the file value beside it', () => {
     setLive('roughness', 0.75);
     expect(now('material-roughness')).toBe(0.75);
@@ -199,12 +205,6 @@ describe('edits', () => {
     expect(fake.out.live['material.wash.tint_z']).toBe(tint[2]);
   });
 
-  it('the first value of a file without `values`; a bool', async () => {
-    act(() => selectMaterial(getAppSelection(), 'veil'));
-    await settle();
-    render('veil');
-    act(() => el('material-param-flip').click());
-    await settle();
   it('S3: an int whose range has fractional ends stops at the whole numbers inside it', async () => {
     const dragged = async (to: number) => {
       drag('material-param-steps', to);
@@ -216,6 +216,12 @@ describe('edits', () => {
     expect(await dragged(4000)).toBe(2);
   });
 
+  it('the first value of a file without `values`; a bool', async () => {
+    act(() => selectMaterial(getAppSelection(), 'veil'));
+    await settle();
+    render('veil');
+    act(() => el('material-param-flip').click());
+    await settle();
     expect(fake.out.files['veil']!.values).toEqual({ flip: true });
   });
 
@@ -233,12 +239,6 @@ describe('edits', () => {
     expect(reset('metallic').getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('a value a timeline holds is named and cannot be edited', async () => {
-    fake.out.held = ['material.wash.roughness', 'material.wash.tint_x'];
-    setLive('roughness', 0.9);
-    expect(el('material-driven').textContent).toBe('Roughness, tint');
-    expect(now('material-roughness')).toBe(0.9);
-    drag('material-roughness');
   describe('S8: a live value a knob moved', () => {
     const item = (row: string, id: string) => {
       act(() => el(`material-${row}-menu`).click());
@@ -280,6 +280,12 @@ describe('edits', () => {
     });
   });
 
+  it('a value a timeline holds is named and cannot be edited', async () => {
+    fake.out.held = ['material.wash.roughness', 'material.wash.tint_x'];
+    setLive('roughness', 0.9);
+    expect(el('material-driven').textContent).toBe('Roughness, tint');
+    expect(now('material-roughness')).toBe(0.9);
+    drag('material-roughness');
     fire('material-roughness', pointer('pointerup', -40));
     await settle();
     expect(fake.out.sent).toEqual([]);
@@ -372,6 +378,16 @@ describe('M3e2: colours and the emissive intensity', () => {
 });
 
 describe('states', () => {
+  it('S7: says that a material over the limit of the scene is not drawn', () => {
+    const info = (id: string) => ({ id, state: 'ok' as const, problem: null, shader: null });
+    const others = Array.from({ length: 16 }, (_, i) => ({ ...info(`m${i}`), values: {} }));
+    expect(el('material-over-limit')).toBeNull();
+    render('wash', { ...REPORT, materials: others });
+    expect(el('material-over-limit').textContent).toMatch(/Not drawn.*more than 16/);
+    render('wash', { ...REPORT, materials: [...others.slice(1), { ...info('wash'), values: {} }] });
+    expect(el('material-over-limit')).toBeNull();
+  });
+
   it('no output, then back; loading', async () => {
     act(() => link(false));
     expect(el('material-unlinked').textContent).toMatch(/Output not running/);
@@ -419,16 +435,6 @@ describe('states', () => {
       followRenamedMaterial(getAppSelection(), {
         from: 'materials/wash.material.json',
         to: 'materials/foam.material.json',
-  it('S7: says that a material over the limit of the scene is not drawn', () => {
-    const info = (id: string) => ({ id, state: 'ok' as const, problem: null, shader: null });
-    const others = Array.from({ length: 16 }, (_, i) => ({ ...info(`m${i}`), values: {} }));
-    expect(el('material-over-limit')).toBeNull();
-    render('wash', { ...REPORT, materials: others });
-    expect(el('material-over-limit').textContent).toMatch(/Not drawn.*more than 16/);
-    render('wash', { ...REPORT, materials: [...others.slice(1), { ...info('wash'), values: {} }] });
-    expect(el('material-over-limit')).toBeNull();
-  });
-
       }),
     );
     await settle();
