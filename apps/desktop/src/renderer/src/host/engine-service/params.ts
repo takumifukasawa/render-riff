@@ -1,6 +1,6 @@
 /**
  * TS05b: the engine service's param commands: `param.set` (host post params, panic, the stage-3
- * view's params, or a closed view's Lighting / Shadow / SDF value kept in `paramState`),
+ * view's params, or a closed view's Lighting / Shadow / SDF value kept in `paramState`), `param.drag`,
  * `grade.lut` + `setLut` (the grade LUT loader; the entry's Post Process Volume sync, restart and
  * session resume call `setLut` too) and `render.resolution`.
  */
@@ -20,6 +20,7 @@ import {
   type RenderHost,
 } from '../render-host';
 import { DYNAMIC_RESOLUTION_PARAM } from '../render-resolution';
+import { dragFileParams } from '../file-param-sets';
 import { loadGradeLut } from '../user-passes';
 import type { EngineContext } from './context';
 
@@ -82,6 +83,10 @@ export function createParams(ctx: EngineContext, deps: ParamsDeps): ParamsFeatur
     }
     ctx.paramState[id] = (Array.isArray(c.value) ? [...c.value] : c.value) as LastGoodParam;
   });
+
+  endpoint.onCommand('param.drag', ({ ids, on }) => dragFileParams(deps.host.post.files, ids, on));
+  // an editor that reloads in mid-drag never ends it
+  endpoint.onConnect(() => deps.host.post.files.dragged.clear());
 
   const setLut = (path: string) =>
     loadGradeLut(deps.host, deps.sketch, path).then((status) => {

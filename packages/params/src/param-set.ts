@@ -285,10 +285,14 @@ export function resetParams<Ds extends readonly ParamDecl[]>(
  * (brought into the new declaration), so no frame between two writes of a timeline shows the base.
  * Holds of removed params are dropped. Listeners hear the changed values of params present before
  * and after. The schema id must stay the same.
+ *
+ * `keep`: params someone is moving right now (a drag): they keep their live value although their
+ * default changed, as long as it fits the new declaration.
  */
 export function reschemaParamSet(
   p: ParamSet<readonly ParamDecl[]>,
   schema: ParamSchema<readonly ParamDecl[]>,
+  keep: (id: string) => boolean = () => false,
 ): { carried: string[]; reset: string[] } {
   if (schema.id !== p.id) throw new Error(`reschema ${p.id}: schema id ${schema.id}`);
   const old = p.schema;
@@ -300,7 +304,8 @@ export function reschemaParamSet(
     const o = old.get(d.id);
     const h = p.holds.get(d.id);
     // of a held param this is the base: the shown value is the holder's, and stays (M3a)
-    const live = o && sameValue(o.default, d.default) ? coerce(d, h ? h.base : prev[d.id]) : null;
+    const stays = o !== undefined && (sameValue(o.default, d.default) || keep(d.id));
+    const live = stays ? coerce(d, h ? h.base : prev[d.id]) : null;
     const value = live?.ok ? live.value : coerceOrThrow(d, d.default);
     if (live?.ok) carried.push(d.id);
     else if (o) reset.push(d.id);

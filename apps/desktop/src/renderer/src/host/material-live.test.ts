@@ -42,7 +42,7 @@ import {
   statsMaterials,
   syncMaterials,
 } from './material-files';
-import { liveFileValues } from './file-param-sets';
+import { dragFileParams, liveFileValues } from './file-param-sets';
 import { restartMaterials, resumeMaterialValue } from './material-live';
 import { stateMaterial } from './material-state';
 import { createPostParams } from './post-params';
@@ -268,6 +268,7 @@ describe('live params of the materials (M3a)', () => {
     const decl = (id: string) => resolveParam(t.params.registry, `material.a.${id}`)!.decl;
     expect(decl('color')).toMatchObject({ type: 'vec3', min: 0, max: 1, default: [0.8, 0.8, 0.8] });
     expect(decl('emissive')).toMatchObject({ type: 'vec3', min: 0 });
+    for (const id of ['color', 'emissive']) expect(decl(id)).toHaveProperty('ui', 'color');
     expect(decl('emissive')).not.toHaveProperty('max');
     for (const id of ['roughness', 'metallic', 'width']) expect(decl(id).midi).toBe(true);
     expect(decl('emissiveIntensity')).toMatchObject({
@@ -361,6 +362,29 @@ describe('live params of the materials (M3a)', () => {
     expect(t.frame()!.user[0]).toBe(8);
     track.stop();
     expect(t.frame()!.user[0]).toBe(4);
+  });
+
+  it('MT1: the save of one drag arrives during the next: the meshes keep the dragged value', async () => {
+    const t = setup(FILES);
+    t.place(mesh('1', { material: 'a' }));
+    await t.settle();
+    const drag = (on: boolean) =>
+      dragFileParams(t.params.files, ['material.a.roughness', 'material.a.width'], on);
+    const save = (roughness: number, width: number) =>
+      t.write('a.material.json', json('a', { shader: 'a.glsl', values: { roughness, width } }));
+    drag(true);
+    t.set('a.roughness', 0.6);
+    t.set('a.width', 5);
+    save(0.5, 4); // what the drag before left
+    expect(t.frame()).toEqual({ roughness: 0.6, user: [5, 0, 0, 0] });
+    save(0.6, 5);
+    expect(t.frame()).toEqual({ roughness: 0.6, user: [5, 0, 0, 0] });
+    drag(false);
+    expect(t.frame()).toEqual({ roughness: 0.6, user: [5, 0, 0, 0] });
+    // nothing is dragged: an edit outside the app counts, over a live value too
+    t.set('a.width', 9);
+    save(0.3, 2);
+    expect(t.frame()).toEqual({ roughness: 0.3, user: [2, 0, 0, 0] });
   });
 
   it('a removed declared param goes once; its MIDI slot warns once and works when it is back', async () => {
