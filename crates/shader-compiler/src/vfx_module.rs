@@ -440,7 +440,8 @@ fn parse_param(
     let get = |k: &str| items.iter().find(|(key, _, _)| key == k).map(|(_, _, v)| v);
     let n0 = errs.len();
     for (key, r, _) in items {
-        if !PARAM_KEYS.contains(&key.as_str()) && !(ui_key && key == "ui") {
+        let known = PARAM_KEYS.contains(&key.as_str()) || (ui_key && key == "ui");
+        if !known {
             let expected = PARAM_KEYS.join(", ") + if ui_key { ", ui" } else { "" };
             errs.push(ferr(
                 format!("param `{name}`: unknown key `{key}` (expected {expected})"),
