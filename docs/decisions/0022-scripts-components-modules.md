@@ -66,6 +66,7 @@ Facts that shaped the decision:
 - Loading: main strips types (`node:module` `stripTypeScriptTypes`, positions kept), serves modules over a privileged scheme with a generation in the path, rewrites specifiers; relative imports only, no npm; no `enum` / `namespace` / parameter properties (clear diagnostic). Protocol / CSP / CORS spike first.
 - Runs in the output window, same JS realm as the engine, Play only. Exceptions disable the instance (Console + `diagnostics.get` stage `Script`); a main-side watchdog notices a hung output and reloads it without scripts; Panic Safe stops scripts. An output reload restarts scripts fresh. One trust prompt the first time a project's scripts run on this machine.
 - Trust is per project folder (its real path) and machine, like VS Code's Workspace Trust: a later change of the scripts (a `git pull`) does not ask again; the prompt says to trust where the project came from. A content hash per file was rejected: every save would prompt (2026-12-08, slice B review).
+- Trust stays bound to the path only (user, 2026-12-25): another project put at a trusted path runs its scripts without a prompt. Adding a project id to the key was rejected: the id lives in the project's own files, so a copied or crafted project can carry the same id, and folder trust in other editors works the same way.
 - API (X2): `scene.get {layer: 'live'}` (effective values), `scripts.status`, diagnostics stage `Script`, `project.writeTypes`.
 
 ### F. Scope
