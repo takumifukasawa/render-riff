@@ -31,7 +31,10 @@ import {
   type ProjectTrashResult,
 } from '../shared/project-files';
 import { noRenameRefs, type ProjectRenameResult } from '../shared/project-rename-refs';
+import { renamedParams } from '../shared/project-doc-folders';
+import type { ProjectMidiTargets } from '../shared/project-midi';
 import { renameProjectFunctionFiles } from './project-function-files';
+import { renameProjectMidiParams } from './project-midi';
 import { commitSceneRewrites, discard, planSceneRewrites } from './project-files-rename';
 import { assertRealInside, projectPath } from './project-root';
 
@@ -40,8 +43,9 @@ export type FileOpsHost = {
   root: string;
   /** The app's recordings folder (`<userData>/recordings`). */
   recordingsDir: string;
-  /** The text of a new shader file. */
+  /** The text of a new shader file, and that of the folders whose shaders are of another kind. */
   shaderTemplate: string;
+  shaderTemplates?: ReadonlyMap<string, string>;
   /** Move one file / folder to the OS trash (`shell.trashItem`). */
   trash(abs: string): Promise<void>;
   /** Show one file / folder in Finder / Explorer (`shell.showItemInFolder`). */
@@ -55,6 +59,8 @@ export type FileOpsHost = {
    * scene open. Rename / trash refuse those files and the folders holding them.
    */
   sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
+  /** G5P4: a Rename moved MIDI slots to a param's new id (the windows are told). */
+  midiTargetsChanged?(targets: ProjectMidiTargets): void;
   /** Tests: the move of a staged scene file over its scene (PB06; default `fs.rename`). */
   commitFile?(tmp: string, dest: string): Promise<void>;
 };
@@ -145,10 +151,11 @@ export function newFolder(host: FileOpsHost, parent: unknown): Promise<ProjectFi
   return createIn(host, parent as string, NEW_FOLDER_NAME, '', (abs) => mkdir(abs));
 }
 
-/** A new `.glsl` file from the shader template (`wx`: never over an existing file). */
+/** A new `.glsl` file from the folder's shader template (`wx`: never over an existing file). */
 export function newShader(host: FileOpsHost, parent: unknown): Promise<ProjectFileResult> {
+  const text = host.shaderTemplates?.get(parent as string) ?? host.shaderTemplate;
   return createIn(host, parent as string, NEW_SHADER_NAME, SHADER_EXTENSION, (abs) =>
-    writeFile(abs, host.shaderTemplate, { encoding: 'utf8', flag: 'wx' }),
+    writeFile(abs, text, { encoding: 'utf8', flag: 'wx' }),
   );
 }
 
@@ -205,6 +212,14 @@ async function renameUnguarded(
   const refs = await commitSceneRewrites(host.root, plan, item, host.commitFile);
   // PB07 (Q130): the fixed functions whose file moved keep using it after a restart
   refs.functionFiles = await renameProjectFunctionFiles(host.root, functions, item);
+  // G5P4: a renamed post file renames its live params: the MIDI slots on them follow (the
+  // timelines are the editor's documents: the panel edits them)
+  const params = renamedParams(item);
+  if (params) {
+    const { slots, targets, problem: why } = await renameProjectMidiParams(host.root, params);
+    refs.midi = { slots, problem: why };
+    if (slots.length > 0 && why === null) host.midiTargetsChanged?.(targets);
+  }
   return { ok: true, path: to, refs };
 }
 

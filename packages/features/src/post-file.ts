@@ -87,8 +87,9 @@ export const isPostShaderFile = (v: unknown): v is string =>
 
 function shaderProblem(v: unknown): string | null {
   if (isPostShaderFile(v)) return null;
-  if (typeof v === 'string' && RESERVED_POST_SHADERS.includes(v.replace(/\.glsl$/, '')))
-    return `shader: ${v} belongs to the built-in slot post.${stemOf(v)}; use another file name`;
+  const name = typeof v === 'string' ? v.replace(/\.glsl$/, '') : '';
+  if (RESERVED_POST_SHADERS.includes(name))
+    return `shader: ${name}.glsl belongs to the built-in slot post.${name}; use another file name`;
   return `shader: expected a <name>.glsl file name in ${POST_DIR}/ (no folder)`;
 }
 
@@ -243,8 +244,13 @@ export function postParamDecls(
     problems.push(`param ${id}: ${why} (it keeps the file's value)`);
     slots.push({ id, offset, fixed: decl.default });
   };
+  const declared = materialParamDefaults(declaration);
   for (const p of declaration.params) {
     const value = values.get(p.name)!;
+    const outside = p.min !== null && p.max !== null && p.min > p.max;
+    const why = outside ? null : materialParamProblem(p, declared.get(p.name));
+    if (why !== null)
+      problems.push(`param ${p.name}: declared default: ${why} (the nearest value is used)`);
     if (p.type !== 'vec4') add(p.name, p.offset, declOf(p, p.name, group, value));
     else
       VEC4_PARTS.forEach((part, i) => {
@@ -288,4 +294,16 @@ function declOf(
     default:
       return { ...base, ...range, ...midi, type: 'float', default: value as number };
   }
+}
+
+/**
+ * The text of a post file: the keys in the order of `KEYS`, `values` as they are, 2 spaces, a
+ * newline at the end. Reading it back gives `file`.
+ */
+export function serializePostFile(file: PostFile): string {
+  const from = file as unknown as Record<string, unknown>;
+  const out = Object.fromEntries(
+    KEYS.filter((k) => from[k] !== undefined).map((k) => [k, from[k]]),
+  );
+  return `${JSON.stringify(out, null, 2)}\n`;
 }

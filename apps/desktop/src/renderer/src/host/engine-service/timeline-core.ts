@@ -61,6 +61,7 @@ import {
   clearTimelineLayer,
   componentEnabled,
   createTimelineLayer,
+  sceneRegistry,
   setTimelineStackLayers,
   TIMELINE_DIRECTOR_COMPONENT,
   timelineDirectorPlayOnAwake,
@@ -153,6 +154,8 @@ export type TimelineDirectorRun = {
   /** The inputs of `bound` (rebind when one changes). */
   bindScene: Scene | null;
   bindAsset: TimelineAsset | null;
+  /** M2b-3: the materials' revision at the bind (declared params have their type from there). */
+  bindMaterials: number;
   out: TimelineOutput | null;
   clock: TimelineClock | null;
   /** The layer was cleared by `wrap: stop` (not filled again until the clock moves back). */
@@ -288,6 +291,7 @@ function createDirectorRun(
     bound: null,
     bindScene: null,
     bindAsset: null,
+    bindMaterials: 0,
     out: null,
     clock: null,
     stopCleared: false,
@@ -559,8 +563,9 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
       d.bindAsset = asset;
     }
   }
-  // a new scene (it carries the director's `bindings`) or asset rebinds
-  if (d.bindScene !== scene || d.bindAsset !== asset) {
+  // a new scene (it carries the director's `bindings`), asset or declaration of a material rebinds
+  const materials = sceneRegistry.materials?.declarations() ?? 0;
+  if (d.bindScene !== scene || d.bindAsset !== asset || d.bindMaterials !== materials) {
     let bound: ReturnType<typeof bindTimeline>;
     try {
       bound = bindTimeline(asset, scene, d.data as { bindings?: unknown });
@@ -575,6 +580,7 @@ function syncDirectorRun(core: TimelineCore, d: TimelineDirectorRun, scene: Scen
     d.bound = bound;
     d.bindScene = scene;
     d.bindAsset = asset;
+    d.bindMaterials = materials;
     // unresolved bindings and overlaps come as bind warnings (one Console line each)
     for (const w of d.bound.warnings) warnOnce(core, `[timeline] ${name}: ${w}`);
     bindTimelineLayer(d.layer, d.bound);

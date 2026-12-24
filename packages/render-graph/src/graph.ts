@@ -904,9 +904,11 @@ function mergeSource(a?: PassSource, b?: PassSource): PassSource | null {
   if (!a && !b) return null;
   const wgsl = [...new Set([...(a?.wgsl ?? []), ...(b?.wgsl ?? [])])];
   const functions = [...new Set([...(a?.functions ?? []), ...(b?.functions ?? [])])];
+  const files = [...new Set([...(a?.files ?? []), ...(b?.files ?? [])])];
   return {
     ...(wgsl.length ? { wgsl } : {}),
     ...(functions.length ? { functions } : {}),
+    ...(files.length ? { files } : {}),
   };
 }
 

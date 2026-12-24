@@ -58,15 +58,12 @@ import type {
 } from 'react';
 import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
-import {
-  functionRenameProblem,
-  sdfMapOfPath,
-  type RenamedItem,
-} from '../../../shared/project-rename-refs';
+import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
 import { getEngineClient } from '../host/engine-client';
 import { appendConsoleLog, getConsoleLog } from '../console/console-log';
+import { getTimelineDocs } from '../timeline/docs-boot';
 import {
   fixedFunctionFiles,
   followRenamedFunctions,
@@ -93,6 +90,8 @@ import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
 import { newSceneNameProblem } from '../scene/scene-open';
+import { moveRenamedFunctions } from './rename-functions';
+import { renameTimelines, timelineRefs } from './rename-timelines';
 import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
 import { flushEditorScene } from '../scene/scene-boot';
 import { getAppSelection, getSelection } from '../selection/selection';
@@ -537,7 +536,7 @@ export function ProjectPanel({
   /** PF01: the open scene + functions (in memory) and every other saved scene (main's scan). */
   const allRefs = async () => {
     const scanned = files?.references ? await files.references().catch(() => null) : null;
-    return mergeFileRefs(refs, scanned, sceneName);
+    return mergeFileRefs([...refs, ...timelineRefs(getTimelineDocs())], scanned, sceneName);
   };
   /** PF01: tell the Code tabs whose file `path` took away (their next Save says so): Delete only. */
   const markGoneFunctions = (path: string, to: string | null) => {
@@ -666,23 +665,18 @@ export function ProjectPanel({
             source: 'file',
             message: `${f.label}: follows ${f.from} -> ${f.to}`,
           });
-        // PB07: an SDF map the engine runs moves to its new slot with the text it APPLIED (saved
-        // or not), and the old slot is freed (MAX_SDF_MAP_FILES); the scene's references went first
-        for (const f of followed) {
-          const from = sdfMapOfPath(f.from);
-          const next = sdfMapOfPath(f.to);
-          if (from !== null && next !== null && from !== next)
-            await getEngineClient()
-              .request('sdf.rename', { from, to: next })
-              .catch((e: unknown) =>
-                appendConsoleLog(getConsoleLog(), {
-                  level: 'warn',
-                  source: 'file',
-                  message: `${f.label}: the engine could not move its applied code (${String(e)})`,
-                }),
-              );
-        }
+        // PB07 / F4R: the engine goes on with the text it APPLIED (saved or not) under the new id;
+        // the scene's references went first
+        await moveRenamedFunctions(
+          followed,
+          (from, next) => getEngineClient().request('function.rename', { from, to: next }),
+          (message) =>
+            appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message }),
+        );
+        // G5P4: the params of a renamed post file have new ids: the timelines' tracks follow
+        const timelines = await renameTimelines(getTimelineDocs(), to);
         const out = renameOutcome({
+          timelines,
           from: to.from,
           to: to.to,
           openCount: open.ok ? open.count : 0,
@@ -706,7 +700,7 @@ export function ProjectPanel({
         if (out.problems.length > 0) setOpError(out.problems.join(' '));
       });
     void allRefs().then((all) => {
-      const warning = renameWarning(ed.path, all.refs, all.incomplete);
+      const warning = renameWarning(ed.path, all.refs, all.incomplete, item.to);
       if (!warning) return void run();
       ask({
         message: warning,
@@ -730,7 +724,9 @@ export function ProjectPanel({
         await refresh();
       });
     void allRefs().then((all) => {
-      const question = deleteQuestion([{ path, dir }], all.refs, all.incomplete);
+      // M2d: a mesh that names no material uses `default` only when the project has it
+      const used = all.refs.filter((r) => !r.implicit || entries.some((e) => e.path === r.path));
+      const question = deleteQuestion([{ path, dir }], used, all.incomplete);
       if (!question) return void run();
       ask({ message: question, ok: 'Move to Trash', run, cancel: () => undefined });
     });

@@ -57,15 +57,51 @@ export function materialParamProblem(p: MaterialParam, value: unknown): string |
   }
 }
 
-/** The declared default of every param. */
-export function materialParamDefaults(d: MaterialDeclaration): Map<string, MaterialParamValue> {
-  return new Map(
-    d.params.map((p) => [
-      p.name,
-      p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default,
-    ]),
-  );
+/**
+ * F4R: the number nearest to `v` that the param takes (each number of a vector by itself); an `int`
+ * takes whole numbers only. `v` itself when there is none (min > max), or when it is not finite.
+ */
+export function nearestParamNumber(p: MaterialParam, v: number): number {
+  const whole = p.type === 'int';
+  const lo = p.min === null ? -Infinity : whole ? Math.ceil(p.min) : p.min;
+  const hi = p.max === null ? Infinity : whole ? Math.floor(p.max) : p.max;
+  return lo > hi ? v : clampFinite(whole ? Math.round(v) : v, lo, hi);
 }
+
+/** NaN and the infinities stay what they are: no param takes them. */
+export const clampFinite = (v: number, lo: number, hi: number): number =>
+  !Number.isFinite(v) ? v : v < lo ? lo : v > hi ? hi : v;
+
+/**
+ * F4R: `d` as it is used, and what is wrong with it: a default outside its range becomes the nearest
+ * value, a range with `min` above `max` is no range. `d` itself when nothing is wrong. (Post passes
+ * say the same of theirs: features `postParamDecls`.)
+ */
+export function soundDeclaration(d: MaterialDeclaration): {
+  declaration: MaterialDeclaration;
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const params = d.params.map((p) => {
+    if (p.min !== null && p.max !== null && p.min > p.max) {
+      problems.push(`param ${p.name}: min ${p.min} is above max ${p.max} (the range is not used)`);
+      return { ...p, min: null, max: null };
+    }
+    const why = materialParamProblem(p, materialParamDefault(p));
+    if (why === null) return p;
+    problems.push(`param ${p.name}: declared default: ${why} (the nearest value is used)`);
+    return { ...p, default: p.default.map((v) => nearestParamNumber(p, v)) };
+  });
+  return { declaration: problems.length === 0 ? d : { ...d, params }, problems };
+}
+
+/** The declared default of `p`. */
+export const materialParamDefault = (p: MaterialParam): MaterialParamValue =>
+  p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default;
+
+/** The declared default of every param. */
+export const materialParamDefaults = (d: MaterialDeclaration): Map<string, MaterialParamValue> =>
+  new Map(d.params.map((p) => [p.name, materialParamDefault(p)]));
 
 /**
  * Write the 16 user floats of one instance to `out` at `at`: `values` (checked against the same

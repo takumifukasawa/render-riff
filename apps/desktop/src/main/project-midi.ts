@@ -8,6 +8,7 @@ import {
   NO_MIDI_TARGETS,
   midiTargetsOf,
   withMidiTarget,
+  withRenamedMidiParams,
   type MidiTargetChange,
   type ProjectMidiTargets,
 } from '../shared/project-midi';
@@ -31,4 +32,22 @@ export async function writeProjectMidiTarget(
 ): Promise<{ targets: ProjectMidiTargets; problem: string | null }> {
   const r = await updateProjectSettings(root, (s) => withMidiTarget(s, slot, change, defaults));
   return { targets: midiTargetsOf(r.settings), problem: r.problem };
+}
+
+/** G5P4: the slots on params `<from>...` follow to `<to>...`; the file is written only when one does. */
+export async function renameProjectMidiParams(
+  root: string,
+  p: { from: string; to: string },
+): Promise<{ slots: number[]; targets: ProjectMidiTargets; problem: string | null }> {
+  // no slot on it: a project without a (usable) project.json has nothing to report
+  const now = Object.values((await readProjectMidiTargets(root)).overrides);
+  if (!now.some((id) => id?.startsWith(p.from)))
+    return { slots: [], targets: NO_MIDI_TARGETS, problem: null };
+  let slots: number[] = [];
+  const r = await updateProjectSettings(root, (s) => {
+    const next = withRenamedMidiParams(s, p);
+    slots = next.slots;
+    return next.settings;
+  });
+  return { slots, targets: midiTargetsOf(r.settings), problem: r.problem };
 }

@@ -25,12 +25,15 @@
  */
 import {
   componentField,
+  declaredMeshParam,
   overrideFieldOfPath,
   rewriteVfxParamId,
-  unstoredDataValue,
+  sceneRegistry,
+  shownDataValue,
   vfxOverrideWriteProblem,
   type Entity,
   type Scene,
+  type SceneRegistry,
 } from '@render-riff/scene';
 import {
   bindClipEase,
@@ -236,6 +239,7 @@ type SlotDraft = {
 
 type BindCx = {
   asset: TimelineAsset;
+  registry: Pick<SceneRegistry, 'materials'>;
   resolver: BindingResolver;
   easings: BoundEasings;
   slots: SlotDraft[];
@@ -327,16 +331,6 @@ function keyValues(
 const isNumberCurve = (keys: readonly TimelineKey[]): boolean =>
   keys.length > 0 && typeof keys[0]!.value === 'number';
 
-function authoredAt(data: unknown, path: readonly string[]): unknown {
-  let v: unknown = data;
-  for (const k of path) {
-    if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
-    if (!Object.prototype.hasOwnProperty.call(v, k)) return undefined;
-    v = (v as Record<string, unknown>)[k];
-  }
-  return v;
-}
-
 /** A property curve -> its slot / channel (null = skipped, warned). */
 function propertyTarget(
   cx: BindCx,
@@ -401,7 +395,14 @@ function propertyTarget(
   const tuple = cc.channel !== undefined;
   const channel = cc.channel ?? 0;
   // M1c: a mesh's colour / emissive has 3 channels also when the entity stores none
-  const authored = authoredAt(item.data, keys) ?? unstoredDataValue(item.type, keys);
+  const authored = shownDataValue(item, keys, cx.registry);
+  // M2b-3: a flag has no value between two keys (a number is refused by the material)
+  if (declaredMeshParam(item, keys, cx.registry)?.type === 'bool' && isNumberCurve(c.keys)) {
+    cx.warnings.push(
+      `${where}: ${cc.component}.${cc.property} is a bool param, which a number curve cannot drive; this curve is skipped`,
+    );
+    return null;
+  }
   if (tuple && Array.isArray(authored) && channel >= authored.length) {
     cx.warnings.push(
       `${where}: ${cc.component}.${cc.property} has ${authored.length} channels, channel ${channel} is out of range; this curve is skipped`,
@@ -451,15 +452,18 @@ function bindTrackCurve(
 
 /**
  * Bind `asset` to `scene` with `director`'s binding table (0028 §4). Call when the timeline, the
- * scene or the director changes; evaluate with `evalBoundTimeline` into `createTimelineOutput`.
+ * scene or the director changes, and when the materials of `registry` do (M2b-3: a mesh's declared
+ * params have their type from there); evaluate with `evalBoundTimeline` into `createTimelineOutput`.
  */
 export function bindTimeline(
   asset: TimelineAsset,
   scene: Scene,
   director?: TimelineBindingSource,
+  registry: Pick<SceneRegistry, 'materials'> = sceneRegistry,
 ): BoundTimeline {
   const cx: BindCx = {
     asset,
+    registry,
     resolver: createBindingResolver(scene, director),
     easings: bindEasings(asset.easings),
     slots: [],

@@ -1,7 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_POST_GLSL,
+  DEFAULT_SDF_MAP_GLSL,
+  DEFAULT_SURFACE_GLSL,
+} from '@render-riff/features';
 import { CHANNELS } from '../shared/channels';
 import { registerSenderRole } from './ipc-guard';
 
@@ -62,6 +67,7 @@ beforeAll(async () => {
   registerProjectFilesIpc(
     () => join(userData, 'recordings'),
     (fn) => sceneIpc.sceneGuard(fn),
+    () => {},
   );
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
@@ -87,6 +93,17 @@ describe('project file channels (PB02)', () => {
       path: 'sdf/new-shader.glsl',
     });
     expect(existsSync(join(root, 'sdf', 'new-shader.glsl'))).toBe(true);
+    expect(readFileSync(join(root, 'sdf', 'new-shader.glsl'), 'utf8')).toBe(DEFAULT_SDF_MAP_GLSL);
+    // G5R S4: in post/ a post shader (post.test.ts compiles it)
+    mkdirSync(join(root, 'post'), { recursive: true });
+    await call(CHANNELS.projectFilesNewShader, editor, 'post');
+    expect(readFileSync(join(root, 'post', 'new-shader.glsl'), 'utf8')).toBe(DEFAULT_POST_GLSL);
+    // M2F: in materials/ a material shader (host/material-template.test.ts compiles it)
+    mkdirSync(join(root, 'materials'), { recursive: true });
+    await call(CHANNELS.projectFilesNewShader, editor, 'materials');
+    expect(readFileSync(join(root, 'materials', 'new-shader.glsl'), 'utf8')).toBe(
+      DEFAULT_SURFACE_GLSL,
+    );
     expect(await call(CHANNELS.projectFilesNewFolder, editor, '')).toEqual({
       ok: true,
       path: 'new-folder',

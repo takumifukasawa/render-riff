@@ -226,6 +226,7 @@ describe('startConsoleFeeds (U04)', () => {
           panic,
           recovery: { state: 'ok', count: 0, lastMs: null, lastReason: null },
           failedPasses: [],
+          skippedPasses: [],
         },
         lastGood: { state: lastGood, skipped: [] },
       },

@@ -123,6 +123,7 @@ describe('RX1 pendingShaders', () => {
     load,
     functionFiles: async () => ({}),
     save: async () => {},
+    replace: async () => ({ ok: true }),
     onExternalChange: () => () => {},
     watchFolder: () => () => {},
   });

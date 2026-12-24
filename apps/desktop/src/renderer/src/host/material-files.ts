@@ -1,13 +1,14 @@
 /**
  * M2b (plan f4-materials.md D1-D3): the material files of the output window. Every material the
- * scene uses (`sceneMaterialIds`) is read from `materials/<id>.material.json`; the GLSL files they
+ * scene uses (material-drawn.ts) is read from `materials/<id>.material.json`; the GLSL files they
  * name are file-backed slots (file-slots.ts; function id and fragment id `material.<name>`, template
  * `fragmentMaterial`), one pipeline per GLSL file however many materials share it. The mesh pass
  * reads the result through `materialSource`.
  *
  * What a mesh is drawn with never gets worse than what it was: a file that is missing, does not
  * parse or names a GLSL file that does not compile keeps the material's last good version, else
- * the built-in look. A missing `default` is silent (the built-in look is the default).
+ * the built-in look. A missing `default` is silent (the built-in look is the default). A mesh that
+ * gets a material still being read or compiled keeps the look it had (material-waiting.ts).
  *
  * Problems of a material file (its text, or values its shader does not take) are the diagnostics
  * of id `materials/<id>.material.json`; those of a GLSL file, of its function id. The editor may not
@@ -17,7 +18,8 @@
  * that is created is picked up at once; a deleted one keeps its last good version, with one
  * diagnostic while the scene uses it, until it comes back. `default` is silent only while the meshes
  * have the built-in look: a deleted one whose version is still drawn is reported like the others.
- * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx).
+ * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx), the
+ * API tells what it wrote (`savedMaterialFile`, material-state.ts).
  * Plain data + functions.
  */
 import {
@@ -29,9 +31,11 @@ import {
   MAX_MATERIAL_FILES,
   parseMaterialFile,
   resolveMaterialValues,
+  soundDeclaration,
   type DroppedMeshParam,
   type MaterialDeclaration,
   type MaterialFile,
+  type MaterialLookup,
 } from '@render-riff/scene';
 import type { SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -46,6 +50,7 @@ import {
 } from '../stage3/scene/mesh-material-source';
 import { buildMaterialPipeline } from '../stage3/scene/mesh-pass';
 import {
+  backoff,
   applyFileSlot,
   changedFileSlot,
   createFileSlots,
@@ -61,6 +66,17 @@ import {
   type FileSlotsDeps,
   type FileSlotsStats,
 } from './file-slots';
+import { movedFileSlot } from './file-slot-rename';
+import {
+  addLeavingShaders,
+  compiledOnce,
+  followWaitingMaterials,
+  giveUpUnasked,
+  isWaitingMaterial,
+  noteLeavingMaterials,
+} from './material-waiting';
+import { reportMisnamed } from './misnamed-files';
+import type { MaterialInfo, MaterialsReport } from './protocol/material-report';
 
 /** `MAX_MATERIAL_FILES` named ones + `default` (the scene's cap does not count it). */
 export const MAX_MATERIAL_SLOTS = MAX_MATERIAL_FILES + 1;
@@ -101,22 +117,30 @@ type MaterialEntry = {
   /** The version `now` was made from. */
   nowOf: MaterialFile | null;
   problem: string | null;
-  /** The values of `now`'s version its shader does not take. */
+  /** The values of `now`'s version its shader does not take, and what is wrong with its params. */
   ignored: string[];
   /** The problems last sent (joined), '' = none. */
   shown: string;
   /** Bumped by every read / outside change: an older read in flight stops. */
   job: number;
   readAt: number;
+  /** The read failed (the file may be fine): it is read again then, as a GLSL file is; null = not so. */
+  retryAt: number | null;
+  /** Failed reads in a row. */
+  failures: number;
 };
 
 /** The declaration of each compiled revision of a shader until it goes live. */
 type ShaderParams = {
   live: number | null;
   declaration: MaterialDeclaration | null;
-  readonly compiled: Map<number, MaterialDeclaration>;
+  /** What is wrong with it (`soundDeclaration`). */
+  problems: readonly string[];
+  readonly compiled: Map<number, ReturnType<typeof soundDeclaration>>;
   /** The text of the latest compile (its diagnostics' positions). */
   text: string;
+  /** What its diagnostics say now. */
+  shown: readonly EditorDiagnostic[];
 };
 
 export type Materials = {
@@ -127,8 +151,18 @@ export type Materials = {
   /** The material ids of the last `sync` that are within the cap. */
   referenced: ReadonlySet<string>;
   overLimit: ReadonlySet<string>;
-  /** The GLSL files last told to `onShaders` (joined). */
-  shaders: string;
+  /** No longer named, but maybe still drawn: a material in use is on its way (material-waiting.ts). */
+  readonly leaving: Set<string>;
+  /** The materials in use that were on their way at the last frame. */
+  readonly waited: Set<string>;
+  /** Asked for by a mesh, but in no `sync` yet; true = the scene has had its turn: not waited for. */
+  readonly unasked: Map<string, boolean>;
+  /** What was last told to `onChange` (a key of it). */
+  told: string;
+  /** The `*.material.json` ids in `materials/`. */
+  readonly folder: Set<string>;
+  /** Bumped when `folder` follows a single file: a listing started before that is stale. */
+  folderChanges: number;
   /** Shader files deleted while in use; true = the diagnostic is out. */
   readonly gone: Map<string, boolean>;
   /** Settles when the folder is watched: a file read after that is never stale. */
@@ -136,15 +170,14 @@ export type Materials = {
   /** Something `refresh` looks at changed. */
   dirty: boolean;
   revision: number;
-  readonly source: MeshMaterialSource;
+  /** Bumped with `revision` when a declaration changed. */
+  declarations: number;
+  readonly source: MeshMaterialSource & Pick<MaterialLookup, 'declarations'>;
 };
 
 export type MaterialsDeps = FileSlotsDeps & {
-  /**
-   * M2c: the GLSL files the materials in use name, when they change (sorted; a missing file too):
-   * the editor lists a function for each.
-   */
-  onShaders?: (files: readonly string[]) => void;
+  /** What the editor is told (`material.files`), when any of it changed. */
+  onChange?: (now: MaterialsReport) => void;
 };
 
 export function createMaterials(d: MaterialsDeps): Materials {
@@ -156,12 +189,15 @@ export function createMaterials(d: MaterialsDeps): Materials {
       if (file) paramsOf(params, file).text = req.code;
       const res = await d.compile(req);
       const declaration = res.result?.material;
-      if (file && declaration) paramsOf(params, file).compiled.set(req.revision, declaration);
+      if (file && declaration)
+        paramsOf(params, file).compiled.set(req.revision, soundDeclaration(declaration));
       return res;
     },
     onDiagnostics: (id, list) => {
       const file = materialShaderFileOf(id);
-      d.onDiagnostics(id, withPositions(list, (file && params.get(file)?.text) ?? ''));
+      const shown = withPositions(list, (file && params.get(file)?.text) ?? '');
+      if (file) paramsOf(params, file).shown = shown;
+      d.onDiagnostics(id, shown);
     },
     onReleased: (id) => {
       const file = materialShaderFileOf(id);
@@ -178,14 +214,22 @@ export function createMaterials(d: MaterialsDeps): Materials {
     params,
     referenced: new Set(),
     overLimit: new Set(),
-    shaders: '',
+    leaving: new Set(),
+    waited: new Set(),
+    unasked: new Map(),
+    told: '',
+    folder: new Set(),
+    folderChanges: 0,
     gone: new Map(),
     watching: Promise.resolve(),
     dirty: false,
     revision: 0,
+    declarations: 0,
     source: {
       revision: () => self.revision,
+      declarations: () => self.declarations,
       of: (id) => self.entries.get(id)?.now ?? UNKNOWN_MATERIAL,
+      waiting: (id) => isWaitingMaterial(self, id),
       pipeline: (shader, device) => pipelineFileSlot(slots, shader, device),
     },
   };
@@ -194,7 +238,18 @@ export function createMaterials(d: MaterialsDeps): Materials {
 
 function paramsOf(params: Map<string, ShaderParams>, file: string): ShaderParams {
   let p = params.get(file);
-  if (!p) params.set(file, (p = { live: null, declaration: null, compiled: new Map(), text: '' }));
+  if (!p)
+    params.set(
+      file,
+      (p = {
+        live: null,
+        declaration: null,
+        problems: [],
+        compiled: new Map(),
+        text: '',
+        shown: [],
+      }),
+    );
   return p;
 }
 
@@ -221,6 +276,7 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
   }
   const before = self.referenced;
   self.referenced = referenced;
+  self.unasked.clear();
   noteOverLimit(self, over);
   const read: MaterialEntry[] = [];
   for (const id of referenced) {
@@ -235,9 +291,10 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
       read.push(e);
     }
   }
+  noteLeavingMaterials(self, before);
   if (self.entries.size > KEEP_ENTRIES)
     for (const e of [...self.entries.values()])
-      if (!referenced.has(e.id)) {
+      if (!referenced.has(e.id) && !self.leaving.has(e.id)) {
         showProblems(self, e, []);
         self.entries.delete(e.id);
       }
@@ -282,6 +339,8 @@ function entryOf(self: Materials, id: string): MaterialEntry {
       shown: '',
       job: 0,
       readAt: -Infinity,
+      retryAt: null,
+      failures: 0,
     };
     self.entries.set(id, e);
   }
@@ -297,11 +356,36 @@ async function listed(sketch: SketchApi): Promise<ReadonlySet<string> | null> {
   }
 }
 
+/** `files` = everything in `materials/` now. */
+function noteFolder(self: Materials, files: Iterable<string>): void {
+  self.folder.clear();
+  for (const file of files) {
+    const id = materialIdOfFile(file);
+    if (id !== null) self.folder.add(id);
+  }
+  self.dirty = true;
+}
+
+/** `materials/<file>` exists now, or no longer: the project's list of materials follows. */
+export function noteMaterialFile(self: Materials, file: string, exists: boolean): void {
+  const id = materialIdOfFile(file);
+  if (id === null) return;
+  if (exists) self.folder.add(id);
+  else self.folder.delete(id);
+  self.folderChanges++;
+  self.dirty = true;
+}
+
 async function readMaterials(self: Materials, read: readonly MaterialEntry[]): Promise<void> {
   const { sketch } = self.d;
-  const jobs = read.map((e) => ++e.job);
+  const jobs = read.map((e) => {
+    e.retryAt = null;
+    return ++e.job;
+  });
   await self.watching;
+  const changes = self.folderChanges;
   const files = sketch ? await listed(sketch) : new Set<string>();
+  if (files && self.folderChanges === changes) noteFolder(self, files);
   await Promise.all(
     read.map(async (e, i) => {
       const mine = () => e.job === jobs[i];
@@ -317,15 +401,30 @@ async function readMaterials(self: Materials, read: readonly MaterialEntry[]): P
         const text = await sketch.load(MATERIALS_DIR, e.fileName);
         if (mine()) takeText(self, e, text);
       } catch (err) {
+        if (mine()) e.retryAt = nowMs(self) + backoff(e.failures++);
         fail('failed', `cannot load: ${err instanceof Error ? err.message : String(err)}`);
       }
     }),
   );
 }
 
+/** Read the used files again whose read failed, after a backoff. What is shown stays until then. */
+function retryReads(self: Materials): void {
+  let due: MaterialEntry[] | null = null;
+  for (const id of self.referenced) {
+    const e = self.entries.get(id);
+    if (e && e.retryAt !== null && nowMs(self) >= e.retryAt) (due ??= []).push(e);
+  }
+  if (!due) return;
+  for (const e of due) e.readAt = nowMs(self);
+  void readMaterials(self, due);
+}
+
 /** The text of a material file (read, or changed outside). */
 function takeText(self: Materials, e: MaterialEntry, text: string): void {
   const r = parseMaterialFile(e.fileName, text);
+  e.retryAt = null;
+  e.failures = 0;
   self.dirty = true;
   if (!r.ok) {
     e.state = 'failed';
@@ -413,12 +512,21 @@ export function watchMaterials(self: Materials): () => void {
   let end = () => {};
   self.watching = new Promise((ready) => {
     end = sketch.watchFolder(MATERIALS_DIR, {
-      onFiles: () => ready(), // the files are read when the scene names them
+      onFiles: (files) => {
+        noteFolder(
+          self,
+          files.map((f) => f.file),
+        );
+        ready(); // the files are read when the scene names them
+      },
       onChange: (c) => {
+        if (movedFileSlot(self.slots, c)) return;
+        if (c.kind !== 'changed') noteMaterialFile(self, c.file, c.kind === 'added');
         if (c.kind === 'removed') removedMaterialFile(self, c.file);
         else if (c.kind === 'added') addedMaterialFile(self, c.file, c.text);
         else changedMaterialFile(self, c.file, c.text);
       },
+      onMisnamed: reportMisnamed(MATERIALS_DIR, self.d.onDiagnostics),
       onError: (message) => {
         console.warn(`[material] ${MATERIALS_DIR}/ is not watched: ${message}`);
         ready();
@@ -445,6 +553,8 @@ export const applyMaterial = (
 
 /** Frame boundary: pipelines swap in, and what the meshes are drawn with is brought up to date. */
 export function frameMaterials(self: Materials): void {
+  giveUpUnasked(self);
+  retryReads(self);
   reportGoneShaders(self);
   swapFileSlots(self.slots);
   for (const s of self.slots.slots.values()) {
@@ -453,18 +563,51 @@ export function frameMaterials(self: Materials): void {
     const p = paramsOf(self.params, s.file);
     if (p.live === rev) continue;
     p.live = rev;
-    p.declaration = p.compiled.get(rev) ?? null;
+    const sound = p.compiled.get(rev);
+    p.declaration = sound?.declaration ?? null;
+    p.problems = sound?.problems ?? [];
     for (const r of p.compiled.keys()) if (r <= rev) p.compiled.delete(r);
     self.dirty = true;
   }
-  if (!self.dirty) return;
+  if (!self.dirty) {
+    if (self.waited.size > 0) followWaitingMaterials(self);
+    return;
+  }
   self.dirty = false;
   refresh(self);
   syncFileSlots(self.slots, shadersInUse(self));
-  const named = [...namedShaders(self)].sort();
-  if (named.join() === self.shaders) return;
-  self.shaders = named.join();
-  self.d.onShaders?.(named);
+  followWaitingMaterials(self);
+  tellChange(self);
+}
+
+/** `onChange`, when what it tells is not what it told last. */
+function tellChange(self: Materials): void {
+  const files = [...namedShaders(self)].sort();
+  const project = [...self.folder].sort();
+  const used = [...self.referenced].map((id) => entryOf(self, id));
+  // `revision` stands for every value and declaration
+  const key = [
+    files.join(),
+    project.join(),
+    self.revision,
+    ...used.map((e) => `${e.id} ${e.state} ${e.problem ?? ''}`),
+  ].join('\n');
+  if (key === self.told) return;
+  self.told = key;
+  self.d.onChange?.({ files, project, materials: used.map(infoOf) });
+}
+
+function infoOf(e: MaterialEntry): MaterialInfo {
+  const { shader, values, declaration } = e.now;
+  const { user, ...builtin } = values ?? {};
+  return {
+    id: e.id,
+    state: e.state === 'idle' ? 'loading' : e.state,
+    problem: e.problem,
+    shader,
+    values: { ...builtin, ...(user ? Object.fromEntries(user) : {}) },
+    ...(declaration === undefined ? {} : { declaration }),
+  };
 }
 
 /** The GLSL files the files of the materials in use name. */
@@ -479,7 +622,8 @@ function namedShaders(self: Materials): Set<string> {
 
 /**
  * Every GLSL file the materials in use need: those their files name and, while there are slots for
- * them, those still drawn by a material whose new shader has not compiled yet.
+ * them, those still drawn: by a material whose new shader has not compiled yet, or by a mesh whose
+ * new material is on its way.
  */
 function shadersInUse(self: Materials): Set<string> {
   const named = namedShaders(self);
@@ -488,11 +632,10 @@ function shadersInUse(self: Materials): Set<string> {
     const shader = self.entries.get(id)?.live?.shader;
     if (shader !== undefined) all.add(shader);
   }
-  return all.size > MAX_MATERIAL_SLOTS ? named : all;
+  const inUse = all.size > MAX_MATERIAL_SLOTS ? named : all;
+  addLeavingShaders(self, inUse, MAX_MATERIAL_SLOTS);
+  return inUse;
 }
-
-const compiledOnce = (self: Materials, f: MaterialFile): boolean =>
-  f.shader === undefined || (self.params.get(f.shader)?.live ?? null) !== null;
 
 /** Bring every material's `now` up to date; `revision` moves only when one changed. */
 function refresh(self: Materials): void {
@@ -511,6 +654,7 @@ function updateNow(self: Materials, e: MaterialEntry): boolean {
     const next =
       e.id === DEFAULT_MATERIAL_ID && e.state === 'missing' ? BUILTIN_MATERIAL : UNKNOWN_MATERIAL;
     if (e.now === next) return false;
+    if (e.now.declaration !== next.declaration) self.declarations++;
     e.now = next;
     return true;
   }
@@ -520,9 +664,13 @@ function updateNow(self: Materials, e: MaterialEntry): boolean {
   if (e.nowOf === e.live && e.now.declaration === declaration) return false;
   const dropped: DroppedMeshParam[] = [];
   const values = resolveMaterialValues(e.live.values ?? {}, declaration, dropped);
+  if (e.now.declaration !== declaration) self.declarations++;
   e.now = { shader: shader ?? null, values, declaration };
   e.nowOf = e.live;
-  e.ignored = dropped.map((x) => `values.${x.id}: ${x.reason} (this value is ignored)`);
+  e.ignored = [
+    ...dropped.map((x) => `values.${x.id}: ${x.reason} (this value is ignored)`),
+    ...((shader !== undefined && self.params.get(shader)?.problems) || []),
+  ];
   return true;
 }
 

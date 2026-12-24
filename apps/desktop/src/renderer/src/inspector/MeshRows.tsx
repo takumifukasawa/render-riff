@@ -1,24 +1,36 @@
 /**
  * M1b (plan f4-materials.md D2 / D6): the material rows of the Mesh section: Colour, Roughness,
- * Metallic, Emissive. A row shows what the mesh is drawn with (`resolveMeshMaterial`: the material's
- * value, else the entity's own) and edits the entity's own value: `data.color`, or
+ * Metallic, Emissive, and (M2b-3) one per param the material's shader declares. A row shows what
+ * the mesh is drawn with (`resolveMeshMaterial`: the material's value, else the entity's own) and edits the entity's own value: `data.color`, or
  * `data.params.<param>`. A row whose value is the entity's has the marks of the VFX override rows
  * (`OverrideBox`: hollow dot, bar at the left edge, pressed Menu) and "Revert to material value".
  * A drag, a typed value and a revert are one undo step each. Emissive is a linear HDR colour,
- * edited like a VFX colour: hex + intensity (`ColorInput`).
+ * edited like a VFX colour: hex + intensity (`ColorInput`). A declared param has the field of its
+ * type, with the VFX param rows' number steps (`numberFieldSpec`). A stored value the material does
+ * not take stays in the scene; its row says why it is ignored.
+ *
+ * M2b-3: `MeshMaterialRow` chooses the material: the files of `materials/` the output lists, or
+ * Default (the mesh names none).
  */
 import { useRef, type ReactNode } from 'react';
 import {
+  DEFAULT_MATERIAL_ID,
+  meshMaterialId,
   meshParamProblem,
   resolveMeshMaterial,
   type JsonObject,
-  type BuiltinMeshParam,
+  type MaterialParam,
   type MeshMaterialValues,
 } from '@render-riff/scene';
 import { beginFieldDrag, fieldEditRecords, setFieldValue, useFieldDrag } from '../edit/field-edit';
+import { Select, type SelectOption } from '../kit';
+import { appSceneRegistry } from '../scene/app-registry';
+import { useMaterialsReport } from '../scene/editor-materials';
 import { setEntityValue } from '../scene/scene-edits';
 import { ColorInput } from '../vfx-stack/ColorParam';
 import type { Rgb } from '../vfx-stack/color-model';
+import { numberFieldSpec } from '../vfx-stack/strip-model';
+import { Readout, Toggle } from './controls';
 import {
   colorCss,
   fieldReadOnly,
@@ -32,9 +44,11 @@ import {
 } from './EntityRows';
 import {
   clearMeshValueEdit,
+  materialOfMesh,
   meshParamEdit,
+  meshParamOfRow,
+  meshParamTip,
   storedMeshValue,
-  type MeshValueKey,
 } from './mesh-values';
 import { OverrideBox } from './override-row';
 
@@ -44,20 +58,39 @@ const savedData = (ctx: EntityRowCtx): JsonObject => {
   return roleData(entity ? { ...ctx, entity } : ctx);
 };
 
-const valuesOf = (ctx: EntityRowCtx): MeshMaterialValues => resolveMeshMaterial(roleData(ctx));
+/** The material of the mesh the row shows. */
+const materialOf = (ctx: EntityRowCtx) => materialOfMesh(roleData(ctx), appSceneRegistry);
+
+function valuesOf(ctx: EntityRowCtx): MeshMaterialValues {
+  const m = materialOf(ctx);
+  return resolveMeshMaterial(roleData(ctx), m?.values, undefined, m?.declaration);
+}
+
+const declaredParam = (ctx: EntityRowCtx, name: string): MaterialParam | undefined =>
+  materialOf(ctx)?.declaration?.params.find((p) => p.name === name);
+
+/** Why the value `name` saved on the entity is ignored (null: it is used, or there is none). */
+function ignoredReason(ctx: EntityRowCtx, name: string): string | null {
+  const stored = storedMeshValue(savedData(ctx), name);
+  if (stored === undefined || name === 'color') return null;
+  const m = materialOf(ctx);
+  // no lookup at all (nothing told yet): as unknown
+  return meshParamProblem(name, stored, m ? m.declaration : null);
+}
 
 /**
  * M1c: where an edit of param `name` goes: while it records, the param itself (the key's field);
  * else the scene, whose first param brings the `params` object (`meshParamEdit`).
  */
-function paramTarget(ctx: EntityRowCtx, name: BuiltinMeshParam): FieldTarget {
+function paramTarget(ctx: EntityRowCtx, name: string): FieldTarget {
   const path = rolePath(ctx, 'params', name);
   if (fieldEditRecords(ctx.store, ctx.entity.id, path)) return { path, wrap: (v) => v };
   const edit = meshParamEdit(savedData(ctx), name);
   return { path: rolePath(ctx, ...edit.keys), wrap: edit.wrap };
 }
 
-const LABELS: Readonly<Record<MeshValueKey, string>> = {
+type BuiltinRow = 'color' | 'roughness' | 'metallic' | 'emissive';
+const LABELS: Readonly<Record<BuiltinRow, string>> = {
   color: 'Colour',
   roughness: 'Roughness',
   metallic: 'Metallic',
@@ -65,12 +98,20 @@ const LABELS: Readonly<Record<MeshValueKey, string>> = {
 };
 
 /** The marks and the Menu around a material value's field. */
-function MeshValueBox(p: { ctx: EntityRowCtx; name: MeshValueKey; children: ReactNode }) {
-  const { ctx, name } = p;
+function MeshValueBox(p: {
+  ctx: EntityRowCtx;
+  name: string;
+  /** Built-in values: their own; a declared param: its name. */
+  label?: string;
+  children: ReactNode;
+}) {
+  const { ctx, name, label = name } = p;
+  // a declared param may be called as a built-in row: `width` -> `param-width`
+  const id = Object.hasOwn(LABELS, name) ? name : `param-${name}`;
   // the scene's own value: one a script or a timeline writes now is not stored (M1c)
   const stored = storedMeshValue(savedData(ctx), name);
   const own = stored !== undefined;
-  const problem = own && name !== 'color' ? meshParamProblem(name, stored) : null;
+  const problem = ignoredReason(ctx, name);
   const source =
     problem !== null
       ? `the value saved on this entity is ignored: ${problem}`
@@ -95,15 +136,15 @@ function MeshValueBox(p: { ctx: EntityRowCtx; name: MeshValueKey; children: Reac
               ctx.entity.id,
               rolePath(ctx, ...e.keys),
               e.value,
-              `Revert ${LABELS[name]}`,
+              `Revert ${label}`,
             );
         },
       }}
-      label={LABELS[name]}
+      label={label}
       source={source}
       differsText=""
-      testId={`inspector-mesh-${name}`}
-      keepKey={`mesh-${name}`}
+      testId={`inspector-mesh-${id}`}
+      keepKey={`mesh-${id}`}
       items={[
         {
           id: 'revert',
@@ -124,7 +165,7 @@ function MeshValueBox(p: { ctx: EntityRowCtx; name: MeshValueKey; children: Reac
 function ColourRow({ ctx }: { ctx: EntityRowCtx }) {
   const { color } = valuesOf(ctx);
   return (
-    <MeshValueBox ctx={ctx} name="color">
+    <MeshValueBox ctx={ctx} name="color" label={LABELS.color}>
       <div className="rr-row">
         <VecRow
           ctx={ctx}
@@ -152,7 +193,7 @@ function ColourRow({ ctx }: { ctx: EntityRowCtx }) {
 /** Roughness / Metallic: 0..1. */
 function UnitRow({ ctx, name }: { ctx: EntityRowCtx; name: 'roughness' | 'metallic' }) {
   return (
-    <MeshValueBox ctx={ctx} name={name}>
+    <MeshValueBox ctx={ctx} name={name} label={LABELS[name]}>
       <div className="rr-slider">
         <SceneNumber
           ctx={ctx}
@@ -178,7 +219,7 @@ function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
   /** Where the drag's values go: the target it began with, whatever the row shows since. */
   const atStart = useRef<FieldTarget | null>(null);
   return (
-    <MeshValueBox ctx={ctx} name="emissive">
+    <MeshValueBox ctx={ctx} name="emissive" label={LABELS.emissive}>
       <ColorInput
         rgb={valuesOf(ctx).emissive}
         max={undefined}
@@ -207,9 +248,156 @@ function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
   );
 }
 
+const AXES = ['x', 'y', 'z', 'w'];
+
+/** The field of a declared param, by its type. */
+function ParamField({ ctx, param }: { ctx: EntityRowCtx; param: MaterialParam }) {
+  const { name, type } = param;
+  const path = rolePath(ctx, 'params', name);
+  const testId = `inspector-mesh-param-${name}`;
+  const value = valuesOf(ctx).user?.get(name);
+  const min = param.min ?? undefined;
+  const max = param.max ?? undefined;
+  if (type === 'bool')
+    return (
+      <Toggle
+        on={value === true}
+        testId={testId}
+        title={`${name} on / off`}
+        disabled={fieldReadOnly(ctx, path)}
+        onClick={() => {
+          const edit = meshParamEdit(savedData(ctx), name);
+          setEntityValue(
+            ctx.store,
+            ctx.entity.id,
+            rolePath(ctx, ...edit.keys),
+            edit.wrap(value !== true),
+            `Set ${name}`,
+          );
+        }}
+      />
+    );
+  const { step, precision } = numberFieldSpec({ type: type === 'int' ? 'int' : 'float', min, max });
+  if (typeof value === 'object') {
+    const stored = storedMeshValue(savedData(ctx), name);
+    return (
+      <div className="rr-row">
+        <VecRow
+          ctx={ctx}
+          base={path}
+          values={value}
+          names={AXES.slice(0, param.size)}
+          label={name}
+          testId={testId}
+          step={step}
+          precision={precision}
+          min={min}
+          max={max}
+          // the material's vector is shown: the first edit of a channel stores all of them
+          whole={stored === undefined || ignoredReason(ctx, name) !== null}
+          target={() => paramTarget(ctx, name)}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="rr-slider">
+      <SceneNumber
+        ctx={ctx}
+        path={path}
+        value={Number(value)}
+        encode={(v) => {
+          const fit = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
+          return type === 'int' ? Math.round(fit) : fit;
+        }}
+        target={() => paramTarget(ctx, name)}
+        min={min}
+        max={max}
+        unit={param.unit ?? undefined}
+        step={step}
+        precision={precision}
+        label={name}
+        testId={testId}
+      />
+    </div>
+  );
+}
+
+/** M2b-3: a declared param, or a value the entity stores that the material does not declare. */
+export function MeshParamRow({ ctx, name }: { ctx: EntityRowCtx; name: string }) {
+  const param = declaredParam(ctx, name);
+  return (
+    <MeshValueBox ctx={ctx} name={name}>
+      {param ? (
+        <ParamField ctx={ctx} param={param} />
+      ) : (
+        <Readout muted truncate testId={`inspector-mesh-param-${name}`}>
+          {JSON.stringify(storedMeshValue(roleData(ctx), name))}
+        </Readout>
+      )}
+    </MeshValueBox>
+  );
+}
+
+/** The tooltip of a mesh row's label: a declared param's doc, unit and range; why a value is ignored. */
+export function meshRowTip(ctx: EntityRowCtx, rowKey: string): string | undefined {
+  const name = meshParamOfRow(rowKey);
+  if (name === null) return undefined;
+  const param = declaredParam(ctx, name);
+  const ignored = ignoredReason(ctx, name);
+  return (
+    [
+      param && meshParamTip(param),
+      ignored && `The value saved on this entity is ignored: ${ignored}`,
+    ]
+      .filter(Boolean)
+      .join('\n') || undefined
+  );
+}
+
+/** M2b-3: which material file the mesh names (Default: none, `default.material.json` or built-in). */
+export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
+  const report = useMaterialsReport();
+  const id = meshMaterialId(roleData(ctx));
+  const files = (report?.project ?? []).filter((x) => x !== DEFAULT_MATERIAL_ID);
+  const info = report?.materials.find((m) => m.id === id);
+  const missing = report !== null && id !== DEFAULT_MATERIAL_ID && !files.includes(id);
+  const options: SelectOption[] = [
+    { value: DEFAULT_MATERIAL_ID, label: 'Default' },
+    ...files.map((x) => ({ value: x, label: x })),
+  ];
+  if (id !== DEFAULT_MATERIAL_ID && !files.includes(id))
+    options.push({ value: id, label: missing ? `${id} (missing)` : id });
+  const problem = missing
+    ? `materials/${id}.material.json: ${info?.problem ?? 'no such file: the built-in look is used'}`
+    : info?.problem;
+  const path = rolePath(ctx, 'material');
+  return (
+    <Select
+      testId="inspector-mesh-material"
+      aria-label="Material"
+      options={options}
+      value={id}
+      invalid={missing || info?.state === 'failed'}
+      tip={problem ?? 'The material file of materials/ this mesh is drawn with'}
+      disabled={fieldReadOnly(ctx, path)}
+      onChange={(v) => {
+        if (v !== id)
+          setEntityValue(
+            ctx.store,
+            ctx.entity.id,
+            path,
+            v === DEFAULT_MATERIAL_ID ? undefined : v,
+            'Set Material',
+          );
+      }}
+    />
+  );
+}
+
 type MeshRow = { key: string; label: string; keywords: string[]; render: EntityRowRender };
 
-const row = (name: MeshValueKey, keywords: string[], render: EntityRowRender): MeshRow => ({
+const row = (name: BuiltinRow, keywords: string[], render: EntityRowRender): MeshRow => ({
   key: `mesh-${name}`,
   label: LABELS[name],
   keywords,

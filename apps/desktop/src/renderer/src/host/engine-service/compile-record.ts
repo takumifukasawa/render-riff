@@ -3,7 +3,7 @@
  * sends and its result, so the export can ship the WGSL of what the output actually runs (the
  * web player has no GLSL compiler). The engine service wraps the preload's `compile` once with
  * `recordingCompile` and hands the wrapped function to every caller (stage-1 apply controller,
- * SDF maps, materials, user passes, the stage-3 runtime, VFX module / expression compiles via
+ * SDF maps, materials, post passes, user passes, the stage-3 runtime, VFX module / expression compiles via
  * `stage3/vfx/module-files.ts`).
  *
  * Cost: nothing per frame (only compiles are recorded). Per target (`sketchPath` + fragment id)
@@ -13,6 +13,7 @@
  * per code, at most `MODULE_KEEP`. Hashing (sha256) runs only when the table is asked for.
  */
 import { MATERIALS_DIR, SDF_MAP_SKETCH } from '@render-riff/scene';
+import { POST_DIR } from '@render-riff/features';
 import { BUILTIN_EFFECT_FILES, VFX_EFFECTS_DIR } from '@render-riff/vfx';
 import defaultAcceleration from '../../fixtures/acceleration-default.glsl?raw';
 import type { CompileRequest, CompileResponse } from '../../../../shared/compiler-protocol';
@@ -33,6 +34,7 @@ import {
   materialShaderFileOf,
   postFullPassFunction,
   postGradeFunction,
+  postShaderFileOf,
   sdfMapFileOf,
   vfxModuleFileOf,
 } from '../../functions/function-table';
@@ -120,6 +122,7 @@ function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res:
       map: r.map,
       ...(res.vfxModule ? { vfxModule: res.vfxModule } : {}),
       ...(res.result?.material ? { material: res.result.material } : {}),
+      ...(res.result?.post ? { post: res.result.post } : {}),
     },
   };
   const target = targetOf(req);
@@ -137,8 +140,25 @@ function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res:
   }
 }
 
-/** The table of what the output runs now, and the targets whose latest compile failed. */
-export async function shaderTableOf(rec: CompileRecord): Promise<ExportShaders> {
+/** Which function a compile was for. The path alone does not say: a project can map a fixed one. */
+export type CompileTarget = Pick<CompileRequest, 'sketchPath' | 'fragmentId'>;
+
+/** Forget the compiles of the functions `isGone` says: the file is gone and nothing uses it. */
+export function forgetCompiles(rec: CompileRecord, isGone: (t: CompileTarget) => boolean): void {
+  for (const map of [rec.attempts, rec.slots])
+    for (const [target, x] of map) if (isGone(x.req)) map.delete(target);
+}
+
+const always = () => true;
+
+/**
+ * The table of what the output runs now, and the targets whose latest compile failed (of the
+ * functions `inUse`: G5R).
+ */
+export async function shaderTableOf(
+  rec: CompileRecord,
+  inUse: (t: CompileTarget) => boolean = always,
+): Promise<ExportShaders> {
   const table: ExportShaders['table'] = {};
   for (const s of [...rec.slots.values(), ...rec.modules.values()]) {
     const { kind, id } = shaderTargetOf(s.req.fragmentId);
@@ -146,7 +166,7 @@ export async function shaderTableOf(rec: CompileRecord): Promise<ExportShaders> 
   }
   const problems: ShaderProblem[] = [];
   for (const a of [...rec.attempts.values()].sort((x, y) => x.seq - y.seq)) {
-    if (!a.failure) continue;
+    if (!a.failure || !inUse(a.req)) continue;
     const { kind, id } = shaderTargetOf(a.req.fragmentId);
     problems.push({ type: 'compile-failed', kind, id, source: a.req.sketchPath, ...a.failure });
   }
@@ -205,6 +225,8 @@ export function functionFileOf(
   if (sdf) return `${SDF_MAP_SKETCH}/${sdf}`;
   const material = materialShaderFileOf(id);
   if (material) return `${MATERIALS_DIR}/${material}`;
+  const post = postShaderFileOf(id);
+  if (post) return `${POST_DIR}/${post}`;
   const module = vfxModuleFileOf(id);
   if (module) return `${VFX_MODULE_SKETCH}/${module}`;
   const fixed = FIXED_FUNCTIONS.find((f) => f.id === id);
@@ -215,18 +237,20 @@ export function functionFileOf(
 /**
  * Functions whose file on disk is not the text the output runs (`applied`: function id -> the
  * applied text): unsaved in the output, saved but not applied, or unreadable. `read(sketch,
- * file)` is the sketch file API's load (without a fallback: a missing file throws).
+ * file)` is the sketch file API's load (without a fallback: a missing file throws). A function that is
+ * not `inUse` (by its id) is not exported, so it is not looked at.
  */
 export async function notAppliedProblems(
   applied: ReadonlyMap<string, string>,
   read: (sketch: string, file: string) => Promise<string>,
   rawFunctionFiles: unknown,
+  inUse: (functionId: string) => boolean = always,
 ): Promise<ShaderProblem[]> {
   const functionFiles = sanitizeFunctionFiles(rawFunctionFiles);
   const problems: ShaderProblem[] = [];
   for (const [functionId, text] of applied) {
     const path = functionFileOf(functionId, functionFiles);
-    if (path === null) continue;
+    if (path === null || !inUse(functionId)) continue;
     const slash = path.indexOf('/');
     let disk: string;
     try {

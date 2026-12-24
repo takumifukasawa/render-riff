@@ -1,3 +1,4 @@
+import type { PostFile } from '@render-riff/features';
 import { describe, expect, it } from 'vitest';
 import type { Scene } from '@render-riff/scene';
 import type { TimelineAsset } from '@render-riff/timeline';
@@ -312,6 +313,66 @@ describe('material files (M2e)', () => {
     );
     expect(m.missing).toMatchObject([
       { element: 'entity "A"', path: 'materials/default.material.json' },
+    ]);
+  });
+});
+
+describe('post pass files (G5P7)', () => {
+  const file = (id: string, shader: string, over: Partial<PostFile> = {}): PostFile => ({
+    version: 1,
+    id,
+    shader,
+    point: 'final',
+    ...over,
+  });
+  const project = (passes: Record<string, PostFile | null>, glsl: string[]) =>
+    buildExportManifest(
+      input({
+        scene: { name: 'main', ...fi('scene'), doc: scene([]) },
+        timelines: new Map(),
+        functionDefaults: {},
+        projectFiles: new Map(
+          [
+            ...Object.keys(passes).map((id) => `post/${id}.post.json`),
+            ...glsl.map((f) => `post/${f}`),
+          ].map((f) => [f, fi(f)]),
+        ),
+        postPasses: new Map(Object.entries(passes)),
+      }),
+    );
+
+  it('all of them with their GLSL files, off or not; a GLSL file no pass names stays out', () => {
+    const m = project(
+      {
+        scan: file('scan', 'lines.glsl'),
+        off: file('off', 'lines.glsl', { enabled: false }),
+        trail: file('trail', 'trail.glsl', { point: 'beforeBloom' }),
+      },
+      ['lines.glsl', 'trail.glsl', 'unused.glsl'],
+    );
+    expect(m.ok).toBe(true);
+    expect(
+      m.entries.filter((e) => e.kind !== 'scene').map((e) => [e.kind, e.path, e.usedBy]),
+    ).toEqual([
+      ['glsl', 'post/lines.glsl', ['post pass "scan"', 'post pass "off"']],
+      ['post', 'post/off.post.json', ['project']],
+      ['post', 'post/scan.post.json', ['project']],
+      ['glsl', 'post/trail.glsl', ['post pass "trail"']],
+      ['post', 'post/trail.post.json', ['project']],
+    ]);
+  });
+
+  it('a missing GLSL file, a file that does not parse and too many files stop it', () => {
+    const m = project({ scan: file('scan', 'gone.glsl'), bad: null }, []);
+    expect(m.ok).toBe(false);
+    expect(m.missing.map((p) => [p.element, p.path])).toEqual([
+      ['post pass "scan"', 'post/gone.glsl'],
+      ['project', 'post/bad.post.json'],
+    ]);
+    const ids = Array.from({ length: 17 }, (_, i) => `p${i}`);
+    const many = project(Object.fromEntries(ids.map((id) => [id, file(id, 'a.glsl')])), ['a.glsl']);
+    expect(many.missing.map((p) => [p.path, p.message])).toEqual([
+      ['post/', expect.stringMatching(/^17 post pass files, but only 16 run/)],
     ]);
   });
 });

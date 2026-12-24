@@ -140,10 +140,10 @@ type Blit = {
   noSizes: GPUBuffer;
 };
 const blits = new WeakMap<GPUDevice, Blit>();
+const preparing = new WeakMap<GPUDevice, Promise<void>>();
 
-function blitOf(device: GPUDevice): Blit {
-  let b = blits.get(device);
-  if (b) return b;
+/** Everything of a `Blit` but the pipelines. */
+function blitParts(device: GPUDevice) {
   const label = 'post history';
   const layout = device.createBindGroupLayout({
     label,
@@ -155,22 +155,53 @@ function blitOf(device: GPUDevice): Blit {
   });
   const module = device.createShaderModule({ label, code: POST_HISTORY_WGSL });
   const pipelineLayout = device.createPipelineLayout({ label, bindGroupLayouts: [layout] });
-  const pipeline = (entryPoint: string) =>
-    device.createRenderPipeline({
-      label: `${label} ${entryPoint}`,
-      layout: pipelineLayout,
-      vertex: { module, entryPoint: 'vs' },
-      fragment: { module, entryPoint, targets: [{ format: USER_FRAGMENT_FORMAT }] },
-      primitive: { topology: 'triangle-list' },
-    });
-  b = {
-    layout,
+  const pipeline = (entryPoint: string): GPURenderPipelineDescriptor => ({
+    label: `${label} ${entryPoint}`,
+    layout: pipelineLayout,
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint, targets: [{ format: USER_FRAGMENT_FORMAT }] },
+    primitive: { topology: 'triangle-list' },
+  });
+  return {
     guard: pipeline('fsGuard'),
     resample: pipeline('fsResample'),
-    noSizes: device.createBuffer({ label, size: 16, usage: UNIFORM_COPY_DST }),
+    rest: {
+      layout,
+      noSizes: device.createBuffer({ label, size: 16, usage: UNIFORM_COPY_DST }),
+    },
   };
+}
+
+function blitOf(device: GPUDevice): Blit {
+  let b = blits.get(device);
+  if (b) return b;
+  const p = blitParts(device);
+  const guard = device.createRenderPipeline(p.guard);
+  b = { ...p.rest, guard, resample: device.createRenderPipeline(p.resample) };
   blits.set(device, b);
   return b;
+}
+
+/**
+ * Build the pipelines every history uses off the frame path. Wait for it before the first pass that
+ * reads `prev` draws on `device`; without it they are created inside that frame.
+ */
+export function preparePostHistory(device: GPUDevice): Promise<void> {
+  if (blits.has(device)) return Promise.resolve();
+  let run = preparing.get(device);
+  if (!run) {
+    const make = async () => {
+      const p = blitParts(device);
+      const [guard, resample] = await Promise.all([
+        device.createRenderPipelineAsync(p.guard),
+        device.createRenderPipelineAsync(p.resample),
+      ]);
+      if (!blits.has(device)) blits.set(device, { ...p.rest, guard, resample });
+    };
+    run = make().finally(() => preparing.delete(device));
+    preparing.set(device, run);
+  }
+  return run;
 }
 
 function blit(

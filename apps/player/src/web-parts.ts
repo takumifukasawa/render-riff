@@ -50,6 +50,7 @@ export function createWebParts(base: string, m: PlayerManifest, f: FetchLike): W
       functionFiles: async () => ({ ...m.functionFiles }),
       list: async (name) => filesIn(name),
       save: () => Promise.reject(new Error('the player saves nothing')),
+      replace: () => Promise.reject(new Error('the player saves nothing')),
       onExternalChange: () => () => {},
       // the exported files; they never change
       watchFolder: (folder, on) => {

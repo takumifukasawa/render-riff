@@ -1406,7 +1406,7 @@ describe('engine service last-good restore (R401)', () => {
     expect(lg.saved.at(-1)!.restoring).toBeUndefined();
   });
 
-  it('PB07: sdf.rename frees the old slot once the scene stopped using the file; the new file loads', async () => {
+  it('PB07: function.rename frees the old slot once the scene stopped using the file; the new file loads', async () => {
     const lg = deferredLastGood({ version: 1, sources: {}, params: {}, scene: sdfScene });
     const sk = sdfSketch();
     const s = setup({ ok: true, lastGood: lg.api, sketch: sk.api });
@@ -1416,7 +1416,9 @@ describe('engine service last-good restore (R401)', () => {
     frame(s);
     await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl']));
     // the scene still uses the file: nothing moves (the editor rewrites the references first)
-    expect(await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' })).toEqual({
+    expect(
+      await s.client.request('function.rename', { from: 'sdf.sphere', to: 'sdf.ball' }),
+    ).toEqual({
       moved: false,
     });
     expect(s.service.sdfMaps()?.files.map((f) => f.file)).toEqual(['sphere.glsl']);
@@ -1430,13 +1432,376 @@ describe('engine service last-good restore (R401)', () => {
       runtime: { version: 8, entities: [] } as never,
     });
     await tick();
-    await s.client.request('sdf.rename', { from: 'sphere.glsl', to: 'ball.glsl' });
+    await s.client.request('function.rename', { from: 'sdf.sphere', to: 'sdf.ball' });
     frame(s);
     await vi.waitFor(() => expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']));
     // the old slot is gone (MAX_SDF_MAP_FILES), the old file is never read again
     expect(s.service.sdfMaps()?.files.map((f) => f.file)).toEqual(['ball.glsl']);
     for (let i = 0; i < 5; i++) await tick();
     expect(sk.loads).toEqual(['sdf/sphere.glsl', 'sdf/ball.glsl']);
+  });
+
+  describe('G5R: file-backed functions on a GPU (fake device): post, material, SDF map', () => {
+    /** Every other method gives an empty object. */
+    const device = () =>
+      new Proxy(
+        {
+          popErrorScope: async () => null,
+          createShaderModule: () => ({ getCompilationInfo: async () => ({ messages: [] }) }),
+          createTexture: () => ({ createView: () => ({}) }),
+          createRenderPipelineAsync: async () => ({}),
+          queue: { writeTexture: () => {}, writeBuffer: () => {} },
+        } as Record<string, unknown>,
+        { get: (own, key) => (key === 'then' ? undefined : (own[key as string] ?? (() => ({})))) },
+      ) as unknown as GPUDevice;
+    const entity = (id: string, role: 'mesh' | 'sdf', data: Record<string, unknown>) =>
+      testEntity({
+        id,
+        name: id,
+        parent: null,
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+        role,
+        ...(role === 'mesh' ? { sub: 'cube' } : {}),
+        data,
+        components: [],
+      } as never);
+    const scene = {
+      name: 'main',
+      scene: {
+        version: 8 as const,
+        entities: [
+          entity('m1', 'mesh', { material: 'a' }),
+          entity('s1', 'sdf', { map: 's.glsl', size: [1, 1, 1], color: [1, 1, 1] }),
+        ],
+      } as never,
+    };
+    const FOLDERS = { post: 'post', materials: 'material', sdf: 'sdf' } as const;
+    type Folder = keyof typeof FOLDERS;
+    const folders = Object.keys(FOLDERS) as Folder[];
+
+    async function start(
+      sources: Record<string, string>,
+      functionFiles: Record<string, string> = {},
+    ) {
+      for (const [k, v] of Object.entries({
+        GPUShaderStage: { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 },
+        GPUBufferUsage: { VERTEX: 32, COPY_DST: 8, UNIFORM: 64, STORAGE: 128 },
+        GPUTextureUsage: { COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 },
+      }))
+        vi.stubGlobal(k, v);
+      const disk: Record<string, Record<string, string>> = {
+        post: {
+          'a.post.json': JSON.stringify({
+            version: 1,
+            id: 'a',
+            shader: 's.glsl',
+            point: 'final',
+          }),
+          's.glsl': 'one',
+        },
+        materials: {
+          'a.material.json': JSON.stringify({ version: 1, id: 'a', shader: 's.glsl' }),
+          's.glsl': 'one',
+        },
+        sdf: { 's.glsl': 'one' },
+      };
+      const watching = new Map<string, FolderWatchHandlers>();
+      const sketch = {
+        list: async (n: string) => Object.keys(disk[n] ?? {}).sort(),
+        load: async (n: string, file: string) => {
+          const t = disk[n]?.[file];
+          if (t === undefined) throw new Error('ENOENT');
+          return t;
+        },
+        functionFiles: async () => functionFiles,
+        save: async () => {},
+        onExternalChange: () => () => {},
+        watchFolder: (folder: string, on: FolderWatchHandlers) => {
+          watching.set(folder, on);
+          on.onFiles(Object.entries(disk[folder]!).map(([file, text]) => ({ file, text })));
+          return () => {};
+        },
+      } as unknown as PreloadApi['sketch'];
+      const lg = deferredLastGood({ version: 1, sources, params: {}, scene });
+      const s = setup({ ok: true, lastGood: lg.api, sketch });
+      s.compile.mockImplementation(async (req: CompileRequest) => ({
+        sketchPath: req.sketchPath,
+        fragmentId: req.fragmentId,
+        revision: req.revision,
+        result: (req.code.includes('broken')
+          ? { wgsl: null, diagnostics: [{ stage: 'parse', message: 'nope', location: null }] }
+          : { wgsl: '/* wgsl */', diagnostics: [], map: [] }) as never,
+        vfxModule: undefined as never,
+        hostError: null,
+        timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
+        wasmLoads: 1,
+      }));
+      const host = s.host as unknown as {
+        dev: GPUDevice | null;
+        restoreHandlers: { cb: (d: GPUDevice) => void }[];
+      };
+      host.dev = device();
+      host.restoreHandlers = host.restoreHandlers ?? [];
+      lg.release();
+      ready(s);
+      const frames = async () => {
+        for (let i = 0; i < 15; i++) {
+          for (const c of s.host.clients) if (c.order !== 0) c.frame({} as never);
+          await tick();
+        }
+      };
+      await Promise.all([s.service.restored, frames()]);
+      await frames();
+      const change = (folder: Folder, file: string, text: string | null) => {
+        const kind = text === null ? 'removed' : file in disk[folder]! ? 'changed' : 'added';
+        if (text === null) delete disk[folder]![file];
+        else disk[folder]![file] = text;
+        watching.get(folder)?.onChange({ folder, file, kind, text } as never);
+      };
+      return {
+        ...s,
+        lg,
+        host,
+        frames,
+        change,
+        read: (folder: Folder, file: string) => disk[folder]![file]!,
+        problems: async () => (await s.client.request('export.shaders', {})).problems,
+        messages: (id: string) => {
+          const all = s.events.filter((e) => e.type === 'function.diagnostics' && e.id === id);
+          const last = all.at(-1) as { diagnostics: { message: string }[] } | undefined;
+          return (last?.diagnostics ?? []).map((x) => x.message);
+        },
+      };
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each(folders)(
+      'S1: %s: a saved source whose file is gone and unused does not block the export and leaves last-good',
+      async (folder) => {
+        const id = `${FOLDERS[folder]}.old`;
+        const s = await start({ [id]: 'one' });
+        s.hud();
+        expect(Object.keys(s.lg.saved.at(-1)!.sources)).toContain(id); // it was restored
+        expect(await s.problems()).toEqual([]);
+        await tick();
+        expect(Object.keys(s.lg.saved.at(-1)!.sources).sort()).toEqual([
+          'material.s',
+          'post.s',
+          'sdf.s',
+        ]);
+        s.service.dispose();
+      },
+    );
+
+    it.each(folders)(
+      'S2: %s: a failed compile goes with its file; one in use goes on blocking',
+      async (folder) => {
+        const name = FOLDERS[folder];
+        const s = await start({});
+        // a function nothing uses: broken, its file is not there
+        await s.client.request('function.apply', { id: `${name}.old`, text: 'broken' });
+        // the one in use: broken too
+        await s.client.request('function.apply', { id: `${name}.s`, text: 'broken' });
+        const problems = await s.problems();
+        expect(problems.map((p) => 'source' in p && p.source)).toEqual([`${folder}/s.glsl`]);
+        expect(s.messages(`${name}.old`)).toEqual([]);
+        expect(s.messages(`${name}.s`)).toEqual(['nope']);
+        s.service.dispose();
+      },
+    );
+
+    it.each(['post', 'materials'] as const)(
+      'C1: %s: an edit during a device loss is what runs after it; a broken file keeps its diagnostic',
+      async (folder) => {
+        const id = `${FOLDERS[folder]}.s`;
+        const s = await start({});
+        const lose = () => void (s.host.dev = null);
+        const recover = () => {
+          s.host.dev = device();
+          for (const h of s.host.restoreHandlers) h.cb(s.host.dev);
+        };
+        const running = () => {
+          s.hud();
+          return s.lg.saved.at(-1)!.sources[id];
+        };
+        lose();
+        s.change(folder, 's.glsl', 'two');
+        await s.frames();
+        recover();
+        await s.frames();
+        expect([running(), s.messages(id)]).toEqual(['two', []]);
+        s.change(folder, 's.glsl', 'broken');
+        await s.frames();
+        lose();
+        await s.frames();
+        recover();
+        await s.frames();
+        expect([running(), s.messages(id)]).toEqual(['two', ['nope']]);
+        const slots = folder === 'post' ? s.service.postPasses()! : s.service.materials()!;
+        const built = slots.builds;
+        await s.frames();
+        expect(slots.builds).toBe(built);
+        s.service.dispose();
+      },
+    );
+
+    it.each([
+      ['post.grade', 'post/my-grade.glsl', 'grade'],
+      ['post.fullpass', 'sdf/my-full.glsl', 'fragmentPass'],
+    ])(
+      'S1: %s kept in %s: an unsaved edit and a failed compile go on blocking',
+      async (id, path, fragmentId) => {
+        const s = await start({}, { [id]: path });
+        const [folder, file] = path.split('/') as [Folder, string];
+        s.change(folder, file, 'saved');
+        const user = s.host as unknown as { user: Record<string, { apply: unknown }> };
+        for (const slot of Object.values(user.user))
+          slot.apply = async (_wgsl: string, revision: number) => ({
+            status: 'applied',
+            revision,
+            timings: { moduleMs: 0, pipelineMs: 0, firstFrameAt: null },
+          });
+        const apply = (text: string) => s.client.request('function.apply', { id, text });
+        expect(await apply('edited')).toMatchObject({ status: 'applied' });
+        const notApplied = expect.objectContaining({
+          type: 'not-applied',
+          functionId: id,
+          file: path,
+        });
+        expect(await s.problems()).toContainEqual(notApplied);
+        // its file is gone: still a problem, not a source to forget
+        s.change(folder, file, null);
+        expect(await s.problems()).toContainEqual(notApplied);
+        await apply('broken');
+        const failed = { type: 'compile-failed', kind: 'slot', id: fragmentId };
+        expect(await s.problems()).toEqual(
+          expect.arrayContaining([notApplied, expect.objectContaining(failed)]),
+        );
+        s.service.dispose();
+      },
+    );
+
+    it.each([
+      ['post', 'before'],
+      ['post', 'after'],
+      ['materials', 'before'],
+      ['materials', 'after'],
+    ] as const)(
+      'F4R: %s: an applied, unsaved text goes on running under the new name of its file (the engine hears of the rename %s the folder)',
+      async (folder, order) => {
+        const name = FOLDERS[folder];
+        const [from, to] = [`${name}.s`, `${name}.t`];
+        const s = await start({});
+        const user = s.client.request('function.apply', { id: from, text: 'draft' });
+        await s.frames();
+        expect(await user).toMatchObject({ status: 'applied' });
+        // the document names the new file; the folder: one went, one came
+        const doc = folder === 'post' ? 'a.post.json' : 'a.material.json';
+        const events = async () => {
+          s.change(folder, doc, s.read(folder, doc).replace('s.glsl', 't.glsl'));
+          await s.frames();
+          s.change(folder, 's.glsl', null);
+          s.change(folder, 't.glsl', 'one');
+          await s.frames();
+        };
+        const rename = async () => {
+          const r = s.client.request('function.rename', { from, to });
+          await s.frames();
+          expect(await r).toEqual({ moved: true });
+        };
+        if (order === 'before') {
+          await rename();
+          await events();
+        } else {
+          await events();
+          await rename();
+        }
+        const running = () => {
+          s.hud();
+          return s.lg.saved.at(-1)!.sources;
+        };
+        expect(running()).toMatchObject({ [to]: 'draft' });
+        // it is still not saved: the export stops, under the new id only
+        expect(await s.problems()).toEqual([
+          expect.objectContaining({
+            type: 'not-applied',
+            functionId: to,
+            file: `${folder}/t.glsl`,
+          }),
+        ]);
+        await tick();
+        expect(running()).not.toHaveProperty([from]);
+        expect(s.messages(from)).toEqual([]);
+        expect(s.messages(to)).toEqual([]);
+        // an edit from outside goes on winning, also after the file was away
+        s.change(folder, 't.glsl', 'two');
+        await s.frames();
+        expect(running()).toMatchObject({ [to]: 'two' });
+        s.change(folder, 't.glsl', null);
+        await s.frames();
+        s.change(folder, 't.glsl', 'three');
+        await s.frames();
+        expect(running()).toMatchObject({ [to]: 'three' });
+        s.service.dispose();
+      },
+    );
+
+    it('F4R: a saved text is not moved: the new file is read', async () => {
+      const s = await start({});
+      const r = s.client.request('function.rename', { from: 'material.s', to: 'material.t' });
+      expect(await r).toEqual({ moved: false });
+      // another family, no family, the same name
+      for (const [from, to] of [
+        ['material.s', 'post.t'],
+        ['vfxModule.a', 'vfxModule.b'],
+        ['material.s', 'material.s'],
+      ] as const)
+        expect(await s.client.request('function.rename', { from, to })).toEqual({ moved: false });
+      s.service.dispose();
+    });
+
+    it.each(['post.grade', 'post.fullpass'])(
+      'F4R: %s keeps its id when its file is renamed: nothing moves, the edit goes on blocking',
+      async (id) => {
+        const files = { [id]: 'post/mine.glsl' };
+        const s = await start({}, files);
+        s.change('post', 'mine.glsl', 'saved');
+        const user = s.host as unknown as { user: Record<string, { apply: unknown }> };
+        for (const slot of Object.values(user.user))
+          slot.apply = async (_wgsl: string, revision: number) => ({
+            status: 'applied',
+            revision,
+            timings: { moduleMs: 0, pipelineMs: 0, firstFrameAt: null },
+          });
+        const done = await s.client.request('function.apply', { id, text: 'edited' });
+        expect(done).toMatchObject({ status: 'applied' });
+        s.change('post', 'mine.glsl', null);
+        s.change('post', 'yours.glsl', 'saved');
+        files[id] = 'post/yours.glsl';
+        for (const to of [id, 'post.yours'])
+          expect(await s.client.request('function.rename', { from: id, to })).toEqual({
+            moved: false,
+          });
+        await s.frames();
+        expect(await s.problems()).toEqual([
+          expect.objectContaining({ type: 'not-applied', functionId: id, file: 'post/yours.glsl' }),
+        ]);
+        s.service.dispose();
+      },
+    );
+
+    it.each(folders)('S1: %s: a source in use and not saved goes on blocking', async (folder) => {
+      const id = `${FOLDERS[folder]}.s`;
+      const s = await start({});
+      const done = s.client.request('function.apply', { id, text: 'draft' });
+      await s.frames();
+      expect(await done).toMatchObject({ status: 'applied', diagnostics: [] });
+      expect(await s.problems()).toEqual([
+        expect.objectContaining({ type: 'not-applied', functionId: id }),
+      ]);
+      s.service.dispose();
+    });
   });
 
   it('M2b: a scene mesh loads its material file, then its shader under the marker; an outside edit compiles', async () => {
@@ -1495,7 +1860,11 @@ describe('engine service last-good restore (R401)', () => {
     // M2c: a window that connects learns the GLSL files
     const editor = connectEditor(s.endpoint);
     await tick();
-    expect(editor.last('material.files')).toEqual({ type: 'material.files', files: ['s.glsl'] });
+    expect(editor.last('material.files')).toMatchObject({
+      files: ['s.glsl'],
+      materials: [{ id: 'a', state: 'ok', shader: 's.glsl' }],
+      project: ['a'],
+    });
     // a restored material text is no unsaved draft (its file runs); one the editor applied is
     const applied = new Map([
       ['material.s', 'text'],
@@ -1695,6 +2064,105 @@ describe('engine service scene mirror (SC01)', () => {
     await tick();
     expect(post()['bloom.enabled']).toBe(false);
     expect(post()['tonemap.mode']).toBe('aces');
+  });
+
+  it('F4R: a material only a script names is read and drawn; Stop gives the authored one back', async () => {
+    const disk: Record<string, string> = {
+      'a.material.json': JSON.stringify({ version: 1, id: 'a' }),
+      'b.material.json': JSON.stringify({ version: 1, id: 'b', shader: 'b.glsl' }),
+      'b.glsl': 'bee',
+    };
+    const api = {
+      list: async () => Object.keys(disk),
+      load: async (_n: string, file: string) => disk[file],
+      save: async () => {},
+      watchFolder: (_folder: string, on: FolderWatchHandlers) => {
+        on.onFiles([]);
+        return () => {};
+      },
+    } as unknown as PreloadApi['sketch'];
+    let named = 'b';
+    const Paint = defineComponent({
+      id: 'f4rPaint',
+      props: {},
+      update: (self, ctx) => ctx.write(self.entity, rolePathOf('mesh', 'material'), named),
+    });
+    registerModule(moduleRegistry, defineModule({ name: 'f4r-paint', components: [Paint] }));
+    const mesh = testEntity({
+      id: 'm1',
+      name: 'Mesh',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { material: 'a' },
+    } as never);
+    const s = setup({ ok: true, sketch: api });
+    try {
+      const editor = connectEditor(s.endpoint);
+      s.client.send({
+        type: 'sceneDoc.snapshot',
+        name: 'main',
+        seq: 0,
+        scene: scene({
+          ...mesh,
+          components: primaryAnd(mesh, [{ id: 'p', type: 'f4rPaint', data: {} }]),
+        }),
+        runtime: scene(),
+      });
+      await tick();
+      const frames = async (n = 8) => {
+        for (let i = 0; i < n; i++) {
+          for (const c of [...s.host.clients].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
+            if ((c.order ?? 0) < 0)
+              c.frame({
+                timestamp: 0,
+                time: 0.1,
+                dt: 1 / 60,
+                steps: 1,
+                fixedDt: 1 / 120,
+                simDt: 1 / 120,
+                index: i,
+              } as never);
+          await tick();
+        }
+      };
+      const told = () =>
+        (editor.last('material.files') as { materials: { id: string; state: string }[] }).materials;
+      const pending = async () => (await s.client.request('export.ready', {})).pending;
+      await frames();
+      expect(told()).toMatchObject([{ id: 'a', state: 'ok' }]);
+      expect(s.compile).not.toHaveBeenCalled();
+
+      s.client.send({ type: 'play.set', playing: true, restart: true });
+      await tick();
+      await frames(1);
+      // the script has written it: it is on its way, whatever was read so far
+      expect(await pending()).toEqual(['material file b.material.json']);
+      await frames();
+      expect(told()).toMatchObject([{ id: 'b', state: 'ok' }]);
+      expect(s.compile.mock.calls.map(([r]) => r.sketchPath)).toEqual(['materials/b.glsl']);
+
+      // one that has no file (a web export holds the authored ones only): said once, not waited for
+      named = 'none';
+      await frames(20);
+      expect(await pending()).toEqual([]);
+      expect(told()).toMatchObject([{ id: 'none', state: 'missing' }]);
+      expect(s.service.materialsHandle()!.source.waiting('none')).toBe(false);
+      const said = s.events.filter(
+        (e) => e.type === 'function.diagnostics' && e.id === 'materials/none.material.json',
+      );
+      expect(said).toMatchObject([
+        { diagnostics: [{ message: expect.stringMatching(/no such/) }] },
+      ]);
+
+      s.client.send({ type: 'play.set', playing: false, restart: true });
+      await tick();
+      await frames();
+      expect(told()).toMatchObject([{ id: 'a', state: 'ok' }]);
+    } finally {
+      s.service.dispose();
+    }
   });
 
   it('RV02: a script write to the volume data reaches the post params (the effective scene)', async () => {

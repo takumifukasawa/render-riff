@@ -70,14 +70,24 @@ export type FolderFile = { file: string; text: string };
 export type FolderChange =
   | { folder: WatchedFolder; file: string; kind: 'added' | 'changed'; text: string }
   | { folder: WatchedFolder; file: string; kind: 'removed' };
+/** What main sends about a watched folder: a change, or the misnamed files it has now. */
+export type FolderNews = { change: FolderChange } | { folder: WatchedFolder; misnamed: string[] };
 export type FolderWatchHandlers = {
   /** Called once, first: the files the folder has now (sorted; [] when there is no folder). */
   onFiles(files: FolderFile[]): void;
   /** Every difference after that, made outside this app. */
   onChange(change: FolderChange): void;
+  /**
+   * All the files that are not read because of their name (`isMisnamedFile`), when that list
+   * changes; after `onFiles`, unless there are none.
+   */
+  onMisnamed?(files: string[]): void;
   /** Instead of `onFiles`: the folder cannot be watched; nothing else is called. */
   onError?(message: string): void;
 };
+
+/** Answer of `SketchApi.replace`: `current` = the text the file has now (null: no such file). */
+export type SketchReplaceResult = { ok: true } | { ok: false; current: string | null };
 
 /** Shape of `window.api` exposed by the preload script. Later tasks extend it. */
 export interface SketchApi {
@@ -95,6 +105,16 @@ export interface SketchApi {
   /** G1c: the file names in `<project>/<name>/` (sketch files only, sorted; [] when absent). */
   list(name: string): Promise<string[]>;
   save(name: string, text: string, file?: string): Promise<void>;
+  /**
+   * G5P4: write `text` only if the file still has the text `expected` (null: only if there is no
+   * such file). Else nothing is written and `current` is what the file has now (null: gone).
+   */
+  replace(
+    name: string,
+    file: string,
+    text: string,
+    expected: string | null,
+  ): Promise<SketchReplaceResult>;
   /**
    * Fires when a loaded file changes on disk outside this app (`file` is absent for the default
    * `acceleration.glsl`), except in a folder this window watches (`watchFolder`). Returns an unsubscribe function.

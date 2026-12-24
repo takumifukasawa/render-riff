@@ -5,6 +5,7 @@
  *
  * New Shader writes the SDF map template (`DEFAULT_SDF_MAP_GLSL`): the shader text the app itself
  * writes for a new scene object's file (T416), so a new shader in `sdf/` is usable right away.
+ * A folder of `SHADER_TEMPLATES` has its own.
  *
  * e2e builds only (unpackaged + RENDER_RIFF_E2E=1, like `__renderRiffProjectDialogs`): the OS side
  * is recorded on main's globals instead of touching the user's trash, Finder and clipboard:
@@ -17,7 +18,13 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { DEFAULT_SDF_MAP_GLSL } from '@render-riff/features';
+import {
+  DEFAULT_POST_GLSL,
+  DEFAULT_SDF_MAP_GLSL,
+  DEFAULT_SURFACE_GLSL,
+  POST_DIR,
+} from '@render-riff/features';
+import { MATERIALS_DIR } from '@render-riff/scene';
 import { CHANNELS } from '../shared/channels';
 import { isProjectFileTarget } from '../shared/project-files';
 import { guardedHandle } from './ipc-guard';
@@ -60,6 +67,12 @@ function makeE2eTrashDir(): string {
   return dir;
 }
 
+/** New Shader in these folders: a file of the kind the folder is for. */
+export const SHADER_TEMPLATES: ReadonlyMap<string, string> = new Map([
+  [POST_DIR, DEFAULT_POST_GLSL],
+  [MATERIALS_DIR, DEFAULT_SURFACE_GLSL],
+]);
+
 /** The OS side: the real trash / Finder / clipboard, or (e2e builds) a record of each call. */
 export function fileOpsHost(
   recordingsDir: string,
@@ -69,6 +82,7 @@ export function fileOpsHost(
     root: projectRoot(),
     recordingsDir,
     shaderTemplate: DEFAULT_SDF_MAP_GLSL,
+    shaderTemplates: SHADER_TEMPLATES,
     sceneGuard,
   };
   if (!e2e())
@@ -100,10 +114,11 @@ export function fileOpsHost(
 export function registerProjectFilesIpc(
   recordingsDir: () => string,
   sceneGuard: FileOpsHost['sceneGuard'],
+  midiTargetsChanged: NonNullable<FileOpsHost['midiTargetsChanged']>,
 ): void {
   const editor = ['editor'] as const;
   let host: FileOpsHost | null = null;
-  const h = () => (host ??= fileOpsHost(recordingsDir(), sceneGuard));
+  const h = () => (host ??= { ...fileOpsHost(recordingsDir(), sceneGuard), midiTargetsChanged });
   guardedHandle(
     ipcMain,
     CHANNELS.projectFilesNewFolder,

@@ -12,6 +12,7 @@
  * `directional` / `point` / `spot`), stored in its data as `kind`.
  */
 import { componentIdFor } from './components';
+import type { MaterialLookup } from './mesh-material';
 import { roleOf } from './role';
 import type { PropMeta } from './script';
 import type { ComponentItem, Entity, JsonObject, Transform } from './types';
@@ -125,6 +126,11 @@ export type ComponentTypeEntry = Omit<ComponentTypeDef, 'kinds'> & { kinds: Comp
 export type SceneRegistry = {
   readonly components: Map<string, ComponentTypeEntry>;
   readonly presets: AddPreset[];
+  /**
+   * M2b-3: the project's material files, set by the window that knows them (the output reads the
+   * files, the editor is told). Absent: every mesh counts as having the built-in material.
+   */
+  materials?: MaterialLookup | null;
 };
 
 export function createSceneRegistry(): SceneRegistry {

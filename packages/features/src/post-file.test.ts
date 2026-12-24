@@ -8,6 +8,7 @@ import {
   postIdOfFile,
   postParamDecls,
   resolvePostValues,
+  serializePostFile,
   type PostFile,
   type PostFileDeclaration,
 } from './post-file';
@@ -74,7 +75,8 @@ describe('parsePostFile', () => {
     [{ colour: 1 }, /colour: unknown key \(a post file has version, id, shader, point/],
     [{ shader: undefined }, /shader: expected a <name>.glsl/],
     [{ shader: '../a.glsl' }, /shader: expected a <name>.glsl/],
-    [{ shader: 'grade.glsl' }, /shader: grade.glsl belongs to the built-in slot post.grade/],
+    [{ shader: 'grade.glsl' }, /shader: grade.glsl belongs to the built-in slot post.grade;/],
+    [{ shader: 'grade' }, /shader: grade.glsl belongs to the built-in slot post.grade;/],
     [{ shader: 'fullpass.glsl' }, /built-in slot post.fullpass/],
     [{ point: 'afterBloom' }, /point: expected one of beforeBloom, afterTonemap, final/],
     [{ priority: '1' }, /priority: expected a finite number/],
@@ -182,5 +184,43 @@ describe('values against the declaration', () => {
       { id: 'range', offset: 6, fixed: 3 },
     ]);
     expect(() => defineParams('post.a', r.decls)).not.toThrow();
+  });
+
+  it('G5R S7: a declared default outside its range is named, also when the file has a value', () => {
+    const file: PostFile = { version: 1, id: 'a', shader: 's.glsl', point: 'final' };
+    const declaration = {
+      ...DECLARED,
+      params: [param('gain', 'float', [5], 0, { min: 0, max: 1 }), param('ok', 'float', [5], 1)],
+    };
+    const problem = 'param gain: declared default: out of range [0, 1] (the nearest value is used)';
+    expect(postParamDecls(file, declaration).problems).toEqual([problem]);
+    const set = postParamDecls({ ...file, values: { gain: 0.5 } }, declaration);
+    expect([set.problems, set.decls[2]!.default]).toEqual([[problem], 0.5]);
+  });
+
+  it('serialize: keys in a fixed order, absent ones stay absent, a newline at the end', () => {
+    const file: PostFile = {
+      values: { b: 1, a: [1, 2, 3] },
+      mix: 0.5,
+      enabled: false,
+      point: 'final',
+      shader: 's.glsl',
+      id: 'scan',
+      version: 1,
+    };
+    const text = serializePostFile(file);
+    expect(Object.keys(JSON.parse(text) as object)).toEqual([
+      'version',
+      'id',
+      'shader',
+      'point',
+      'enabled',
+      'mix',
+      'values',
+    ]);
+    expect(text.endsWith('}\n')).toBe(true);
+    const back = parsePostFile('scan.post.json', text);
+    expect(back).toEqual({ ok: true, file });
+    expect(back.ok && serializePostFile(back.file)).toBe(text);
   });
 });

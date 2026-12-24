@@ -54,7 +54,7 @@ import { registerTimelineIpc } from './timeline-ipc';
 import { createRemoteLayoutHost } from './remote-layout-file';
 import { pushRemoteLayout, registerRemoteLayoutIpc } from './remote-layout-ipc';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
-import { registerMidiTargetsIpc } from './midi-targets-ipc';
+import { pushMidiTargets, registerMidiTargetsIpc } from './midi-targets-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
 import {
@@ -174,7 +174,11 @@ registerExportIpc(exportHost, projectRoot, () =>
 );
 // PB02: the Project panel's file operations (New Folder / Shader, Rename, Delete to the trash, ...)
 // PB04: Rename / Delete refuse the scene the editor has open (also in main, not only the renderer)
-registerProjectFilesIpc(recordingsDir, (fn) => sceneIpc.sceneGuard(fn));
+registerProjectFilesIpc(
+  recordingsDir,
+  (fn) => sceneIpc.sceneGuard(fn),
+  (targets) => pushMidiTargets([live('editor'), live('output')], targets),
+);
 // UI04: the editor's designed title bar (caption buttons, in-window menu) on Windows / Linux
 registerChromeIpc();
 

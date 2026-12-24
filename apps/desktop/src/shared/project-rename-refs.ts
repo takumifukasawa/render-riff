@@ -5,9 +5,11 @@
  * same ops to the open scene as one undoable edit (`scene/scene-edits.ts`), so the two never
  * disagree on what a reference is.
  *
- * Two kinds of reference exist in a scene: an SDF object's map (its primary's `data.map`, a file name in
- * `sdf/`) and a Post Process Volume's LUT (its `data.grade.lut.path`, `<folder>/<name>.cube`).
- * Both must keep a shape the app can load (`sdf/<name>.glsl`, `<folder>/<name>.cube` with sketch
+ * Three kinds of reference exist in a scene: an SDF object's map (its primary's `data.map`, a file name
+ * in `sdf/`), a Post Process Volume's LUT (its `data.grade.lut.path`, `<folder>/<name>.cube`) and
+ * (M2d) a mesh's material (`data.material`, the id of `materials/<id>.material.json`; a mesh that
+ * names none uses `default`, which is no reference: project-material-refs.ts).
+ * All must keep a shape the app can load (`sdf/<name>.glsl`, `<folder>/<name>.cube` with sketch
  * names), so a rename that would make a reference unloadable (`sdf/a.glsl` -> `sdf/a b.glsl`,
  * the `sdf` folder itself, a LUT renamed to `.txt`) is refused up front (`problem`), before
  * anything is renamed.
@@ -20,6 +22,7 @@ import {
   SDF_MAP_SKETCH,
   isMaterialShaderFile,
   isSdfMapFile,
+  meshMaterialRefOf,
   postFieldPath,
   postFieldRaw,
   primaryData,
@@ -30,6 +33,7 @@ import {
   type SceneOp,
   type ScenePath,
 } from '@render-riff/scene';
+import { materialOfPath, materialPath } from './project-material-refs';
 import { isWithin } from './project-files';
 
 const SKETCH_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -162,7 +166,7 @@ export type RefChange = {
   /** The entity (`id`) and its name (for messages). */
   id: string;
   name: string;
-  kind: 'SDF object' | 'Post Process Volume';
+  kind: 'SDF object' | 'Post Process Volume' | 'Mesh';
   /** Where in the entity (`primaryDataPath(e, 'map')`). */
   path: ScenePath;
   /** Project-relative file path before / after (`sdf/a.glsl`, `luts/warm.cube`). */
@@ -209,6 +213,29 @@ export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
           newValue: map,
         });
     }
+    const material = meshMaterialRefOf(e);
+    if (material !== undefined) {
+      const from = materialPath(material);
+      const to = renamedPath(from, item);
+      if (to === null) continue;
+      const id = materialOfPath(to);
+      if (id === null)
+        note(
+          `Mesh "${e.name}" uses ${from}: it would become ${to}, but a material must be ` +
+            `${MATERIALS_DIR}/<letters, digits, _ or ->.material.json`,
+        );
+      else
+        changes.push({
+          id: e.id,
+          name: e.name,
+          kind: 'Mesh',
+          path: primaryDataPath(e, 'material'),
+          from,
+          to,
+          oldValue: material,
+          newValue: id,
+        });
+    }
     if (type === POST_PROCESS_ACTOR) {
       const lut = postFieldRaw(data, POST_LUT_PATH_ID);
       if (typeof lut !== 'string' || lut === '') continue;
@@ -246,7 +273,10 @@ export const refChangeNames = (changes: readonly RefChange[]): string[] => [
 
 /** What `main` tells the panel about the saved scenes after a Rename. */
 export type RenameRefsReport = {
-  /** Saved scenes (`scenes/<name>.scene.json`) rewritten, with how many references each. */
+  /**
+   * Saved scenes (`scenes/<name>.scene.json`) rewritten, with how many references each; an effect
+   * or a post file is named by its path.
+   */
   updated: { scene: string; count: number }[];
   /**
    * Scenes the editor holds open: main never writes them (the editor rewrites its own, as one
@@ -264,6 +294,12 @@ export type RenameRefsReport = {
    * `problem` = the map could not be written (they then follow for this session only).
    */
   functionFiles: { moved: string[]; problem: string | null };
+  /**
+   * G5P4: the MIDI slots whose param got a new id with the renamed post file (`project.json`
+   * `settings.midi.targets`); `problem` = they could not be written and drive nothing now.
+   * Absent: the rename changes no param id.
+   */
+  midi?: { slots: number[]; problem: string | null };
 };
 
 export type ProjectRenameResult =

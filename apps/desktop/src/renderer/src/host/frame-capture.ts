@@ -19,6 +19,8 @@ import {
   type GraphPass,
   type PassSource,
 } from '@render-riff/render-graph';
+import { POST_PASS_PREFIX } from '@render-riff/render-graph/standard';
+import { POST_DIR, postFileName } from '@render-riff/features';
 import { GBUFFER_NAMES, GBUFFER_NORMAL } from '@render-riff/gpu-pass';
 import {
   FIELD_FUNCTION_ID,
@@ -56,10 +58,15 @@ export const APP_PASS_WGSL: Readonly<Record<string, readonly string[]>> = {
   'field-debug': ['packages/field/src/debug-pass.ts'],
 };
 
+/** The id of a pass named `post:<id>`, else null. */
+const postIdOf = (name: string): string | null =>
+  name.startsWith(POST_PASS_PREFIX) ? name.slice(POST_PASS_PREFIX.length) : null;
+
 /**
  * The user GLSL functions (editor function ids) a pass runs: the post slots, the material
  * files the scene meshes use (M2b), the SDF maps the scene uses, the VFX lanes' custom module files (G2a-2), the
- * field, the stage-1 particles. `lanes` / `sdfMaps` / `materials` are the current function ids of those families.
+ * field, the stage-1 particles, the GLSL of a pass of `post/` (G5P7). `lanes` / `sdfMaps` / `materials` are
+ * the current function ids of those families, `post` the one each pass id runs.
  */
 export function passUserFunctions(
   name: string,
@@ -67,8 +74,11 @@ export function passUserFunctions(
     lanes?: readonly string[];
     sdfMaps?: readonly string[];
     materials?: readonly string[];
+    post?: ReadonlyMap<string, string>;
   } = {},
 ): string[] {
+  const post = live.post?.get(postIdOf(name) ?? '');
+  if (post !== undefined) return [post];
   if (name === 'gradeUser') return [POST_GRADE_FUNCTION_ID];
   if (name.startsWith('fullPass')) return [POST_FULLPASS_FUNCTION_ID];
   if (name === 'scene-meshes') return [...(live.materials ?? [])];
@@ -92,7 +102,14 @@ export function appPassSource(
   const wgsl = APP_PASS_WGSL[name];
   const functions = functionsOf?.(name) ?? [];
   if (!wgsl && functions.length === 0) return undefined;
-  return { ...(wgsl ? { wgsl } : {}), ...(functions.length ? { functions } : {}) };
+  // a `post:` pass with a user function is one of the project's `post/` folder (one that code
+  // added with that name has none)
+  const post = functions.length > 0 ? postIdOf(name) : null;
+  return {
+    ...(wgsl ? { wgsl } : {}),
+    ...(functions.length ? { functions } : {}),
+    ...(post !== null ? { files: [`${POST_DIR}/${postFileName(post)}`] } : {}),
+  };
 }
 
 /** The view to capture: the game view when it renders, else the first view (stage 1). */

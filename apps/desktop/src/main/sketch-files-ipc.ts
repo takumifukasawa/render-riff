@@ -1,6 +1,12 @@
 import { app, ipcMain, type BrowserWindow, type WebContents } from 'electron';
 import { CHANNELS } from '../shared/channels';
-import { assertSketchLoad, assertSketchName, assertSketchSave } from '../shared/ipc-validation';
+import type { FolderNews } from '../shared/preload-api';
+import {
+  assertSketchLoad,
+  assertSketchName,
+  assertSketchReplace,
+  assertSketchSave,
+} from '../shared/ipc-validation';
 import {
   assertWatchedFolder,
   createFolderWatch,
@@ -17,6 +23,7 @@ import {
   createSketchFiles,
   listSketchFiles,
   loadSketchFiles,
+  replaceSketchFiles,
   watchSketchFiles,
   saveSketchFiles,
   disposeSketchFiles,
@@ -116,14 +123,25 @@ export function registerSketchIpc(): {
         w.files.get(key)?.();
         w.files.delete(key);
       }
-      f = createFolderWatch(files, folder, (change) => {
+      const send = (m: FolderNews) => {
         const seq = ++folderSeq;
-        if (!sender.isDestroyed()) sender.send(CHANNELS.sketchFolderChange, { seq, change });
-      });
+        if (!sender.isDestroyed()) sender.send(CHANNELS.sketchFolderChange, { seq, ...m });
+      };
+      f = createFolderWatch(
+        files,
+        folder,
+        (change) => send({ change }),
+        (misnamed) => send({ folder, misnamed }),
+      );
       w.folders.set(folder, f);
     }
     try {
-      return await listFolderWatch(f, (list) => ({ seq: folderSeq, files: list }));
+      const watch = f;
+      return await listFolderWatch(watch, (list) => ({
+        seq: folderSeq,
+        files: list,
+        misnamed: watch.misnamed,
+      }));
     } catch (err) {
       if (!f.listed) endFolder(w, folder, f);
       throw err;
@@ -153,6 +171,20 @@ export function registerSketchIpc(): {
     assertSketchSave(name, text, file);
     return saveSketchFiles(files, name as string, text as string, file as string | undefined);
   });
+  guardedHandle(
+    ipcMain,
+    CHANNELS.sketchReplace,
+    (_e, name: unknown, file: unknown, text: unknown, expected: unknown) => {
+      assertSketchReplace(name, file, text, expected);
+      return replaceSketchFiles(
+        files,
+        name as string,
+        file as string,
+        text as string,
+        expected as string | null,
+      );
+    },
+  );
   // U05 Assets panel: the LUTs the grade LUT field can load (no arguments: nothing but the
   // project folder's own `<sketch>/<name>.cube` files can be listed). Editor only.
   // PJ03 Project panel: the project folder's tree (no arguments, read-only, rooted at projectRoot)

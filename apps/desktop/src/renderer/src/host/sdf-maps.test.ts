@@ -80,6 +80,7 @@ function setup(
     },
     functionFiles: async () => ({}),
     save: async () => {},
+    replace: async () => ({ ok: true }),
     onExternalChange: () => () => {},
     watchFolder: () => () => {},
   };

@@ -21,6 +21,8 @@ import { CAPTURE_INTERNAL } from '../../../../shared/api/methods-capture';
 import { captureOutputFrame, type OutputCaptureSources } from './capture';
 import { registerOutputTimelineHandlers, type OutputTimelineSources } from './timeline';
 import { registerOutputVfxHandlers } from './vfx';
+import { registerOutputMaterialHandlers, type MaterialDocs } from './material';
+import { registerOutputPostHandlers, type PostDocs } from './post';
 import { registerOutputParamsHandlers, type ParamsApiSources } from './params';
 import { registerOutputRemoteHandlers, type RemoteApiSources } from './remote';
 import type { VfxDocs } from '../../stage3/vfx/vfx-docs';
@@ -46,6 +48,10 @@ export type OutputDocumentSources = {
   timeline?: OutputTimelineSources;
   /** G1c: the effect documents (`vfx.*` methods). */
   vfx?: VfxDocs | null;
+  /** G5P4: the documents of `post/` (`post.*` methods). */
+  post?: () => PostDocs | null;
+  /** M2d: the documents of `materials/` (`material.*` methods). */
+  material?: () => MaterialDocs | null;
   /** F5-8: the live params (`params.list` / `params.set`). */
   params?: ParamsApiSources;
   /** F5-8: the iPhone remote's state (`remote.get`). */
@@ -82,6 +88,8 @@ export function bootOutputApi(
     const vfx = doc.vfx;
     registerOutputVfxHandlers(reg, () => vfx); // G1c vfx.*
   }
+  if (doc.post) registerOutputPostHandlers(reg, doc.post); // G5P4 post.*
+  if (doc.material) registerOutputMaterialHandlers(reg, doc.material); // M2d material.*
   if (doc.params) registerOutputParamsHandlers(reg, doc.params); // F5-8 params.*
   if (doc.remote) registerOutputRemoteHandlers(reg, doc.remote); // F5-8 remote.get
   if (capture)

@@ -291,6 +291,8 @@ export interface HostStats {
   postFallback: boolean;
   /** Graph passes disabled after a throw (until reset). */
   failedPasses: string[];
+  /** Those of `failedPasses` that are only skipped (`GraphPass.optional`: user post passes). */
+  skippedPasses: string[];
   /** Graph frames each view was executed in, by view name (since it was added). */
   viewFrames: Record<string, number>;
   /** Frame span + per-pass times (R404: the HUD's "GPU timings" section). */
@@ -786,6 +788,12 @@ export function failedPassesRenderHost(self: RenderHost): string[] {
   return (self.graph_ ? graphErrors(self.graph_) : []).filter((e) => e.disabled).map((e) => e.pass);
 }
 
+function failures(self: RenderHost): Pick<HostStats, 'failedPasses' | 'skippedPasses'> {
+  const failedPasses = failedPassesRenderHost(self);
+  const optional = (name: string) => getGraphPass(self.graph_!, name)?.optional === true;
+  return { failedPasses, skippedPasses: failedPasses.filter(optional) };
+}
+
 /**
  * TL09: set the main director's clock (`timelineTime` / `timelineDeltaTime` of every user shader
  * kind): its seconds and the seconds this frame advances it. `null` = no main director; each kind
@@ -1174,7 +1182,7 @@ export function statsRenderHost(self: RenderHost): HostStats {
     recovery: { ...self.recoveryStats },
     panic: self.panic.mode(),
     postFallback: fallbackActiveRenderHost(self),
-    failedPasses: failedPassesRenderHost(self),
+    ...failures(self),
     viewFrames: Object.fromEntries(self.views.map((v) => [v.name, self.viewRates.get(v)!.frames])),
     timings: hostTimings(self.graph_ ? graphTimings(self.graph_) : null),
     time: self.lastTime,

@@ -9,16 +9,18 @@ import {
   sdfMapFunction,
   vfxModuleFunction,
 } from './app-functions';
+import { postShaderFunction } from '../../functions/function-table';
 import { listFunctionRegistry } from './registry';
 
 describe('app function ids -> catalogue slot ids', () => {
-  it('every registered function (and an SDF map / VFX module / material function) maps to a slot', () => {
+  it('every registered function (and an SDF map / VFX module / material / post pass function) maps to a slot', () => {
     const reg = createAppFunctionRegistry({ defaultText: () => '' });
     const ids = [
       ...listFunctionRegistry(reg).map((f) => f.id),
       sdfMapFunction('sphere.glsl').id,
       vfxModuleFunction('pointcloudUpdate.glsl').id,
       materialFunction('stripes.glsl').id,
+      postShaderFunction('scanlines.glsl').id,
     ];
     const slots = new Set<string>();
     for (const id of ids) {

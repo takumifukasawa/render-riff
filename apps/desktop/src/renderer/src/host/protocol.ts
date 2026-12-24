@@ -60,6 +60,7 @@ import type { PanicMode } from './panic';
 import type { PlayRequest, PlayTarget } from '../play/play-mode';
 import type { HostStats } from './render-host';
 import type { GraphDescribe } from './protocol/graph-describe';
+import type { MaterialsReport } from './protocol/material-report';
 import type { RenderResolutionPreset } from './render-resolution';
 
 /** Stage-3 view input (keys already classified by the pure predicates in stage3/view/input.ts). */
@@ -362,12 +363,13 @@ export interface EngineRequests {
   /** Compile + apply GLSL to an editable function (ids: editor/functions/app-functions.ts). */
   'function.apply': { req: { id: string; text: string }; res: FunctionApplied };
   /**
-   * PB07: the SDF map file `from` was renamed to `to` in the Project panel (the scene's references
-   * were rewritten first). The engine moves what it runs for `from` (the APPLIED text, saved or
-   * not) to `to` and frees the `from` slot. `moved: false` = nothing to move (no applied text, or
-   * the scene still uses `from`).
+   * PB07 / F4R: a GLSL file whose function id is its name (SDF map, material, post pass) was renamed
+   * in the Project panel: function `from` is `to` now. The engine moves what it runs for `from` (the
+   * APPLIED text, saved or not) to `to` (host/file-slot-rename.ts). `moved: false` = nothing to move:
+   * no applied text (a material's or post pass's file is read instead), another kind of function,
+   * or an SDF map the scene still names by `from`.
    */
-  'sdf.rename': { req: { from: string; to: string }; res: { moved: boolean } };
+  'function.rename': { req: { from: string; to: string }; res: { moved: boolean } };
   /**
    * F6-3: the shader table of what the output runs now (key -> WGSL, from the compiles it sent)
    * and the problems that keep it from being exported (a failed latest compile, a function file
@@ -870,10 +872,11 @@ export type EngineEvent =
    */
   | { type: 'sources.current'; sources: Record<string, string> }
   /**
-   * M2c: the GLSL files (names inside `materials/`) the materials in use name: on a change and to
-   * every window that connects. The editor lists a function `material.<name>` for each.
+   * M2c / M2b-3: the materials in use, the GLSL files (names inside `materials/`) they name, and
+   * the project's material files: on a change and to every window that connects. The editor lists a
+   * function `material.<name>` for each GLSL file, and shows a mesh's values from its material.
    */
-  | { type: 'material.files'; files: string[] }
+  | ({ type: 'material.files' } & MaterialsReport)
   /** G5P3: the same for the GLSL files (names inside `post/`) the post passes name: `post.<name>`. */
   | { type: 'post.files'; files: string[] }
   /**

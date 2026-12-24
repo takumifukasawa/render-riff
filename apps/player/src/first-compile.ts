@@ -1,6 +1,6 @@
 /**
  * M2e: the start screen stays until the look of the scene is complete. The service starts with the
- * start click and compiles then (material files, SDF maps, lanes); without the wait the first
+ * start click and compiles then (material files, post passes, SDF maps, lanes); without the wait the first
  * frames would show meshes in the built-in look. "Complete" is the output's own answer, the one an
  * export waits for in the app (`export.ready`): nothing pending, no compile in flight. A shader
  * that failed counts as done (its line is on the page). Bounded: the scene starts either way.

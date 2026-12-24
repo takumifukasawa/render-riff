@@ -18,7 +18,11 @@ export function materialValueProblem(
   declaration?: MaterialDeclaration | null,
 ): string | null {
   if (name !== 'color') return meshParamProblem(name, value, declaration);
-  return finiteTuple(value, 3) ? null : 'expected 3 numbers (sRGB r, g, b)';
+  if (!finiteTuple(value, 3)) return 'expected 3 numbers (sRGB r, g, b)';
+  // it would be drawn clamped, and shown as it is
+  return (value as number[]).some((x) => x < 0 || x > 1)
+    ? 'out of range [0, 1] (each channel)'
+    : null;
 }
 
 /** Every value that does not fit, as `values.<name>: <reason>`. */

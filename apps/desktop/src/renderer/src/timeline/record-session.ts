@@ -28,7 +28,8 @@
  * Plain data + functions; `getAppRecorder()` is the page's (record-boot.ts), tests make their own.
  */
 import {
-  unstoredDataValue,
+  sceneRegistry,
+  shownDataValue,
   componentEnabled,
   TIMELINE_DIRECTOR_COMPONENT,
   type Entity,
@@ -986,14 +987,19 @@ function sameValue(a: unknown, b: unknown): boolean {
  * M1c: the value the field at `path` of `entity` shows: the stored one, else the material's for a
  * mesh value the entity does not store (undefined: none).
  */
-export function shownFieldValue(entity: Entity, path: ScenePath): unknown {
-  const stored = valueAtPath(entity, path);
-  if (stored !== undefined || path[0] !== 'components' || path[2] !== 'data') return stored;
-  const item = entity.components.find((c) => c.id === path[1]);
-  if (!item) return undefined;
+export function shownFieldValue(
+  entity: Entity,
+  path: ScenePath,
+  registry: SceneRegistry = sceneRegistry,
+): unknown {
+  const item =
+    path[0] === 'components' && path[2] === 'data'
+      ? entity.components.find((c) => c.id === path[1])
+      : undefined;
+  if (item?.type !== 'mesh') return valueAtPath(entity, path);
   const last = path[path.length - 1];
   const keys = path.slice(3, typeof last === 'number' ? -1 : undefined).map(String);
-  const v = unstoredDataValue(item.type, keys);
+  const v = shownDataValue(item, keys, registry);
   return typeof last === 'number' ? valueAtPath(v, [last]) : v;
 }
 

@@ -137,7 +137,7 @@ export function isColorPropCurve(
   if (c.component === undefined || c.property === undefined) return false;
   const hash = c.component.lastIndexOf('#');
   const type = hash < 0 ? c.component : c.component.slice(0, hash);
-  return animatableProp(registry, type, c.property)?.kind === 'color';
+  return animatableProp(registry, { type }, c.property)?.color === true;
 }
 
 /** The label of a channel row / curve letter: x y z w, or r g b a for a colour value. */
@@ -320,9 +320,12 @@ export function componentPropLabel(
   const hash = address.lastIndexOf('#');
   const type = hash < 0 ? address : address.slice(0, hash);
   const def = registry.components.get(type);
-  const meta = animatableProp(registry, type, property);
-  return def && meta
-    ? `${def.label}${hash < 0 ? '' : ` ${Number(address.slice(hash + 1)) + 1}`} ${meta.label}`
+  // M2b-3: a param of the mesh's material: its name (which material is the entity's matter)
+  const label =
+    animatableProp(registry, { type }, property)?.label ??
+    (type === 'mesh' ? /^params\.([^.]+)$/.exec(property)?.[1] : undefined);
+  return def && label
+    ? `${def.label}${hash < 0 ? '' : ` ${Number(address.slice(hash + 1)) + 1}`} ${label}`
     : `${address} ${property}`;
 }
 

@@ -21,6 +21,7 @@ import {
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import { laneNames } from '../vfx-stack/lane-names';
+import { animatableProp } from './animatable-props';
 import {
   componentAddresses,
   entityTrackChoices,
@@ -322,7 +323,7 @@ export function bindingTrackGroups(
     if (mine.length === 0) continue;
     // RA1 (review S4): the label the created rows carry (componentPropLabel), as the Inspector's section
     const title = `${def?.label ?? comp.type}${n === 0 ? '' : ` ${n + 1}`}`;
-    const propLabel = (key: string): string => def?.props?.find((m) => m.key === key)?.label ?? key;
+    const propLabel = (key: string): string => animatableProp(registry, comp, key)?.label ?? key;
     out.push({
       id: address,
       label: title,

@@ -22,6 +22,10 @@ import {
 } from '@render-riff/scene';
 import './scene-registry'; // V6R01: the built-in extensions' scene types
 import type { ProjectFileRef, ProjectRefsResult } from '../shared/project-files';
+import { meshMaterialRefs } from '../shared/project-material-refs';
+import { DOC_FOLDERS, docOfParam } from '../shared/project-doc-folders';
+import { listDocFiles, readDocFile } from './project-doc-files';
+import { readProjectMidiTargets } from './project-midi';
 import { assertRealInside } from './project-root';
 import { listSceneNames, scenePath } from './scene-file';
 
@@ -35,7 +39,7 @@ export type ScanOptions = {
   now?: () => number;
 };
 
-/** The files `scene` uses: SDF objects' maps (`sdf/<map>`), Post Process Volumes' LUTs. */
+/** The files `scene` uses: SDF objects' maps (`sdf/<map>`), Post Process Volumes' LUTs, materials. */
 export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
   const out: ProjectFileRef[] = [];
   const where = ` in scene "${sceneName}"`;
@@ -53,6 +57,36 @@ export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
       if (typeof lut === 'string' && lut !== '')
         out.push({ path: lut, by: `Post Process Volume "${e.name}"${where}`, scene: sceneName });
     }
+  }
+  for (const r of meshMaterialRefs(scene))
+    out.push({ ...r, by: `${r.by}${where}`, scene: sceneName });
+  return out;
+}
+
+/**
+ * G5P4: who uses the files of the document folders: the documents their shaders, the MIDI slots the
+ * documents whose params they drive (`scene` ''). The timelines are the editor's to add.
+ */
+async function docFolderRefs(root: string, unread: string[]): Promise<ProjectFileRef[]> {
+  const out: ProjectFileRef[] = [];
+  for (const f of DOC_FOLDERS)
+    for (const name of await listDocFiles(root, f)) {
+      try {
+        const doc = JSON.parse(await readDocFile(root, f, name)) as { shader?: unknown } | null;
+        if (typeof doc?.shader === 'string')
+          out.push({
+            path: `${f.folder}/${doc.shader}`,
+            by: `${f.what} "${name.slice(0, -f.suffix.length)}"`,
+            scene: '',
+          });
+      } catch (e) {
+        unread.push(`${f.folder}/${name} (${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+  const { overrides } = await readProjectMidiTargets(root);
+  for (const [slot, id] of Object.entries(overrides)) {
+    const path = id === null ? null : docOfParam(id);
+    if (path !== null) out.push({ path, by: `MIDI slot ${Number(slot) + 1} (${id})`, scene: '' });
   }
   return out;
 }
@@ -97,6 +131,7 @@ export async function scanSceneRefs(
       unread.push(scene.startsWith(`${file}: `) ? scene : `${file} (${scene})`);
     } else refs.push(...sceneRefsOf(scene, name));
   }
+  refs.push(...(await docFolderRefs(root, unread)));
   if (unread.length > 0) notes = [`could not read ${unread.join(', ')}`, ...notes];
   return { refs, incomplete: notes.length > 0 ? notes.join('; ') : null };
 }

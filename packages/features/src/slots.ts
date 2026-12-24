@@ -38,8 +38,8 @@ export const DEFAULT_SURFACE_GLSL = `// surface(): the look of the meshes whose 
 // to the G-buffer and lit by the scene's light entities (deferred). s holds the material's values:
 // s.albedo = color (linear), s.roughness, s.metallic, s.emissive (linear, may be > 1: glows
 // through bloom); s.normal = the world normal (unit). Also visible: vWorldPos, vObjectPos
-// (-0.5..0.5), vNormal, vColor, time, deltaTime, timelineTime, timelineDeltaTime, resolution,
-// rrMidi(i), rrAudio(i). Params of its own: an rr-material comment at the top of the file.
+// (-0.5..0.5), vNormal, vColor, time, deltaTime, timelineTime, timelineDeltaTime, resolution
+// (rrMidi(i) and rrAudio(i) compile but read 0 here). Params of its own: an rr-material comment at the top of the file.
 // No texture() / derivatives in a slot.
 Surface surface(Surface s) {
     return s;
@@ -77,8 +77,8 @@ float map(vec3 p) {
 
 /**
  * The slot an app editable function id edits (X1-4 mapping; the ids are `editor/functions/
- * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2), `sdf.<map file>` and
- * `material.<shader file>` (M2c) by pattern. Undefined = not a slot function.
+ * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2), `sdf.<map file>`,
+ * `material.<shader file>` (M2c) and `post.<shader file>` (G5P7) by pattern. Undefined = not a slot function.
  */
 export const FUNCTION_SLOTS: Readonly<Record<string, SlotId>> = {
   'post.grade': 'grade',
@@ -92,5 +92,14 @@ export function slotOfFunctionId(id: string): SlotId | undefined {
   if (/^vfxModule\.[^./]+$/.test(id)) return 'vfx.customModule';
   if (/^sdf\.[^./]+$/.test(id)) return 'sdf.map';
   if (/^material\.[^./]+$/.test(id)) return 'surface';
+  if (/^post\.[^./]+$/.test(id)) return 'post'; // (`post.grade`, `post.fullpass`: the table above)
   return undefined;
 }
+
+/** A new post pass shader (`post/<name>.glsl`): the picture as it is. */
+export const DEFAULT_POST_GLSL = `// post(): one pass of the post chain, named by a <id>.post.json of this folder. \`color\` is the
+// picture so far (linear RGB), \`uv\` is 0..1 from the top left.
+vec3 post(vec3 color, vec2 uv) {
+    return color;
+}
+`;

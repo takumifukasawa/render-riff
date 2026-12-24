@@ -14,6 +14,7 @@ import {
   disposeSketchFiles,
   listSketchFiles,
   loadSketchFiles,
+  replaceSketchFiles,
   watchSketchFiles,
   saveSketchFiles,
 } from './sketch-files';
@@ -408,5 +409,44 @@ describe('G1c listSketchFiles', () => {
     await expect.poll(() => seen.length, { timeout: 3000 }).toBe(1);
     expect(seen[0]).toEqual({ name: 'vfx', file: 'a.vfx.json', text: '{"v":3}\n' });
     off();
+  });
+});
+
+describe('replaceSketchFiles (G5P4)', () => {
+  const text = () => readFile(join(root, 'post', 'a.post.json'), 'utf8');
+  const replace = (next: string, expected: string | null) =>
+    replaceSketchFiles(files, 'post', 'a.post.json', next, expected);
+
+  it('writes over the text it expects, and nothing over another one', async () => {
+    expect(await replace('one', null)).toEqual({ ok: true });
+    expect(await replace('two', 'one')).toEqual({ ok: true });
+    await writeFile(join(root, 'post', 'a.post.json'), 'outside');
+    expect(await replace('three', 'two')).toEqual({ ok: false, current: 'outside' });
+    expect(await text()).toBe('outside');
+    expect(await readdir(join(root, 'post'))).toEqual(['a.post.json']); // no temp file
+  });
+
+  it('a new file never replaces one; a file that went away is a conflict', async () => {
+    expect(await replace('new', 'was here')).toEqual({ ok: false, current: null });
+    await mkdir(join(root, 'post'), { recursive: true });
+    await writeFile(join(root, 'post', 'a.post.json'), 'theirs');
+    expect(await replace('mine', null)).toEqual({ ok: false, current: 'theirs' });
+    expect(await text()).toBe('theirs');
+  });
+
+  it('two calls from the same text: one writes, the other is told', async () => {
+    await replace('base', null);
+    const r = await Promise.all([replace('x', 'base'), replace('y', 'base')]);
+    expect(r).toEqual([{ ok: true }, { ok: false, current: 'x' }]);
+  });
+
+  it('a refused write does not hide the outside edit from the file watch', async () => {
+    await replace('base', null);
+    const seen: SketchChange[] = [];
+    await watchSketchFiles(files, 'post', (c) => void seen.push(c), 'a.post.json');
+    await sleep(60);
+    await writeFile(join(root, 'post', 'a.post.json'), 'outside');
+    expect((await replace('mine', 'base')).ok).toBe(false);
+    await waitFor(() => seen.some((c) => c.text === 'outside'));
   });
 });

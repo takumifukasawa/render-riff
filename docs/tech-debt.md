@@ -44,7 +44,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-29 Deferred lighting first cut (T414)
 - Velocity is camera motion only: scene meshes and VFX lanes keep no previous world matrix / position, so moving objects read zero object motion (fine until motion blur / TAA use it). Fix: previous instance matrices in `mesh-instances.ts` (+64 B per instance) and the lanes' previous positions.
-- `surface()` has no params: `rrParam(i)` reads 0 and `resolution` / `time` are the game view's (one Frame buffer for both views). Fix: a `surface.user0..3` ParamSet like `grade.user*`, a Frame buffer per view.
+- `surface()` reads 0 from `rrParam(i)`, `rrMidi(i)` and `rrAudio(i)`, and `resolution` / `time` are the game view's (one Frame buffer for both views); its params are the material file's (F4). Fix: pass the MIDI / audio inputs to the mesh pass, a Frame buffer per view.
 - The ambient is a procedural sky-gradient cube (`createCubeMipAmbient`), not the scene's environment; diffuse + specular are not energy-compensated (decision 0011 addendum). Fix: an environment source (HDRI / capture) and SH + split-sum behind the same `AmbientProvider`.
 - One loop over every light per lit pixel (no tiles / clusters) and no range on `light` components (point lights fall off with inverse square only). Fix when lights grow (decision 0011 #19).
 - The M2 cube (`m2-cube`) stays forward-shaded and does not write the unlit id; correct only because it draws before every G-buffer writer.
@@ -266,6 +266,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-23 sdf.spec "T416 A5" early-out gain below its limit once
 - `apps/desktop/e2e/sdf.spec.ts` "T416 A5": the early-out gain was 4.33 (limit 5) once in the full run of f020b2c on 2026-12-23 at load about 25; it passed alone at load 20. The test compares GPU pass times. The cause was not established.
+- Again on 2026-12-24 in the full run of f60714c5 (load about 15 to 25, two other sessions working): gain 3.41 and 1.61 in the two rounds, because the early-out ON side was slow (4.1 and 7.5 ms; off 13.8 and 12.1). It passed alone right after. Next time: first compare the ON value with a run alone.
 
 ## 2026-12-23 Saving Look / Modules / Rename drops unknown keys of project.json — 返済済 (MD1, 2026-12-24)
 - `main/project-look.ts`, `main/project-modules.ts` and the Rename write in `main/project-function-files.ts` write the parsed project back through `serializeProjectFile`, so a key outside `settings` that this build does not know is lost. The MIDI targets write keeps them (`updateProjectSettings`, VM1). Fix: move the three writes to a raw-preserving update like it.
@@ -288,3 +289,8 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - Seen 1 time in 5 runs on stage4 (`expect(await revision()).toBe(built)`: 12 expected, 13 received). Not reproduced: 18 more runs passed (16 of them with midi-targets, vfx-inspector-overrides and vfx-api, load 6-60). 17 kept a log of every lane build, `vfx.call` and watcher report, 11 also of the drag ends: none has a build, an edit, a watcher report or a lost drag between `built` and the assertion. 12 is exactly the test's 12 edits, so the 13th was a real extra build, not a late one.
 - Possible cause, not proven: vernia-ui ends a drag as `lost` on a window blur / lost pointer capture, and the kit's `NumberField` then keeps the value (`onDragLost ?? onDragEnd`, intended), which is one `vfx.apply`. A synthetic `blur` during the drag gives exactly the symptom (13, every earlier assertion passes). What would send it in an e2e run is unknown: `BrowserWindow.blur()` on the unfocused background window sends none.
 - Next time: the spec now checks the undo label before the revision and prints it. `Set gain.value` = a lost drag (then keep focus changes out of the spec); `Changed outside the app` = the sketch watcher reported an own write (`main/sketch-files.ts`); only the revision differs = a rebuild without an edit (`recheckModuleUsers` / an equal text in `vfxFileChanged`, `stage3/vfx/vfx-docs.ts`, or the value table's probe).
+
+## 2026-12-24 A rename in the Project panel does not go through the write queue of the sketch files (G5R, review C11)
+- `main/project-files.ts` `renameUnguarded` and `main/project-files-rename.ts` `commitSceneRewrites` rename and rewrite files with `fs` directly, while an API or editor save goes through `main/sketch-files.ts` `enqueueWrite`. A save that lands in the few milliseconds between the rename's read and its write can create the old file again, or be lost under the rename's own text. Found by reading, not seen.
+- Affects every folder whose files the app also writes: `post/`, `materials/`, `vfx/`, `scenes/`.
+- To repay: run the whole rename (check, rename, rewrites) inside that queue, with a test that saves from inside the rename.

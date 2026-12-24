@@ -278,11 +278,23 @@
       ]
     },
     {
+      "name": "material files",
+      "paths": [
+        "apps/desktop/src/renderer/src/api/output/{material*,folder-docs,shader-docs}.ts",
+        "apps/desktop/src/renderer/src/host/material-*.ts",
+        "apps/desktop/src/shared/{project-doc-folders,project-material-refs}.ts",
+        "packages/scene/src/material-*.ts"
+      ],
+      "specs": ["material-api.spec.ts", "materials.spec.ts"]
+    },
+    {
       "name": "post / grade",
       "perf": true,
       "paths": [
         "packages/render-graph/src/standard/{bloom,fxaa,fxaa-math,grade,grade-math,lut,post,post-math,tonemap}.ts",
         "apps/desktop/src/renderer/src/host/post-*.ts",
+        "apps/desktop/src/renderer/src/api/output/{post*,folder-docs,shader-docs}.ts",
+        "apps/desktop/src/shared/project-doc-folders.ts",
         "apps/desktop/src/renderer/src/host/engine-service/params.ts",
         "apps/desktop/src/renderer/src/inspector/PostProcessRows.tsx",
         "packages/scene/src/post-process.ts"
@@ -290,6 +302,7 @@
       "specs": [
         "post.spec.ts",
         "post-passes.spec.ts",
+        "post-api.spec.ts",
         "grade.spec.ts",
         "p401.spec.ts",
         "restart.spec.ts",

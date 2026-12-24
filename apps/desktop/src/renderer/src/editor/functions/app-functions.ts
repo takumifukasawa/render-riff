@@ -269,7 +269,14 @@ function renamedFileFunction(id: string, path: string): EditableFunction | null 
 }
 
 /** A function whose file followed a rename of the Project panel (for the status / Console). */
-export type FollowedFunction = { id: string; label: string; from: string; to: string };
+export type FollowedFunction = {
+  id: string;
+  /** The id before (another one when the file is the function's identity). */
+  was: string;
+  label: string;
+  from: string;
+  to: string;
+};
 
 /**
  * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable
@@ -296,12 +303,12 @@ export function followRenamedFunctions(
       if (registry.fns.some((f) => f.id === next.id)) unregisterFunctionRegistry(registry, fn.id);
       else replaceFunctionRegistry(registry, fn.id, next);
       renamedFunctionSessions(sessions, fn.id, next.id);
-      out.push({ id: next.id, label: next.label, from, to });
+      out.push({ id: next.id, was: fn.id, label: next.label, from, to });
     } else {
       const [sketch, file] = to.split('/');
       if (sketch === undefined || file === undefined) continue;
       retargetFunctionRegistry(registry, fn.id, sketch, file);
-      out.push({ id: fn.id, label: fn.label, from, to });
+      out.push({ id: fn.id, was: fn.id, label: fn.label, from, to });
     }
   }
   return out;

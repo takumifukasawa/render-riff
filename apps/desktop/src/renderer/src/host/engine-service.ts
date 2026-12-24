@@ -52,6 +52,7 @@ import {
   POST_FULLPASS_FUNCTION_ID,
   POST_GRADE_FUNCTION_ID,
   postShaderFileOf,
+  postShaderFunctionId,
   vfxModuleFileOf,
   vfxModuleFunctionId,
   sdfMapFileOf,
@@ -60,8 +61,6 @@ import {
 } from '../functions/function-table';
 import type { Engine } from '../engine/engine';
 import {
-  isSdfMapFile,
-  sceneMaterialIds,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
@@ -75,13 +74,18 @@ import {
   createSdfMaps,
   pendingSdfMaps,
   pipelineSdfMaps,
-  releaseSdfMap,
   statsSdfMaps,
   swapSdfMaps,
   syncSdfMaps,
   type SdfMapsStats,
 } from './sdf-maps';
-import type { FileSlotsDeps } from './file-slots';
+import {
+  compiledFileOf,
+  releaseGoneFileSlots,
+  restoreFileSlots,
+  type FileSlots,
+  type FileSlotsDeps,
+} from './file-slots';
 import {
   applyMaterial,
   createMaterials,
@@ -92,8 +96,12 @@ import {
   statsMaterials,
   syncMaterials,
   watchMaterials,
+  type Materials,
   type MaterialsStats,
 } from './material-files';
+import { renameFileSlot } from './file-slot-rename';
+import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
+import type { MaterialsReport } from './protocol/material-report';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
 import type { CustomModules, EffectDef } from '@render-riff/vfx';
 import { createFreeApplyCompile } from './free-particles-apply';
@@ -212,6 +220,7 @@ import {
   savePostPassValue,
   statsPostPasses,
   watchPostPasses,
+  type PostPasses,
   type PostPassesStats,
 } from './post-passes';
 import { createEngineContext, MIDI_SLOTS, type EngineContext } from './engine-service/context';
@@ -244,6 +253,7 @@ import {
   notAppliedProblems,
   recordingCompile,
   exportSettingsOf,
+  forgetCompiles,
   shaderTableOf,
 } from './engine-service/compile-record';
 import { setModuleCompile } from '../stage3/vfx/module-files';
@@ -451,8 +461,12 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** M2b: the material files and their pipelines (null without the compiler API). Tests only. */
   materials(): MaterialsStats | null;
+  /** M2d: the same materials themselves (the `material.*` API tells them what it saved). */
+  materialsHandle(): Materials | null;
   /** G5P3: the passes of `post/` (null: no compiler). */
   postPasses(): PostPassesStats | null;
+  /** G5P4: the same passes themselves (the `post.*` API tells them what it saved). */
+  postPassesHandle(): PostPasses | null;
   /** P404: the Play state mirrored from the editor (false = Edit: behaviours paused). */
   playing(): boolean;
   /** F5-3b: the iPhone remote's state (null: no remote wired). */
@@ -629,6 +643,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // its file either (the file normally holds the same text): the user applies it again
         hasSource: (id) =>
           ctx.applied.has(id) || ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
+        skipped: (id) => ctx.restore.skipped.includes(id),
+        appliedText: (id) => ctx.applied.get(id),
         onAutoApplied: (id, text) => {
           ctx.applied.set(id, text);
           void saveLastGood();
@@ -660,31 +676,49 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
       }
     : null;
-  const sdfMaps = slotDeps ? createSdfMaps(slotDeps) : null;
+  /** The slot of `id` was given up: nothing of it goes to last-good or into an export any more. */
+  const forgetSource = (id: string) => {
+    ctx.applied.delete(id);
+    ctx.userApplied.delete(id);
+  };
+  const sdfMaps = slotDeps
+    ? createSdfMaps({
+        ...slotDeps,
+        onReleased: (id) => {
+          forgetSource(id);
+          emitDiagnostics(id, []);
+        },
+      })
+    : null;
   // M2b: the material files the scene's meshes name, and one pipeline per GLSL file those name
   // (function ids `material.<name>`). The file on disk wins over the restored last-good text, which
   // stays when the file's does not compile.
-  let materialShaders: string[] = [];
-  const emitMaterialShaders = () =>
-    endpoint.emit({ type: 'material.files', files: materialShaders });
+  let materialsNow: MaterialsReport = { files: [], materials: [], project: [] };
+  const emitMaterials = () => endpoint.emit({ type: 'material.files', ...materialsNow });
   const materials = slotDeps
     ? createMaterials({
         ...slotDeps,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
-        appliedText: (id) => ctx.applied.get(id),
-        onReleased: (id) => {
-          ctx.applied.delete(id);
-          ctx.userApplied.delete(id);
-        },
-        onShaders: (files) => {
-          materialShaders = [...files];
-          emitMaterialShaders();
+        onReleased: forgetSource,
+        onChange: (now) => {
+          materialsNow = now;
+          emitMaterials();
         },
       })
     : null;
   const unwatchMaterials = materials && watchMaterials(materials);
-  const usedMaterials = () =>
-    sceneMaterialIds([...ctx.sceneMirror.scene.entities, ...ctx.sceneMirror.runtime.entities]);
+  // M2b-3: timelines and script writes ask the same materials as the mesh pass
+  if (materials) appSceneRegistry.materials = materials.source;
+  // F4R: the materials the meshes are drawn with: a script or a timeline may name one of its own
+  const drawnMaterials = createDrawnMaterials();
+  const usedMaterials = () => {
+    scanMaterials();
+    return drawnMaterials.ids.keys();
+  };
+  const scanMaterials = () => {
+    if (materials && scanDrawnMaterials(drawnMaterials, scripts.view(ctx.sceneMirror)))
+      syncMaterials(materials, drawnMaterials.ids.keys());
+  };
   let slotsScanned = -1;
   // a host client (runs before every graph frame), not a graph pass: no view lists it
   addClientRenderHost(d.host, {
@@ -705,8 +739,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (ctx.sceneMirror.revision !== slotsScanned) {
         slotsScanned = ctx.sceneMirror.revision;
         syncSdfMaps(sdfMaps, sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]));
-        syncMaterials(materials, usedMaterials());
       }
+      scanMaterials();
       frameMaterials(materials);
     },
   });
@@ -719,11 +753,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     ? createPostPasses({
         ...slotDeps,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
-        appliedText: (id) => ctx.applied.get(id),
-        onReleased: (id) => {
-          ctx.applied.delete(id);
-          ctx.userApplied.delete(id);
-        },
+        onReleased: forgetSource,
         onShaders: (files) => {
           postShaders = [...files];
           emitPostShaders();
@@ -1020,38 +1050,63 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           diagnostics: o.diagnostics ? [...o.diagnostics] : null,
         };
   });
-  endpoint.handle('sdf.rename', async ({ from, to }): Promise<{ moved: boolean }> => {
-    if (!sdfMaps || !isSdfMapFile(from) || !isSdfMapFile(to) || from === to)
-      return { moved: false };
-    // the scene's references were rewritten before this (the same port, in order); a file the
-    // scene still uses keeps its slot (it would be re-created at the next scan anyway)
-    if (sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).includes(from))
-      return { moved: false };
-    const fromId = sdfMapFunctionId(from);
-    const toId = sdfMapFunctionId(to);
-    const text = ctx.applied.get(fromId);
-    releaseSdfMap(sdfMaps, from);
-    ctx.applied.delete(fromId);
-    ctx.userApplied.delete(fromId);
-    emitDiagnostics(fromId, []);
-    if (text !== undefined) {
-      // what runs (applied, maybe never saved) is kept: the new file's own text is not loaded over it
-      ctx.userApplied.add(toId);
-      const o = await applySdfMaps(sdfMaps, toId, text);
-      if (o?.status === 'applied') ctx.applied.set(toId, text);
-    }
+  // PB07 / F4R: what runs for a renamed file goes on running under its new function id
+  endpoint.handle('function.rename', async ({ from, to }): Promise<{ moved: boolean }> => {
+    const moved = await renameFileSlot(
+      {
+        families: slotFamilies(),
+        applied: ctx.applied,
+        userApplied: ctx.userApplied,
+        // (the SDF maps' references were rewritten before this: the same port, in order)
+        named: (slots, file) =>
+          slots === sdfMaps
+            ? sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).includes(file)
+            : slots.referenced.has(file),
+        apply: (id, text) => applierOf(id)?.(text),
+      },
+      from,
+      to,
+    );
     void saveLastGood();
-    return { moved: text !== undefined };
+    return { moved };
   });
+  // G5R: a function in a file-backed slot counts for an export only while something names its file.
+  // One whose file is gone too (renamed, deleted) is forgotten here: its source would be compiled
+  // again at every start, and could never be saved
+  const slotFamilies = (): FileSlots[] =>
+    [sdfMaps, materials?.slots, postPasses?.slots].filter((x) => x != null);
+  const forgetGoneSources = async (): Promise<void> => {
+    let forgot = false;
+    for (const slots of slotFamilies()) {
+      const gone = await releaseGoneFileSlots(slots, ctx.applied.keys());
+      if (gone.length === 0) continue;
+      forgot = true;
+      forgetCompiles(compileRecord, (t) => {
+        const file = compiledFileOf(slots, t);
+        return file !== null && gone.includes(file);
+      });
+    }
+    if (forgot) void saveLastGood();
+  };
+  // by the function, not by the path: a fixed one (the grade) always counts, wherever its file is
+  const inUse = (fileIn: (slots: FileSlots) => string | null): boolean =>
+    slotFamilies().every((slots) => {
+      const file = fileIn(slots);
+      return file === null || slots.referenced.has(file);
+    });
   // F6-3: the shader table of what the output runs now, and what keeps it from being exported
   endpoint.handle('export.shaders', async () => {
-    const { table, problems } = await shaderTableOf(compileRecord);
+    await forgetGoneSources();
+    const { table, problems } = await shaderTableOf(compileRecord, (t) =>
+      inUse((slots) => compiledFileOf(slots, t)),
+    );
     const sketch = d.sketch;
     const notApplied = sketch
       ? await notAppliedProblems(
           ctx.applied,
           (name, file) => sketch.load(name, file),
           await sketch.functionFiles().catch(() => ({})),
+          (id) => inUse((slots) => slots.family.fileOf(id)),
         )
       : [];
     return { table, problems: [...problems, ...notApplied] };
@@ -1099,7 +1154,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       sdfMapFunctionId,
     );
     const shaders = materials ? materialFunctionsOf(materials, usedMaterials()) : [];
-    return (pass) => passUserFunctions(pass, { lanes, sdfMaps, materials: shaders });
+    const post = new Map(
+      (postPasses ? statsPostPasses(postPasses).passes : []).flatMap((p) =>
+        p.file ? [[p.id, postShaderFunctionId(p.file.shader)] as const] : [],
+      ),
+    );
+    return (pass) => passUserFunctions(pass, { lanes, sdfMaps, materials: shaders, post });
   };
   endpoint.handle('frameDebugger.capture', async (req) => {
     const c = await captureFrameRenderHost(d.host, req, { functionsOf: passFunctions() });
@@ -1107,7 +1167,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   });
   // F3: built only here (no per-frame work; the panel asks while it is visible)
   endpoint.handle('graph.describe', () => {
-    const j = describeGraphRenderHost(d.host, { functionsOf: passFunctions() });
+    const j = describeGraphRenderHost(d.host, {
+      functionsOf: passFunctions(),
+      post: postPasses && statsPostPasses(postPasses),
+    });
     return j && graphDescribeOf(j);
   });
 
@@ -1442,10 +1505,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     // T409: the user pipelines belonged to the lost device; build them again from the last-good
     // sources. Not awaited: an apply resolves at a frame boundary and the loop restarts after
     // the restore handlers (the passes draw their defaults until the swap).
-    for (const id of [...USER_PASS_FUNCTION_IDS, ...[...ctx.applied.keys()].filter(isFileSlotId)]) {
+    for (const id of USER_PASS_FUNCTION_IDS) {
       const text = ctx.applied.get(id);
       if (text !== undefined) void applierOf(id)?.(text).catch(() => null);
     }
+    // G5R: the files' slots by themselves: an edit that arrived during the loss wins over them
+    for (const slots of slotFamilies()) restoreFileSlots(slots);
   });
 
   // --- panic action (T410): works with the editor / stage-3 view in any state --------------------
@@ -1724,7 +1789,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     emitMidi();
     remoteFeed?.snapshot(); // F5-7
     emitSources();
-    emitMaterialShaders();
+    emitMaterials();
     emitPostShaders();
     endpoint.emit({ type: 'captureDebug.open', open: ctx.captureDebugOpen });
     scripts.resendOverrides(); // SA04
@@ -1885,6 +1950,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       remote?.dispose();
       unVfxDocs();
       unwatchMaterials?.();
+      if (appSceneRegistry.materials === materials?.source) appSceneRegistry.materials = null;
       if (materials) disposeMaterials(materials);
       unwatchPost?.();
       if (postPasses) disposePostPasses(postPasses);
@@ -1930,6 +1996,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
     materials: () => (materials ? statsMaterials(materials) : null),
+    materialsHandle: () => materials,
     postPasses: () => (postPasses ? statsPostPasses(postPasses) : null),
+    postPassesHandle: () => postPasses,
   };
 }

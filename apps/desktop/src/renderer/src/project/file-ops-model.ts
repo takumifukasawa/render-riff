@@ -28,7 +28,12 @@ import {
   type ProjectFileTarget,
   type ProjectRefsResult,
 } from '../../../shared/project-files';
-import type { RenameRefsReport } from '../../../shared/project-rename-refs';
+import {
+  materialShaderOfPath,
+  postShaderOfPath,
+  type RenameRefsReport,
+} from '../../../shared/project-rename-refs';
+import { DEFAULT_MATERIAL_PATH, meshMaterialRefs } from '../../../shared/project-material-refs';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import type { Platform } from '../commands/chord';
 import type { EditableFunction } from '../editor/functions/registry';
@@ -187,9 +192,11 @@ export type FileRef = {
   by: string;
   /** PB06: the file of an editable function (it follows a rename for the session only). */
   function?: true;
+  /** M2d: used without being named (the `default` material): it cannot follow a rename. */
+  implicit?: true;
 };
 
-/** The open scene's file references: SDF objects' map files, Post Process Volumes' LUT files. */
+/** The open scene's file references: SDF objects' map files, Post Process Volumes' LUT files, materials. */
 export function sceneFileRefs(layers: readonly Scene[], registry: SceneRegistry): FileRef[] {
   const out: FileRef[] = [];
   for (const scene of layers) {
@@ -201,6 +208,7 @@ export function sceneFileRefs(layers: readonly Scene[], registry: SceneRegistry)
       if (typeof lut === 'string' && lut !== '')
         out.push({ path: lut, by: `Post Process Volume "${v.name}"` });
     }
+    out.push(...meshMaterialRefs(scene));
   }
   return out;
 }
@@ -236,7 +244,7 @@ export function mergeFileRefs(
   const open = openScene?.toLowerCase() ?? null;
   const others = scanned.refs
     .filter((r) => r.scene.toLowerCase() !== open)
-    .map((r) => ({ path: r.path, by: r.by }));
+    .map((r) => ({ path: r.path, by: r.by, ...(r.implicit ? { implicit: r.implicit } : {}) }));
   return { refs: [...local, ...others], incomplete: scanned.incomplete };
 }
 
@@ -245,12 +253,16 @@ export function mergeFileRefs(
  * the item is moved to the trash (a Rename follows its references instead, PB06): a shader
  * (`.glsl`: SDF maps, lanes) is written again under the old name with the default text the next
  * time it is loaded (sketch-files' fallback), so the code in the trash goes unused; anything else
- * (a LUT) is simply missing.
+ * (a LUT, the shader of a post pass or a material, a post file) is simply missing.
  */
 function consequence(path: string, refs: readonly FileRef[]): string {
   const files = [...new Set(refs.filter((r) => isWithin(r.path, path)).map((r) => r.path))];
-  const glsl = files.filter((f) => f.toLowerCase().endsWith('.glsl'));
-  const other = files.filter((f) => !f.toLowerCase().endsWith('.glsl'));
+  const again = (f: string) =>
+    f.toLowerCase().endsWith('.glsl') &&
+    postShaderOfPath(f) === null &&
+    materialShaderOfPath(f) === null;
+  const glsl = files.filter(again);
+  const other = files.filter((f) => !again(f));
   const one = (list: string[]) => list.length === 1;
   const parts: string[] = [];
   if (glsl.length > 0)
@@ -289,18 +301,28 @@ export function renameProblem(
  * project.json: that is reported afterwards, not asked). Asked only when something is NOT
  * certain: a scene that could not be read (`incomplete`) may still use the old name. The question
  * names the references it updates.
+ * M2d: also asked when the rename takes the name `default` from a material or gives it (`to`): the
+ * meshes that name no material then look different, and no reference could follow.
  */
 export function renameWarning(
   path: string,
   refs: readonly FileRef[],
   incomplete: string | null = null,
+  to: string = path,
 ): string | null {
-  if (incomplete === null) return null;
+  const parts: string[] = [];
+  const plain = [...new Set(refs.filter((r) => r.implicit === true).map((r) => r.by))];
+  if (plain.length > 0 && to !== path && [path, to].includes(DEFAULT_MATERIAL_PATH))
+    parts.push(
+      path === DEFAULT_MATERIAL_PATH
+        ? `${plain.join(', ')} uses ${path} because of its name and will have the built-in look.`
+        : `${plain.join(', ')} will be drawn with it: ${to} is the material of the meshes that name none.`,
+    );
+  if (incomplete === null) return parts.length > 0 ? parts.join(' ') : null;
   const by = referencesTo(
     path,
-    refs.filter((r) => r.function !== true),
+    refs.filter((r) => r.function !== true && r.implicit !== true),
   );
-  const parts: string[] = [];
   if (by.length > 0)
     parts.push(
       `${by.length} reference${by.length === 1 ? '' : 's'} to ${path} will be updated: ${by.join(', ')}.`,
@@ -310,6 +332,9 @@ export function renameWarning(
   );
   return parts.join(' ');
 }
+
+/** G5P4: what a Rename did to the editor's timelines (project/rename-timelines.ts). */
+export type TimelineRename = { updated: { name: string; count: number }[]; problems: string[] };
 
 /** What a finished Rename did, for the panel's status line (`status`) and error line (`problems`). */
 export function renameOutcome(i: {
@@ -323,17 +348,34 @@ export function renameOutcome(i: {
   refs: RenameRefsReport | null;
   /** The scene the editor has open. */
   sceneName: string | null;
+  /** G5P4: the timelines whose tracks follow a renamed post file, and those that could not. */
+  timelines?: TimelineRename;
 }): { status: string; problems: string[] } {
   const r = i.refs;
-  const scenes = [
-    ...(i.openCount > 0 && i.sceneName !== null ? [i.sceneName] : []),
-    ...(r?.updated.map((u) => u.scene) ?? []),
+  const updated = r?.updated.map((u) => u.scene) ?? [];
+  const isPath = (name: string) => name.includes('/'); // an effect / post file, else a scene
+  const midi = r?.midi?.problem === null ? r.midi.slots.map((s) => s + 1) : [];
+  const timelines = i.timelines?.updated ?? [];
+  const group = (one: string, list: readonly (string | number)[]) =>
+    list.length === 0 ? [] : [`${one}${list.length === 1 ? '' : 's'} ${list.join(', ')}`];
+  const where = [
+    ...group('scene', [
+      ...(i.openCount > 0 && i.sceneName !== null ? [i.sceneName] : []),
+      ...updated.filter((n) => !isPath(n)),
+    ]),
+    ...updated.filter(isPath),
+    ...group('MIDI slot', midi),
+    ...group(
+      'timeline',
+      timelines.map((t) => t.name),
+    ),
   ];
-  const total = i.openCount + (r?.updated.reduce((n, u) => n + u.count, 0) ?? 0);
+  const sum = (list: readonly { count: number }[]) => list.reduce((n, u) => n + u.count, 0);
+  const total = i.openCount + sum(r?.updated ?? []) + midi.length + sum(timelines);
   const status =
     total === 0
       ? `Renamed ${i.from} to ${i.to}`
-      : `Renamed ${i.from} to ${i.to}: ${total} reference${total === 1 ? '' : 's'} updated (scene${scenes.length === 1 ? '' : 's'} ${scenes.join(', ')})`;
+      : `Renamed ${i.from} to ${i.to}: ${total} reference${total === 1 ? '' : 's'} updated (${where.join('; ')})`;
   const problems: string[] = [];
   if (i.openProblem !== null)
     problems.push(
@@ -341,7 +383,7 @@ export function renameOutcome(i: {
     );
   for (const f of r?.failed ?? [])
     problems.push(
-      `scenes/${f.scene}.scene.json was not updated (${f.reason}): it still uses ${i.from}, which was renamed to ${i.to}.`,
+      `${isPath(f.scene) ? f.scene : `scenes/${f.scene}.scene.json`} was not updated (${f.reason}): it still uses ${i.from}, which was renamed to ${i.to}.`,
     );
   const sceneLc = i.sceneName?.toLowerCase();
   for (const n of r?.openReferrers ?? [])
@@ -349,6 +391,11 @@ export function renameOutcome(i: {
       problems.push(
         `scene "${n}" uses ${i.from} but is not the scene this editor has open: it was not updated.`,
       );
+  if (r?.midi?.problem)
+    problems.push(
+      `The MIDI slots on the params of ${i.from} could not be moved to the new name (${r.midi.problem}): assign them again.`,
+    );
+  problems.push(...(i.timelines?.problems ?? []));
   if (r?.functionFiles.problem)
     problems.push(
       `The project's function file map could not be written (${r.functionFiles.problem}): the renamed function file follows the new name for this session only.`,

@@ -121,6 +121,23 @@ export function withMidiTarget(
   return next;
 }
 
+/** `settings` with every slot on a param `<from>...` moved to `<to>...`; the same object when none. */
+export function withRenamedMidiParams(
+  settings: Record<string, unknown>,
+  p: { from: string; to: string },
+): { settings: Record<string, unknown>; slots: number[] } {
+  let next = settings;
+  const slots: number[] = [];
+  for (const [key, id] of Object.entries(midiTargetsOf(settings).overrides)) {
+    if (id === null || !id.startsWith(p.from)) continue;
+    const slot = Number(key);
+    // no default can be a file's param, so none of these becomes "no entry"
+    next = withMidiTarget(next, slot, { id: p.to + id.slice(p.from.length) }, []);
+    slots.push(slot);
+  }
+  return { settings: next, slots };
+}
+
 /** What every slot drives: the project's assignment, else the default. */
 export function effectiveMidiTargets(
   defaults: readonly (string | null)[],

@@ -74,6 +74,15 @@ describe('New Folder / New Shader', () => {
     expect(readFileSync(join(root, 'sdf', 'New-Shader.glsl'), 'utf8')).toBe('mine');
   });
 
+  it('G5R S4: a folder with shaders of another kind has its own template', async () => {
+    mkdirSync(join(root, 'post'));
+    const h = { ...host, shaderTemplates: new Map([['post', '// post\n']]) };
+    expect(await newShader(h, 'post')).toEqual({ ok: true, path: 'post/new-shader.glsl' });
+    expect(readFileSync(join(root, 'post', 'new-shader.glsl'), 'utf8')).toBe('// post\n');
+    expect(await newShader(h, 'sdf')).toMatchObject({ ok: true });
+    expect(readFileSync(join(root, 'sdf', 'new-shader.glsl'), 'utf8')).toBe('// template\n');
+  });
+
   it('refuses a parent that is missing, a file, outside or a link out', async () => {
     expect(await newFolder(host, 'gone')).toEqual({
       ok: false,

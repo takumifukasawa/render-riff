@@ -43,7 +43,7 @@ import {
 } from './checks';
 import { componentDataProblem, KIND_KEY, type SceneRegistry } from './registry';
 import { ACTOR_GONE } from './validate';
-import { writableData } from './mesh-material';
+import { drivenMeshData, writableData } from './mesh-material';
 import { rotationProblem } from './rotation';
 import { vfxOverrideWriteProblem } from './vfx-instances';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
@@ -92,23 +92,34 @@ export function createOverrides(): Overrides {
   return { patch: {}, owners: new Map(), revision: 0 };
 }
 
+/** What applying a patch asks the registry: the materials of the meshes (the range of a value). */
+type Materials = Pick<SceneRegistry, 'materials'>;
+
 /** The scene with the patch applied (the authored scene itself when nothing applies). */
-export function effective(authored: Scene, patch: OverridePatch): Scene {
+export function effective(
+  authored: Scene,
+  patch: OverridePatch,
+  registry: Materials = sceneRegistry,
+): Scene {
   let out: Entity[] | null = null;
   for (let i = 0; i < authored.entities.length; i++) {
     const e = authored.entities[i]!;
     const p = Object.prototype.hasOwnProperty.call(patch, e.id) ? patch[e.id] : undefined;
     if (!p) continue;
     out ??= authored.entities.slice();
-    out[i] = applyEntityPatch(e, p);
+    out[i] = applyEntityPatch(e, p, registry);
   }
   return out ? { ...authored, entities: out } : authored;
 }
 
 /** SA04b: one entity with the patch applied (`e` itself when the patch has nothing for it). */
-export function effectiveEntity(e: Entity, patch: OverridePatch): Entity {
+export function effectiveEntity(
+  e: Entity,
+  patch: OverridePatch,
+  registry: Materials = sceneRegistry,
+): Entity {
   const p = Object.prototype.hasOwnProperty.call(patch, e.id) ? patch[e.id] : undefined;
-  return p ? applyEntityPatch(e, p) : e;
+  return p ? applyEntityPatch(e, p, registry) : e;
 }
 
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
@@ -132,7 +143,7 @@ export function mergeOverrideData(authored: JsonObject, patch: JsonObject): Json
   return out;
 }
 
-function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
+function applyEntityPatch(e: Entity, p: EntityPatch, registry: Materials): Entity {
   const t = p.transform;
   const c = p.components;
   return {
@@ -140,12 +151,16 @@ function applyEntityPatch(e: Entity, p: EntityPatch): Entity {
     transform: t ? { ...e.transform, ...t } : e.transform,
     components: c
       ? e.components.map((item) =>
-          hasOwn(c, item.id)
-            ? { ...item, data: mergeOverrideData(item.data, c[item.id]!.data) }
-            : item,
+          hasOwn(c, item.id) ? withPatch(item, c[item.id]!.data, registry) : item,
         )
       : e.components,
   };
+}
+
+function withPatch(item: ComponentItem, patch: JsonObject, registry: Materials): ComponentItem {
+  const next = { ...item, data: mergeOverrideData(item.data, patch) };
+  drivenMeshData(next, patch, registry); // F4R
+  return next;
 }
 
 /** SA05c: the field name of a component data key (SB07: `key` may be a dotted nested path). */

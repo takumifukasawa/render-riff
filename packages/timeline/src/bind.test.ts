@@ -173,6 +173,65 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(bad.warnings[0]).toContain('has 3 channels, channel 3 is out of range');
   });
 
+  it('M2b-3: a declared param has the channels of its type; a number curve on a bool is skipped', () => {
+    const param = (name: string, type: 'vec2' | 'bool', size: number) => ({
+      ...{ name, type, size, default: [0, 0].slice(0, size), offset: 0 },
+      ...{ min: null, max: null, unit: null, doc: '' },
+    });
+    const declaration = { doc: null, params: [param('uv', 'vec2', 2), param('flip', 'bool', 1)] };
+    const registry = {
+      materials: {
+        revision: () => 0,
+        declarations: () => 0,
+        of: () => ({ values: null, declaration }),
+      },
+    };
+    const mesh: ComponentItem = { id: 'M', type: 'mesh', data: { kind: 'cube' } };
+    const plain = scene(ent('e1', 'Box', [mesh]));
+    const bind = (curve: object, r?: typeof registry, s = plain) =>
+      bindTimeline(
+        asset([
+          {
+            id: 'tr1',
+            kind: 'property',
+            binding: 'Box',
+            clips: [
+              {
+                id: 'c1',
+                start: 0,
+                duration: 24_000,
+                curves: [{ component: 'mesh', keys: [lin(0, 1)], ...curve }],
+              },
+            ],
+          } as unknown as TimelineTrack,
+        ]),
+        s,
+        null,
+        r,
+      );
+    const uv = bind({ property: 'params.uv', channel: 1 }, registry);
+    expect(uv.warnings).toEqual([]);
+    expect(uv.fields.map((f) => [f.tuple, f.size])).toEqual([[true, 2]]);
+    expect(bind({ property: 'params.uv', channel: 2 }, registry).warnings[0]).toContain(
+      'has 2 channels',
+    );
+    const flip = bind({ property: 'params.flip' }, registry);
+    expect(flip.fields).toEqual([]);
+    expect(flip.warnings[0]).toContain('is a bool param, which a number curve cannot drive');
+    const step = [{ tick: 0, value: true, interpolation: 'constant' }];
+    expect(bind({ property: 'params.flip', keys: step }, registry).warnings).toEqual([]);
+    // F4R: what the entity stored for another material does not shape the curve
+    const old = { ...mesh, data: { kind: 'cube', params: { uv: 1 } } };
+    const other = bind(
+      { property: 'params.uv', channel: 1 },
+      registry,
+      scene(ent('e1', 'Box', [old])),
+    );
+    expect(other.fields.map((f) => [f.tuple, f.size])).toEqual([[true, 2]]);
+    // not known (yet): bound as it is written
+    expect(bind({ property: 'params.uv', channel: 1 }).fields).toHaveLength(1);
+  });
+
   it('a property track without clips (the empty entity row, 0036) binds without a warning', () => {
     const empty: TimelineTrack = { id: 'empty', kind: 'property', binding: 'Lamp', clips: [] };
     const s = scene(ent('e1', 'Lamp', [light('L1')]));

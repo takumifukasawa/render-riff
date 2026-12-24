@@ -16,10 +16,12 @@ import {
 import {
   describeGraphRenderHost,
   graphDescribeOf,
+  postPassGraphInfo,
   passSkipReason,
   type HostGraphJSON,
 } from './graph-describe';
 import { HOST_QUEUES } from './host-graph';
+import type { PostPassesStats, PostPassInfo } from './post-passes';
 import type { GraphDescribe } from './protocol/graph-describe';
 
 vi.mock('@render-riff/render-graph', async (orig) => {
@@ -278,6 +280,7 @@ describe('describeGraphRenderHost (F3-2)', () => {
         'panic',
         'postFallback',
         'failedPasses',
+        'skippedPasses',
         'viewFrames',
         'timings',
         'time',
@@ -285,5 +288,75 @@ describe('describeGraphRenderHost (F3-2)', () => {
     );
     describeGraphRenderHost(host);
     expect(toJSON).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the passes of post/ (G5P7)', () => {
+  const pass = (id: string, over: Partial<PostPassInfo> = {}): PostPassInfo => ({
+    id,
+    file: { version: 1, id, shader: `${id}.glsl`, point: 'final' },
+    declaration: null,
+    point: 'final',
+    priority: 0,
+    on: false,
+    values: { enabled: true, mix: 1 },
+    problems: [],
+    ...over,
+  });
+  const slot = (
+    name: string,
+    state: PostPassesStats['files'][number]['state'],
+    revision: number | null = null,
+  ) => ({ file: `${name}.glsl`, id: `post.${name}`, revision, state });
+
+  it('say where they are and why one does not run', () => {
+    const info = postPassGraphInfo({
+      passes: [
+        pass('on', { on: true, point: 'beforeBloom', priority: 3 }),
+        pass('off', { values: { enabled: false, mix: 1 } }),
+        pass('loading'),
+        pass('retry'),
+        pass('nofile'),
+        pass('broken'),
+        pass('fifth', { problems: ['the pass does not run: 4 passes read prev already'] }),
+        pass('unparsed', { file: null, point: null }),
+      ],
+      files: [
+        slot('on', 'done', 1),
+        slot('off', 'done', 1),
+        slot('loading', 'loading'),
+        slot('retry', 'wait'),
+        slot('nofile', 'missing'),
+        slot('broken', 'done'),
+        slot('fifth', 'done', 1),
+      ],
+    });
+    expect([...info]).toEqual([
+      ['post:on', { point: 'beforeBloom', priority: 3, state: 'on' }],
+      ['post:off', { point: 'final', priority: 0, state: 'off' }],
+      ['post:loading', expect.objectContaining({ state: 'waiting' })],
+      ['post:retry', expect.objectContaining({ state: 'waiting' })],
+      [
+        'post:nofile',
+        expect.objectContaining({
+          state: 'waiting',
+          reason: 'waits for its shader: no file post/nofile.glsl',
+        }),
+      ],
+      [
+        'post:broken',
+        expect.objectContaining({
+          state: 'failed',
+          reason: 'its shader post/broken.glsl did not compile',
+        }),
+      ],
+      [
+        'post:fifth',
+        expect.objectContaining({
+          state: 'failed',
+          reason: 'the pass does not run: 4 passes read prev already',
+        }),
+      ],
+    ]);
   });
 });
