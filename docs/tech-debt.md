@@ -42,11 +42,9 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - At 760 px the label wraps to two lines and leaves the 18 px button (seen in the UD1 pictures; older than UD1).
 
 ## 2026-12-25 Materials: what the M3 review left open (C7, S5, S10, S11)
-- Two drags of the same value in a row: when the save of the first arrives during the second, the meshes show the first value until the next move or the release (the field shows the right one). Cause: `reschemaParamSet` (packages/params) takes a changed default as the live value. To repay: the output has to know that a drag is running.
-- Timeline channels of a `"ui": "color"` param read x y z, not r g b, for post passes and for a material no mesh uses. Cause: `ParamDecl` / `DeclaredParam` do not carry the mark. To repay: put it there and read it in `timeline/colour-curves.ts` (`colourParamIds`).
+- Timeline channel letters (MT1): when only the `"ui"` mark of a post shader's param changes, the panel shows the old letters until it asks `params.declared` again (a param comes or goes, the `+ Track` menu opens): no event tells the editor. A material that was never loaded has no declared params, so its tracks read x y z.
 - Renaming a material file ends its undo history and its live values go back to the file's; `remote.json` of the iPhone remote keeps the old id (`main/project-files.ts` moves MIDI slots and tracks only). Post passes behave the same.
 - No screen creates a material (only the API or a text editor does), and a `.material.json` that does not parse has no button that opens its text.
-- With a float `foo_x` declared before `vec4 foo`, the x of `foo` is not live (both ask for the id `foo_x`).
 - Tests missing: a design-ref picture of the material screen; arrow keys and Tab in the Project panel do not change the selected material. The design-ref tolerance does not see a wrong colour swatch (M3R1); unit tests cover it.
 
 ## 2026-12-24 A material no mesh uses is not told that its missing GLSL file now exists (M3b, M3c)
