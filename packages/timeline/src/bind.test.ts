@@ -159,7 +159,14 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     });
     const s = scene(ent('e1', 'Box', [mesh]));
     const b = bindTimeline(
-      asset([track([curve('color', 0), curve('params.emissive', 1), curve('params.roughness')])]),
+      asset([
+        track([
+          curve('color', 0),
+          curve('params.emissive', 1),
+          curve('params.roughness'),
+          curve('params.emissiveIntensity'),
+        ]),
+      ]),
       s,
     );
     expect(b.warnings).toEqual([]);
@@ -167,6 +174,7 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
       ['components.M.data.color', true, 3],
       ['components.M.data.params.emissive', true, 3],
       ['components.M.data.params.roughness', false, 1],
+      ['components.M.data.params.emissiveIntensity', false, 1],
     ]);
     const bad = bindTimeline(asset([track([curve('params.emissive', 3)])]), s);
     expect(bad.fields).toEqual([]);

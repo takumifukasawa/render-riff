@@ -31,6 +31,7 @@ import {
 import {
   BUILTIN_MATERIAL_VALUES,
   BUILTIN_MESH_MATERIAL,
+  MAX_EMISSIVE_INTENSITY,
   resolveMaterialValues,
   type MaterialDeclaration,
   type MaterialFile,
@@ -77,14 +78,14 @@ export function materialParamDecls(
 ): LiveParamDecls {
   const group = `material ${id}`;
   const v = { ...BUILTIN_MESH_MATERIAL, ...values };
-  const unit = (name: 'roughness' | 'metallic'): ParamDecl => ({
+  const knob = (name: 'roughness' | 'metallic' | 'emissiveIntensity', max: number): ParamDecl => ({
     id: name,
     label: name,
     group,
     type: 'float',
     default: v[name],
     min: 0,
-    max: 1,
+    max,
     midi: true,
   });
   const rgb = (name: 'color' | 'emissive', description: string, max?: number): ParamDecl => ({
@@ -100,9 +101,10 @@ export function materialParamDecls(
   const out: LiveParamDecls = {
     decls: [
       rgb('color', 'sRGB r, g, b', 1),
-      unit('roughness'),
-      unit('metallic'),
+      knob('roughness', 1),
+      knob('metallic', 1),
       rgb('emissive', 'linear r, g, b, may be above 1'),
+      { ...knob('emissiveIntensity', MAX_EMISSIVE_INTENSITY), description: 'times emissive' },
     ],
     slots: [],
     problems: [],

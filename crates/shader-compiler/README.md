@@ -266,8 +266,9 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
   `default`, `doc`, `unit`, `min`, `max`; and `ui`: only `"color"`, only on a vec3 = an editor
   shows the value as a colour. The value is linear RGB, as the shader receives it; the WGSL and
   the packing do not change). No declaration = no params, so a `surface` slot file
-  compiles unchanged. `color` / `roughness` / `metallic` / `emissive` are not available as param
-  names: they are the instance's built-in values and arrive in `s`. Prelude = the `surface`
+  compiles unchanged. `color` / `roughness` / `metallic` / `emissive` /
+  `emissiveIntensity` are not available as param names: they are the instance's built-in values and
+  arrive in `s` (`s.emissive` = `emissive` x `emissiveIntensity`, multiplied by the packer). Prelude = the `surface`
   slot's plus `flat uint rrInstance` (location 6) and group 2 binding 0 `readonly buffer
 RrMaterials { MeshMaterial rrMaterials[]; }` (std430, 112 B: `vec4 color`, `vec4 emissive`,
   `vec4 rm` = roughness, metallic, `vec4 user[4]`). The params fill the 16 floats of `user`

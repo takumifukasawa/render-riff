@@ -215,7 +215,11 @@ async function playUntil(asset: TimelineAsset, want: object): Promise<void> {
     const m = appSceneRegistry.materials?.of('teal');
     if (!mesh || !m?.values || !m.declaration) return null;
     const v = resolveMeshMaterial(roleDataOf(mesh), m.values, [], m.declaration);
-    return { tint: v.user?.get('tint'), roughness: Math.round(v.roughness * 1e6) / 1e6 };
+    return {
+      tint: v.user?.get('tint'),
+      roughness: Math.round(v.roughness * 1e6) / 1e6,
+      glow: v.emissiveIntensity,
+    };
   };
   await vi.waitFor(async () => {
     await frame();
@@ -225,10 +229,14 @@ async function playUntil(asset: TimelineAsset, want: object): Promise<void> {
 }
 
 it("a key on one channel of a declared vec3 keeps the exported file's other two", () =>
-  playUntil(timeline(PROPERTY_TRACK), { tint: [0.2, 1, 0.6], roughness: 0.3 }));
+  playUntil(timeline(PROPERTY_TRACK), { tint: [0.2, 1, 0.6], roughness: 0.3, glow: 1 }));
 
 it('M3a: param tracks drive a built-in and a declared value of the exported material', () =>
   playUntil(
-    timeline(paramTrack('material.teal.roughness', 0.9), paramTrack('material.teal.tint', 1, 2)),
-    { tint: [0.2, 0.4, 1], roughness: 0.9 },
+    timeline(
+      paramTrack('material.teal.roughness', 0.9),
+      paramTrack('material.teal.tint', 1, 2),
+      paramTrack('material.teal.emissiveIntensity', 4),
+    ),
+    { tint: [0.2, 0.4, 1], roughness: 0.9, glow: 4 },
   ));

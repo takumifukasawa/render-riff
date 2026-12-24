@@ -2,10 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   applySceneOp,
+  checkMaterialValues,
   BUILTIN_MESH_MATERIAL,
   componentDefaultData,
   componentDataProblem,
   DEFAULT_CUBE_COLOR,
+  meshParamProblem,
+  resolveMaterialValues,
   resolveMeshMaterial,
   sceneRegistry,
   switchedKindData,
@@ -39,13 +42,37 @@ describe('resolveMeshMaterial', () => {
       roughness: 0.2,
       metallic: 0,
       emissive: [0, 0, 0],
+      emissiveIntensity: 1,
     });
     expect(
       resolveMeshMaterial(
         { color: [0, 1, 0], params: { roughness: 0.9, emissive: [4, 0, 0] } },
         material,
       ),
-    ).toEqual({ color: [0, 1, 0], roughness: 0.9, metallic: 0, emissive: [4, 0, 0] });
+    ).toEqual({
+      color: [0, 1, 0],
+      roughness: 0.9,
+      metallic: 0,
+      emissive: [4, 0, 0],
+      emissiveIntensity: 1,
+    });
+  });
+
+  it('M3d: emissiveIntensity: a number from 0 to 10, 1 without one, the entity over the material', () => {
+    const of = (own?: number, file?: number) =>
+      resolveMeshMaterial(
+        own === undefined ? {} : { params: { emissiveIntensity: own } },
+        file === undefined ? null : { emissiveIntensity: file },
+      ).emissiveIntensity;
+    expect([of(), of(undefined, 3), of(0, 3), of(10, 3)]).toEqual([1, 3, 0, 10]);
+    const why = (v: unknown) => meshParamProblem('emissiveIntensity', v);
+    expect([0, 0.5, 10].map(why)).toEqual([null, null, null]);
+    for (const v of [-0.1, 10.1]) expect(why(v)).toBe('out of range [0, 10]');
+    for (const v of ['1', true, NaN, [1]]) expect(why(v)).toBe('expected a number');
+    expect(resolveMaterialValues({ emissiveIntensity: 4 })).toEqual({ emissiveIntensity: 4 });
+    expect(checkMaterialValues({ emissiveIntensity: 11 })).toEqual([
+      'values.emissiveIntensity: out of range [0, 10]',
+    ]);
   });
 
   it('skips and reports each value that does not fit, keeps the others and the data', () => {

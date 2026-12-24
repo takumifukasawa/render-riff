@@ -54,7 +54,7 @@ import {
 export const MESH_INSTANCE_FLOATS = 20;
 export const MESH_INSTANCE_BYTES = MESH_INSTANCE_FLOATS * 4;
 /**
- * f32 per material record: colour (4), emissive (4), roughness / metallic / 0 / 0 (4), user (16).
+ * f32 per material record: colour (4), emissive x its intensity (4), roughness / metallic / 0 / 0 (4), user (16).
  * The layout of `MeshMaterial` in mesh-pass.ts and crates/shader-compiler `material.rs`.
  */
 export const MESH_MATERIAL_FLOATS = 28;
@@ -222,9 +222,7 @@ function writeMaterial(out: Float32Array, o: number, v: MeshMaterialValues): voi
   out[o + 1] = srgbToLinear(clamp01(v.color[1]));
   out[o + 2] = srgbToLinear(clamp01(v.color[2]));
   out[o + 3] = 1;
-  out[o + 4] = v.emissive[0];
-  out[o + 5] = v.emissive[1];
-  out[o + 6] = v.emissive[2];
+  for (let k = 0; k < 3; k++) out[o + 4 + k] = v.emissive[k]! * v.emissiveIntensity;
   out[o + 7] = 0;
   out[o + 8] = v.roughness;
   out[o + 9] = v.metallic;

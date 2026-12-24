@@ -1,6 +1,6 @@
 /**
  * M2b-1 (plan f4-materials.md D1 / D2): the `values` of a material file, by param name: the
- * built-in four (`color` included) and the params its shader declares. `declaration` as in
+ * built-in ones (`color` included) and the params its shader declares. `declaration` as in
  * `meshParamProblem`: absent = the material has no shader, null = its shader is not parsed yet.
  */
 import { finiteTuple } from './checks';
@@ -57,5 +57,11 @@ export function resolveMaterialValues(
 }
 
 /** The values every material has, in the order a file lists them. */
-export const BUILTIN_MATERIAL_VALUES = ['color', 'roughness', 'metallic', 'emissive'] as const;
+export const BUILTIN_MATERIAL_VALUES = [
+  'color',
+  'roughness',
+  'metallic',
+  'emissive',
+  'emissiveIntensity',
+] as const;
 const BUILTIN_NAMES: ReadonlySet<string> = new Set(BUILTIN_MATERIAL_VALUES);

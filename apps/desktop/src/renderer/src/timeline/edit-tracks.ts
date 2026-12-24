@@ -130,7 +130,7 @@ export function entityTrackChoices(
   for (const { item, address } of componentAddresses(e)) {
     for (const m of animatableProps(registry, item)) {
       const { channels } = m;
-      if (channels === null || m.key === 'enabled') continue;
+      if (channels === null || m.key === 'enabled' || m.noRow) continue;
       out.push({
         id: `${address}/${m.key}`,
         // 0036 §3: the Inspector's / the rows' label (`Spin 2 Speed`), not the address

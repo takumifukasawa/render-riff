@@ -1,7 +1,7 @@
 /**
  * M3a: the live params a project file makes from what its shader declares: a post pass
  * (`post.<id>.<param>`, post-file.ts) and a material (`material.<id>.<param>`,
- * host/material-params.ts of the app). Their `default` is the value the file asks for, so "back to
+ * host/material-live.ts of the app). Their `default` is the value the file asks for, so "back to
  * the default" is "back to the file". A `vec4` has no live type and becomes 4 floats `<name>_x` ..
  * `_w`, as a VFX module's does. Pure.
  */
