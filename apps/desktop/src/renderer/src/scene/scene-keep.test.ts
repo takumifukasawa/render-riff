@@ -17,7 +17,7 @@ import {
   type SceneChange,
 } from './scene-store';
 import { appSceneRegistry } from './app-registry';
-import { keepFieldsOf, keepProblem } from './scene-keep';
+import { keepFieldsOf, keepProblem, setKeepAfterStop } from './scene-keep';
 import { roleDataOf, rolePathOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const ent = (id: string, x = 0): Entity =>
@@ -65,6 +65,29 @@ describe('Keep after Stop (SA07)', () => {
     expect(undoEditorScene(store)).toBe(true);
     expect(xOf(store.doc.scene, 'a')).toBe(0);
     expect(canUndoEditorScene(store)).toBe(false);
+  });
+
+  it('M2b-3: a mesh value the scene does not store is stored at Stop', () => {
+    const bare = ent('a');
+    delete roleDataOf(bare)['color'];
+    const store = createEditorScene('main', scene(bare));
+    const path = (...keys: string[]) => rolePathOf('mesh', ...keys);
+    beginPlayEditorScene(store);
+    for (const keys of [['color'], ['params', 'roughness'], ['material']])
+      setKeepAfterStop(store, { id: 'a', path: path(...keys) });
+    // a name neither the scene nor the material has
+    expect(keepProblem(store, { id: 'a', path: path('params', 'nope') })).toMatch(/no value at/);
+    // a Play edit, and what a script wrote last
+    applyEditorScene(store, [{ op: 'set', id: 'a', path: path('material'), value: 'gold' }]);
+    const id = store.doc.scene.entities[0]!.components[0]!.id;
+    const patch = { a: { components: { [id]: { data: { params: { roughness: 0.7 } } } } } };
+    expect(endPlayEditorScene(store, { patch: patch as never })).toEqual({ kept: 2, skipped: [] });
+    expect(roleDataOf(store.doc.scene.entities[0]!)).toEqual({
+      kind: 'cube',
+      material: 'gold',
+      params: { roughness: 0.7 },
+    });
+    expect(store.doc.undo).toHaveLength(1);
   });
 
   it('a script-driven value is the effective one (the patch), not the Play copy', () => {
