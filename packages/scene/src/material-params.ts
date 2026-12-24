@@ -57,6 +57,21 @@ export function materialParamProblem(p: MaterialParam, value: unknown): string |
   }
 }
 
+/**
+ * F4R: the number nearest to `v` that the param takes (each number of a vector by itself); an `int`
+ * takes whole numbers only. `v` itself when there is none (min > max), or when it is not finite.
+ */
+export function nearestParamNumber(p: MaterialParam, v: number): number {
+  const whole = p.type === 'int';
+  const lo = p.min === null ? -Infinity : whole ? Math.ceil(p.min) : p.min;
+  const hi = p.max === null ? Infinity : whole ? Math.floor(p.max) : p.max;
+  return lo > hi ? v : clampFinite(whole ? Math.round(v) : v, lo, hi);
+}
+
+/** NaN and the infinities stay what they are: no param takes them. */
+export const clampFinite = (v: number, lo: number, hi: number): number =>
+  !Number.isFinite(v) ? v : v < lo ? lo : v > hi ? hi : v;
+
 /** The declared default of `p`. */
 export const materialParamDefault = (p: MaterialParam): MaterialParamValue =>
   p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default;

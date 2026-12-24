@@ -39,10 +39,20 @@ export type Overrides = {
 /** A refused script write (the runner reports it like any exception of the hook). */
 export declare function overrideWriteError(message: string): Error;
 export declare function createOverrides(): Overrides;
+/** What applying a patch asks the registry: the materials of the meshes (the range of a value). */
+type Materials = Pick<SceneRegistry, 'materials'>;
 /** The scene with the patch applied (the authored scene itself when nothing applies). */
-export declare function effective(authored: Scene, patch: OverridePatch): Scene;
+export declare function effective(
+  authored: Scene,
+  patch: OverridePatch,
+  registry?: Materials,
+): Scene;
 /** SA04b: one entity with the patch applied (`e` itself when the patch has nothing for it). */
-export declare function effectiveEntity(e: Entity, patch: OverridePatch): Entity;
+export declare function effectiveEntity(
+  e: Entity,
+  patch: OverridePatch,
+  registry?: Materials,
+): Entity;
 /**
  * SB07: `authored` data with the patch's data merged over it: a group in the patch merges key by
  * key into the authored group (a new object), a leaf replaces. Keys naming Object.prototype
@@ -106,3 +116,4 @@ export declare const MAX_PATCH_ENTITIES = 10000;
  * null. V604: an `actor` entry (the v5 form) makes it null.
  */
 export declare function readOverridePatch(v: unknown): OverridePatch | null;
+export {};

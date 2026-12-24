@@ -12,9 +12,11 @@
  */
 import { finiteTuple, isId, isPlainObject } from './checks';
 import {
+  clampFinite,
   materialParamDefault,
   materialParamDefaults,
   materialParamProblem,
+  nearestParamNumber,
   type MaterialDeclaration,
   type MaterialParam,
   type MaterialParamValue,
@@ -191,41 +193,76 @@ export function unstoredDataValue(
 }
 
 /**
- * M2b-3: what a curve's number becomes as a value of the data field `keys`. An `int` param is
- * rounded to the nearest integer: the material refuses a fraction (`materialParamProblem`), so the
- * mesh would show the material's own value between two keys, and the shader's `int()` cuts
- * 2.999 to 2. The range is not clamped.
+ * F4R: what a value a timeline or a script writes to the data field `keys` becomes: every number in
+ * the range the mesh's material takes there now, each channel by itself (`int`: the nearest whole
+ * one). A stored value out of range is refused (the mesh shows the material's own), which in a
+ * moving value would be a jump. Anything else is `value` itself: a bad shape, NaN, another field.
  */
-export const curveDataValue = (
+export function drivenDataValue(
   item: Item,
   keys: readonly string[],
-  value: number,
+  value: unknown,
   registry: Materials = sceneRegistry,
-): number =>
-  item.type === 'mesh' && declaredMeshParam(item, keys, registry)?.type === 'int'
-    ? Math.round(value)
-    : value;
+): unknown {
+  const name = valueNameOf(item.type, keys);
+  if (name === null || (typeof value !== 'number' && !Array.isArray(value))) return value;
+  if (name === 'color' || isBuiltinMeshParam(name)) {
+    const hi = name === 'emissive' ? Infinity : 1;
+    return mapNumbers(value, (v) => clampFinite(v, 0, hi));
+  }
+  const p = declaredMeshParam(item, keys, registry);
+  return p && p.type !== 'bool' ? mapNumbers(value, (v) => nearestParamNumber(p, v)) : value;
+}
+
+/** `value` with `f` of its number(s); the same array when none changes. */
+function mapNumbers(value: number | readonly unknown[], f: (v: number) => number): unknown {
+  if (typeof value === 'number') return f(value);
+  let out: unknown[] | null = null;
+  for (let i = 0; i < value.length; i++) {
+    const v = value[i];
+    if (typeof v !== 'number') continue;
+    const next = f(v);
+    if (next !== v && !Number.isNaN(v)) (out ??= value.slice())[i] = next;
+  }
+  return out ?? value;
+}
 
 /**
- * M1c: the data a script write to `item` is checked against. A `mesh` has every value of its
- * material here, stored or not, so a value is checked against the shape the material takes and an
- * absent `params` is an empty group. For the check only: never written to a scene or a patch.
+ * F4R: the data of `item` with the script values `patch` merged in: those of a mesh's material in
+ * range (`drivenDataValue`). `item.data` and its `params` are the merge's own copies: changed here.
  */
-export function writableData(item: Item, registry: Materials = sceneRegistry): JsonObject {
+export function drivenMeshData(
+  item: Item,
+  patch: JsonObject,
+  registry: Materials = sceneRegistry,
+): JsonObject {
+  const { data } = item;
+  if (item.type !== 'mesh') return data;
+  if (patch['color'] !== undefined)
+    data['color'] = drivenDataValue(item, ['color'], data['color'], registry) as never;
+  const { params } = patch;
+  const own = data['params'];
+  if (isPlainObject(params) && isPlainObject(own))
+    for (const name in params)
+      if (Object.prototype.hasOwnProperty.call(own, name))
+        own[name] = drivenDataValue(item, ['params', name], own[name], registry);
+  return data;
+}
+
+/**
+ * M1c: the data a script write to `item` is checked against. A `mesh` has the built-in values of its
+ * material here, stored or not, so those have a shape and an absent `params` is an empty group.
+ * F4R: a param of the material's shader has none here: its declaration may change while a script
+ * writes it, and a refused write ends the script. The renderer drops a value that does not fit and
+ * says so once, as for a param that is not declared. For the check only: never written to a scene
+ * or a patch.
+ */
+export function writableData(item: Item): JsonObject {
   const { data } = item;
   if (item.type !== 'mesh' || (data['params'] !== undefined && !isPlainObject(data['params'])))
     return data;
-  const { color, ...builtin } = BUILTIN_MESH_MATERIAL;
-  const declaration = answerOf(data, registry)?.declaration;
-  return {
-    color,
-    ...data,
-    params: {
-      ...builtin,
-      ...(data['params'] as JsonObject | undefined),
-      ...(declaration ? Object.fromEntries(materialParamDefaults(declaration)) : {}),
-    },
-  } as JsonObject;
+  const { color, ...params } = BUILTIN_MESH_MATERIAL;
+  return { color, ...data, params } as JsonObject;
 }
 
 /** Why `d[key]` (the `params` of a `mesh` component) is malformed (shape only), or null. */

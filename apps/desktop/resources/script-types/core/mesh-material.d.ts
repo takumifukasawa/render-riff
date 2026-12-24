@@ -93,23 +93,35 @@ export declare function unstoredDataValue(
   registry?: Materials,
 ): MaterialParamValue | undefined;
 /**
- * M2b-3: what a curve's number becomes as a value of the data field `keys`. An `int` param is
- * rounded to the nearest integer: the material refuses a fraction (`materialParamProblem`), so the
- * mesh would show the material's own value between two keys, and the shader's `int()` cuts
- * 2.999 to 2. The range is not clamped.
+ * F4R: what a value a timeline or a script writes to the data field `keys` becomes: every number in
+ * the range the mesh's material takes there now, each channel by itself (`int`: the nearest whole
+ * one). A stored value out of range is refused (the mesh shows the material's own), which in a
+ * moving value would be a jump. Anything else is `value` itself: a bad shape, NaN, another field.
  */
-export declare const curveDataValue: (
+export declare function drivenDataValue(
   item: Item,
   keys: readonly string[],
-  value: number,
+  value: unknown,
   registry?: Materials,
-) => number;
+): unknown;
 /**
- * M1c: the data a script write to `item` is checked against. A `mesh` has every value of its
- * material here, stored or not, so a value is checked against the shape the material takes and an
- * absent `params` is an empty group. For the check only: never written to a scene or a patch.
+ * F4R: the data of `item` with the script values `patch` merged in: those of a mesh's material in
+ * range (`drivenDataValue`). `item.data` and its `params` are the merge's own copies: changed here.
  */
-export declare function writableData(item: Item, registry?: Materials): JsonObject;
+export declare function drivenMeshData(
+  item: Item,
+  patch: JsonObject,
+  registry?: Materials,
+): JsonObject;
+/**
+ * M1c: the data a script write to `item` is checked against. A `mesh` has the built-in values of its
+ * material here, stored or not, so those have a shape and an absent `params` is an empty group.
+ * F4R: a param of the material's shader has none here: its declaration may change while a script
+ * writes it, and a refused write ends the script. The renderer drops a value that does not fit and
+ * says so once, as for a param that is not declared. For the check only: never written to a scene
+ * or a patch.
+ */
+export declare function writableData(item: Item): JsonObject;
 /** Why `d[key]` (the `params` of a `mesh` component) is malformed (shape only), or null. */
 export declare function meshParamsProblem(d: Record<string, unknown>, key?: string): string | null;
 export {};

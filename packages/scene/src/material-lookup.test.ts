@@ -8,8 +8,10 @@ import {
   createSceneRegistry,
   createTimelineLayer,
   createTimelineStack,
-  curveDataValue,
   declaredMeshParam,
+  drivenDataValue,
+  effective,
+  effectiveEntity,
   effectiveTimeline,
   resolveMaterialValues,
   setTimelineStackLayers,
@@ -109,17 +111,45 @@ describe('unstoredDataValue', () => {
     expect(at('roughness')).toBeUndefined();
   });
 
-  it('a curve value of an int param is rounded; others are not', () => {
-    const at = (name: string, v: number) =>
-      curveDataValue(mesh({ material: 'a' }), ['params', name], v, registry);
-    expect(at('count', 2.999)).toBe(3);
-    expect(at('count', 2.4)).toBe(2);
-    expect(at('width', 2.4)).toBe(2.4);
+  it('F4R: a driven number goes to the nearest value the field takes, each channel by itself', () => {
+    const { registry } = setup({
+      a: answer(
+        {},
+        {
+          doc: null,
+          params: [
+            ...DECLARED.params.filter((p) => p.name !== 'count' && p.name !== 'tint'),
+            param({ name: 'count', type: 'int', default: [3], min: 0.5, max: 4.5 }),
+            param({ name: 'tint', type: 'vec3', default: [0, 0, 0], size: 3, min: -1, max: 2 }),
+            param({ name: 'odd', type: 'float', min: 2, max: 1 }),
+          ],
+        },
+      ),
+    });
+    const at = (v: unknown, ...keys: string[]) =>
+      drivenDataValue(mesh({ material: 'a' }), keys, v, registry);
+    expect(at(2.999, 'params', 'count')).toBe(3);
+    expect([0, 9].map((v) => at(v, 'params', 'count'))).toEqual([1, 4]);
+    expect(at(2.4, 'params', 'width')).toBe(2.4);
+    expect(at([-3, 1.5, 3], 'params', 'tint')).toEqual([-1, 1.5, 2]);
+    expect([-0.1, 0.4, 1.02].map((v) => at(v, 'params', 'roughness'))).toEqual([0, 0.4, 1]);
+    expect(at([-0.01, 7, 0], 'params', 'emissive')).toEqual([0, 7, 0]);
+    expect(at([-1, 0.5, 3], 'color')).toEqual([0, 0.5, 1]);
+    // not for a number that is none, a range that is none, another type, another component
+    expect(at(NaN, 'params', 'roughness')).toBeNaN();
+    expect(at([Infinity, 2, 0], 'color')).toEqual([Infinity, 1, 0]);
+    expect(at(5, 'params', 'odd')).toBe(5);
+    expect(at(true, 'params', 'flip')).toBe(true);
+    expect(at(7, 'params', 'nope')).toBe(7);
+    expect(at('a', 'material')).toBe('a');
+    expect(drivenDataValue({ type: 'light', data: {} }, ['color'], [2, 2, 2], registry)).toEqual([
+      2, 2, 2,
+    ]);
   });
 });
 
 describe('script writes', () => {
-  const { registry } = setup({ a: answer({}) });
+  const { registry, change } = setup({ a: answer({}) });
   const e = testEntity({
     id: 'b',
     name: 'b',
@@ -144,23 +174,66 @@ describe('script writes', () => {
     return o.patch['b']!.components!['m1']!.data;
   };
 
-  it('a declared param takes its own shape only', () => {
+  it('F4R: a value that does not fit the declared param is stored; the packer drops it', () => {
+    // (it must not stop the script when the declaration changes under it)
     expect(write('tint', [1, 2, 3])).toEqual({ params: { tint: [1, 2, 3] } });
-    expect(write('flip', false)).toEqual({ params: { flip: false } });
-    expect(() => write('tint', [1, 2])).toThrow(/params\.tint: must be 3 finite numbers/);
-    expect(() => write('tint', 1)).toThrow(/3 finite numbers/);
-    expect(() => write('width', [1])).toThrow(/a finite number/);
-    expect(() => write('flip', 1)).toThrow(/a boolean/);
+    expect(write('tint', [1, 2])).toEqual({ params: { tint: [1, 2] } });
+    expect(write('tint', 1)).toEqual({ params: { tint: 1 } });
+    expect(write('width', [1])).toEqual({ params: { width: [1] } });
+    expect(write('flip', 1)).toEqual({ params: { flip: 1 } });
+    // never a value of any param
+    for (const v of [NaN, Infinity, [1, NaN], {}, null])
+      expect(() => write('width', v)).toThrow(/params/);
+    // the built-in values keep their shape: no material changes it
+    expect(() => write('roughness', [1])).toThrow(/a finite number/);
+    expect(() => write('emissive', 1)).toThrow(/3 finite numbers/);
   });
 
-  it('the declared shape wins over a stored value that does not fit it', () => {
+  it('F4R: nor does the shape of a stored value count', () => {
     const item = mesh({ material: 'a', params: { tint: 1, roughness: 0.2 } });
-    expect(writableData(item, registry)['params']).toMatchObject({
-      tint: [1, 0.5, 0],
-      roughness: 0.2,
-      width: 0.1,
+    expect(writableData(item)).toMatchObject({
+      color: [0.8, 0.8, 0.8],
+      params: { roughness: 0.5, metallic: 0, emissive: [0, 0, 0] },
     });
-    expect(writableData({ type: 'light', data: {} }, registry)).toEqual({});
+    expect(writableData(item)['params']).not.toHaveProperty('tint');
+    expect(writableData({ type: 'light', data: {} })).toEqual({});
+  });
+
+  it('F4R: what is drawn is in range: a script value is clamped, a stored one is not', () => {
+    const ranged = (max: number) =>
+      answer({}, { doc: null, params: [param({ name: 'width', type: 'float', min: 0, max })] });
+    change('a', ranged(1));
+    const stored = {
+      ...e,
+      components: [mesh({ material: 'a', params: { metallic: 7, roughness: 0.3 } })],
+    };
+    const o = createOverrides();
+    const set = (name: string, v: unknown) =>
+      writeOverride(
+        o,
+        'i1',
+        stored,
+        ['components', 'm1', 'data', 'params', name],
+        v,
+        undefined,
+        registry,
+      );
+    set('roughness', 1.02);
+    set('width', 5);
+    const scene = { version: 8, entities: [stored] } as never;
+    const params = () =>
+      effective(scene, o.patch, registry).entities[0]!.components[0]!.data['params'];
+    expect(params()).toEqual({ metallic: 7, roughness: 1, width: 1 });
+    expect(effectiveEntity(stored, o.patch, registry).components[0]!.data['params']).toEqual(
+      params(),
+    );
+    // the range is the material's of now
+    change('a', ranged(3));
+    expect(params()).toMatchObject({ width: 3 });
+    expect(o.patch['b']!.components!['m1']!.data).toEqual({
+      params: { roughness: 1.02, width: 5 },
+    });
+    change('a', answer({}));
   });
 });
 
@@ -215,5 +288,50 @@ describe('the timeline layer', () => {
     change('a', answer({ tint: [7, 7, 7] }));
     expect(timelineStackRevision(stack, registry)).not.toBe(before);
     expect(params()).toEqual({ tint: [7, 9, 7], count: 4 });
+  });
+
+  it('F4R: a curve past the range stops at it', () => {
+    const { registry } = setup({ a: answer({ roughness: 0.3, emissive: [5, 5, 5] }) });
+    const e = testEntity({
+      id: 'e',
+      name: 'e',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'empty',
+      data: {},
+      components: [mesh({ material: 'a' })],
+    });
+    const at = (name: string, tuple: boolean, size: number) => ({
+      target: 'entity' as const,
+      entity: 'e',
+      field: `components.m1.data.params.${name}`,
+      path: ['components', 'm1', 'data', 'params', name],
+      tuple,
+      size,
+    });
+    const layer = createTimelineLayer();
+    bindTimelineLayer(layer, {
+      fields: [at('roughness', false, 1), at('emissive', true, 3)],
+      activations: [],
+    });
+    const f = (numbers: number[], written: number[]) => ({
+      numbers,
+      written,
+      weights: numbers.map(() => 1),
+      values: numbers.map(() => null),
+    });
+    applyTimelineOutput(layer, {
+      fields: [f([1.02], [1]), f([-0.01, 0, 0], [1, 0, 0])],
+      activations: [],
+      changedFields: [0, 1],
+      changedFieldCount: 2,
+      changedActivations: [],
+      changedActivationCount: 0,
+    });
+    const scene = { version: 8, entities: [e] } as never;
+    expect(
+      effectiveTimeline(scene, layer, registry).entities[0]!.components.find((c) => c.id === 'm1')!
+        .data['params'],
+    ).toEqual({ roughness: 1, emissive: [0, 5, 5] });
   });
 });
