@@ -80,8 +80,7 @@ function MeshValueBox(p: { ctx: EntityRowCtx; name: MeshValueKey; children: Reac
   const path = rolePath(ctx, ...(name === 'color' ? ['color'] : ['params', name]));
   return (
     <OverrideBox
-      // the row (EntityRow) has the Keep button
-      ctx={{ ...ctx, keep: undefined }}
+      ctx={ctx}
       edit={{
         overridden: own ? 'all' : 'none',
         differs: false,
@@ -115,7 +114,7 @@ function MeshValueBox(p: { ctx: EntityRowCtx; name: MeshValueKey; children: Reac
             : { enabled: false, reason: 'This entity already uses the material value' }),
         },
       ]}
-      marker={null}
+      marker={ctx.marker}
     >
       {p.children}
     </OverrideBox>

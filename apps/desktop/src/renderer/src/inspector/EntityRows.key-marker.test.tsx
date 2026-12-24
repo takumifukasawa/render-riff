@@ -125,6 +125,8 @@ describe('key markers on entity rows (0032)', () => {
       ['mesh-emissive', [0, 0, 0]],
       ['mesh-color', [0.8, 0.8, 0.8]],
     ] as const) {
+      // in the row's columns, before the Menu: beside them it would wrap to a second line
+      expect(marker(row)!.nextElementSibling?.className).toContain('rr-override-menu');
       press(marker(row)!);
       expect(clicks.at(-1)).toMatchObject({ action: 'add', shown });
     }

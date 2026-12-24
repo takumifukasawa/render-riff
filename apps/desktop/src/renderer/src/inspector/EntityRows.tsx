@@ -145,6 +145,8 @@ export type EntityRowCtx = {
   keep?: readonly KeepMark[];
   /** SA01: the component item a component section's rows edit (its stable id). */
   componentId?: string;
+  /** M1c: the row's key marker, for a row that places it in its own columns (`OverrideBox`). */
+  marker?: ReactNode;
 };
 
 /**
@@ -1884,10 +1886,21 @@ export function EntityRow(p: {
   // G3-7: the live rows are generated ParamRows with their own labels (no row around them)
   if (p.rowKey === PARTICLES_LIVE_ROW) return <>{renderEntityRow(p.section, p.rowKey, p.ctx)}</>;
   const keepPath = p.ctx.keep ? keepPathOfRow(p.section.entity, p.rowKey, p.ctx.entity) : null;
+  const marker = (
+    <EntityKeyMarker section={p.section} rowKey={p.rowKey} label={p.label} ctx={p.ctx} />
+  );
+  // M1c: a material row has its own columns over the whole width (`OverrideBox`: the marker and
+  // Keep stand before its Menu); outside it they would wrap to a second line
+  if (p.section.entity?.actor === 'mesh' && MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
+    return (
+      <Row label={p.label} rowKey={p.rowKey}>
+        {renderEntityRow(p.section, p.rowKey, { ...p.ctx, marker })}
+      </Row>
+    );
   return (
     <Row label={p.label} rowKey={p.rowKey}>
       {renderEntityRow(p.section, p.rowKey, p.ctx)}
-      <EntityKeyMarker section={p.section} rowKey={p.rowKey} label={p.label} ctx={p.ctx} />
+      {marker}
       {keepPath && <KeepButton ctx={p.ctx} path={keepPath} rowKey={p.rowKey} />}
     </Row>
   );
