@@ -165,6 +165,71 @@ describe('NumberField: the kit contract over vernia-ui', () => {
   });
 });
 
+describe('NumberField: reset (defaultValue + onReset)', () => {
+  const dbl = () => new MouseEvent('dblclick', { bubbles: true, cancelable: true });
+  /** A real double-click: two clicks (the first opens the text), then `dblclick`. */
+  const doubleClick = (f: ReturnType<typeof mount>) => {
+    f.fire(f.el(), pointer('pointerdown', 0));
+    f.fire(f.el(), pointer('pointerup', 0));
+    expect(f.el().tagName).toBe('INPUT');
+    f.fire(f.el(), dbl());
+  };
+  const withReset = (extra: Partial<NumberFieldProps> = {}) => {
+    const onReset = vi.fn();
+    return { onReset, ...mount({ value: 1, defaultValue: 3, onReset, ...extra }) };
+  };
+
+  it('double-click, Backspace and Delete call onReset alone; typing stays closed', () => {
+    const f = withReset();
+    doubleClick(f);
+    expect(f.el().getAttribute('role')).toBe('spinbutton');
+    f.fire(f.el(), key('Backspace'));
+    f.fire(f.el(), key('Delete'));
+    expect(f.onReset).toHaveBeenCalledTimes(3);
+    expect(f.log).toEqual([]);
+  });
+
+  it('an edit that lands on the default is a submit, after a reset too', () => {
+    const f = withReset({ defaultValue: 1.1 });
+    f.fire(f.el(), key('Backspace'));
+    f.fire(f.el(), key('ArrowUp'));
+    expect(f.onReset).toHaveBeenCalledTimes(1);
+    expect(f.log).toEqual(['submit(1.1)']);
+  });
+
+  it('while typing Backspace / Delete are the text’s; a drag is unchanged', () => {
+    const f = withReset();
+    f.fire(f.el(), key('Enter'));
+    f.fire(f.el(), key('Backspace'));
+    f.fire(f.el(), key('Delete'));
+    expect(f.el().tagName).toBe('INPUT');
+    f.fire(f.el(), key('Escape'));
+    f.drag(30);
+    f.fire(f.el(), key('Backspace'));
+    f.fire(f.el(), pointer('pointerup', 30));
+    expect(f.log[0]).toBe('start');
+    expect(f.log.at(-1)).toBe('end');
+    expect(f.onReset).not.toHaveBeenCalled();
+  });
+
+  it('nothing when the value is the default, when disabled, or without a default', () => {
+    for (const extra of [{ defaultValue: 1 }, { disabled: true }, { defaultValue: undefined }]) {
+      const f = withReset(extra);
+      f.fire(f.el(), key('Backspace'));
+      f.fire(f.el(), dbl());
+      expect([f.onReset.mock.calls.length, f.log]).toEqual([0, []]);
+      act(() => root.unmount());
+      root = createRoot(host);
+    }
+  });
+
+  it('without onReset the default is submitted', () => {
+    const f = mount({ value: 1, defaultValue: 3 });
+    f.fire(f.el(), key('Delete'));
+    expect(f.log).toEqual(['submit(3)']);
+  });
+});
+
 describe('NumberField: tip', () => {
   it('shows the tip through the kit Tooltip (data-tip on the wrapper); none without it', () => {
     const { el } = mount({ tip: 'Offset from the origin' });
