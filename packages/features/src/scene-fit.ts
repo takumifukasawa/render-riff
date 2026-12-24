@@ -123,6 +123,8 @@ function entityProblems(
       const f = SYSTEM_FEATURE[s];
       if (f !== undefined && !features.includes(f)) features.push(f);
     }
+    // a mesh is core; the material file it names is not (`slot:surface` = the file's GLSL)
+    if (c.type === 'mesh' && c.data['material'] !== undefined) features.push('mesh.material');
     for (const f of features) {
       const p = featureProblem(profile, f, element, where);
       if (p) out.push(p);

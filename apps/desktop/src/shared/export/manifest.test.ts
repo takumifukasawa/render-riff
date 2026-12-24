@@ -205,6 +205,117 @@ describe('buildExportManifest', () => {
   });
 });
 
+describe('material files (M2e)', () => {
+  const mesh = (name: string, material?: string, over: Record<string, unknown> = {}) =>
+    entity(name, 'mesh', { kind: 'cube', ...(material ? { material } : {}), ...over });
+  /** A project whose `materials/` holds the materials (id -> shader) and the GLSL files `glsl`. */
+  const project = (
+    entities: unknown[],
+    materials: Record<string, string | undefined>,
+    glsl: string[] = [],
+  ) => {
+    const files = [
+      ...Object.keys(materials).map((id) => `materials/${id}.material.json`),
+      ...glsl.map((f) => `materials/${f}`),
+    ];
+    return buildExportManifest(
+      input({
+        scene: { name: 'main', ...fi('scene'), doc: scene(entities) },
+        timelines: new Map(),
+        functionDefaults: {},
+        projectFiles: new Map(files.map((f) => [f, fi(f)])),
+        materials: new Map(
+          Object.entries(materials).map(([id, shader]) => [
+            id,
+            { version: 1, id, ...(shader ? { shader } : {}) },
+          ]),
+        ),
+      }),
+    );
+  };
+  const listed = (m: ReturnType<typeof project>) =>
+    m.entries.filter((e) => e.kind !== 'scene').map((e) => `${e.kind}:${e.path}`);
+
+  it('a named material and its GLSL file, with who uses them; other materials stay out', () => {
+    const m = project(
+      [mesh('Box', 'red'), mesh('Ball', 'red', { enabled: false })],
+      { red: 'tint.glsl', unused: 'x.glsl', default: 'tint.glsl' },
+      ['tint.glsl', 'x.glsl'],
+    );
+    expect(m.ok).toBe(true);
+    expect(listed(m)).toEqual(['material:materials/red.material.json', 'glsl:materials/tint.glsl']);
+    expect(m.entries.map((e) => e.usedBy)).toEqual([
+      ['entity "Box"', 'entity "Ball"'],
+      ['material "red"'],
+      ['export'],
+    ]);
+  });
+
+  it('a mesh that names none takes default when the project has it; without it nothing is missing', () => {
+    const own = project([mesh('Box')], { default: 'a.glsl' }, ['a.glsl']);
+    expect(own.ok).toBe(true);
+    expect(listed(own)).toEqual([
+      'glsl:materials/a.glsl',
+      'material:materials/default.material.json',
+    ]);
+    const none = project([mesh('Box'), mesh('Ball', 'default')], {});
+    expect(none.missing).toEqual([]);
+    expect(none.ok).toBe(true);
+    expect(listed(none)).toEqual([]);
+  });
+
+  it('two materials share one GLSL file; a material without shader is its file only', () => {
+    const m = project(
+      [mesh('A', 'red'), mesh('B', 'blue'), mesh('C', 'plain')],
+      { red: 'tint.glsl', blue: 'tint.glsl', plain: undefined },
+      ['tint.glsl'],
+    );
+    expect(m.ok).toBe(true);
+    expect(listed(m)).toEqual([
+      'material:materials/blue.material.json',
+      'material:materials/plain.material.json',
+      'material:materials/red.material.json',
+      'glsl:materials/tint.glsl',
+    ]);
+    expect(m.entries.find((e) => e.kind === 'glsl')!.usedBy).toEqual([
+      'material "red"',
+      'material "blue"',
+    ]);
+  });
+
+  it('a missing material file and a missing GLSL file are named with what uses them', () => {
+    const m = project([mesh('A', 'gone'), mesh('B', 'red')], { red: 'gone.glsl' });
+    expect(m.ok).toBe(false);
+    expect(m.missing).toEqual([
+      {
+        element: 'entity "A"',
+        path: 'materials/gone.material.json',
+        message: 'file not found in the project',
+      },
+      {
+        element: 'material "red"',
+        path: 'materials/gone.glsl',
+        message: 'file not found in the project',
+      },
+    ]);
+  });
+
+  it('a file that is there but was not parsed is a problem, default included', () => {
+    const files = new Map([['materials/default.material.json', fi('x')]]);
+    const m = buildExportManifest(
+      input({
+        scene: { name: 'main', ...fi('scene'), doc: scene([mesh('A')]) },
+        timelines: new Map(),
+        functionDefaults: {},
+        projectFiles: files,
+      }),
+    );
+    expect(m.missing).toMatchObject([
+      { element: 'entity "A"', path: 'materials/default.material.json' },
+    ]);
+  });
+});
+
 describe('path and secret helpers', () => {
   it('relativePathProblem', () => {
     expect(relativePathProblem('a/b.glsl')).toBeNull();

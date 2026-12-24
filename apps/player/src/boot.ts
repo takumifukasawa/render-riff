@@ -33,6 +33,7 @@ import { createPlayerEditor, type PlayerEditor } from './editor-port';
 import type { FetchLike } from './export-folder';
 import { probeGpu, type GpuLike } from './failures';
 import { wirePlayerFailures } from './failure-wiring';
+import { waitFirstCompile } from './first-compile';
 import { applyFreeLane } from './free-lane';
 import { loadExport, loadManifest, type LoadFailure } from './load-export';
 import { showNoWebGpu } from './no-webgpu';
@@ -91,7 +92,11 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
   if (!loaded.ok) return stop(loaded.error);
   const ex = loaded.loaded;
   const started = new Promise<{ service: EngineService; editor: PlayerEditor }>((resolve) =>
-    showStartScreen(o.root, ex.manifest.scene, () => resolve(start())),
+    showStartScreen(o.root, ex.manifest.scene, () => {
+      const { loaded: ready, ...running } = start();
+      resolve(running);
+      return ready;
+    }),
   );
   function start() {
     const canvas = o.root.ownerDocument.createElement('canvas');
@@ -183,7 +188,7 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
     editor.start();
     // F6-13: the project's acceleration before play (as the app's restore applies it), bounded
     // so a stuck apply never keeps the scene from playing
-    void Promise.race([
+    const freeLane = Promise.race([
       applyFreeLane({
         table: ex.table,
         functionFiles: ex.manifest.functionFiles,
@@ -191,8 +196,18 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
         apply: (id, text) => client.request('function.apply', { id, text }),
       }).catch(() => null),
       new Promise((ok) => setTimeout(ok, FREE_APPLY_WAIT_MS)),
-    ]).then(() => editor.play());
-    return { service, editor };
+    ]);
+    // M2e: the start screen covers the picture until the scene's shaders are there; then play
+    const firstCompile = waitFirstCompile({
+      ready: () => client.request('export.ready', {}),
+      device: acquireDeviceRenderHost(host),
+    });
+    const loaded = Promise.all([freeLane, firstCompile]).then(async () => {
+      editor.play();
+      // the pipelines swap in at a frame boundary
+      for (let i = 0; i < 2; i++) await new Promise((ok) => win.requestAnimationFrame(ok));
+    });
+    return { service, editor, loaded };
   }
   return { view, started };
 }

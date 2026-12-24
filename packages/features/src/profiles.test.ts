@@ -30,6 +30,7 @@ describe('feature catalogue', () => {
       'lighting.deferred',
       'shadows.directional',
       'sdf',
+      'mesh.material',
       'post.bloom',
       'post.tonemap',
       'post.grade',

@@ -119,6 +119,7 @@ function noteResponse(rec: CompileRecord, seq: number, req: CompileRequest, res:
       text: r.wgsl,
       map: r.map,
       ...(res.vfxModule ? { vfxModule: res.vfxModule } : {}),
+      ...(res.result?.material ? { material: res.result.material } : {}),
     },
   };
   const target = targetOf(req);

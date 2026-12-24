@@ -4,7 +4,7 @@
  * given a folder and no problem, writes the folder (`export.run`, File > Export Web Player...).
  *
  * What is written: the project files of the manifest (F6-2: scene, timelines, effect files,
- * function GLSL, SDF maps, LUT, audio) as they are; the shipped effect files and default function
+ * function GLSL, SDF maps, material files, LUT, audio) as they are; the shipped effect files and default function
  * bodies the project lacks (the player reads without a fallback); `shaders.json` (the output's
  * table, F6-3); the scripts as JS (F6-5); the player's build (F6-7: `index.html`, `assets/`,
  * `rr/api/`); and `export.json` last (it lists every other file).
@@ -36,7 +36,16 @@ import {
   sceneFit,
   type FitProblem,
 } from '@render-riff/features';
-import { parseSceneFile, type Scene, type SceneRegistry } from '@render-riff/scene';
+import {
+  MATERIALS_DIR,
+  materialFileName,
+  parseMaterialFile,
+  parseSceneFile,
+  sceneMaterialIds,
+  type MaterialFile,
+  type Scene,
+  type SceneRegistry,
+} from '@render-riff/scene';
 import { parseTimelineFile, type TimelineAsset } from '@render-riff/timeline';
 import {
   EXPORT_MANIFEST_FILE,
@@ -122,7 +131,14 @@ export const withoutExportTmp = (files: readonly string[]): string[] =>
   files.filter((p) => p !== EXPORT_TMP_NAME && !p.startsWith(`${EXPORT_TMP_NAME}/`));
 
 const TIMELINE_RE = /^timelines\/(.+)\.timeline\.json$/;
-const TEXT_KINDS: readonly ExportFileKind[] = ['scene', 'timeline', 'effect', 'glsl', 'sdf-map'];
+const TEXT_KINDS: readonly ExportFileKind[] = [
+  'scene',
+  'timeline',
+  'effect',
+  'glsl',
+  'sdf-map',
+  'material',
+];
 const MB = 1024 * 1024;
 /** Plan "容量と読み込み時間の目標". */
 export const EXPORT_DATA_WARN_BYTES = 1 * MB;
@@ -312,13 +328,23 @@ export async function exportWebPlayer(
   if (!scene) return report;
 
   const timelines = new Map<string, FileInfo & { asset: TimelineAsset }>();
-  const badTimelines = new Map<string, string>();
+  /** Files that are there and do not parse: path -> why. */
+  const badFiles = new Map<string, string>();
   for (const path of listed) {
     const name = TIMELINE_RE.exec(path)?.[1];
     if (name === undefined || name.includes('/')) continue;
     const t = parseTimelineFile(await readTextOnce(path), path);
     if (t.ok) timelines.set(name, { ...bytesInfo(await readOnce(path)), asset: t.timeline });
-    else badTimelines.set(path, t.errors.map((e) => e.message).join('; '));
+    else badFiles.set(path, t.errors.map((e) => e.message).join('; '));
+  }
+  const materials = new Map<string, MaterialFile>();
+  for (const id of sceneMaterialIds(scene.entities)) {
+    const file = materialFileName(id);
+    const path = `${MATERIALS_DIR}/${file}`;
+    if (!project.has(path)) continue;
+    const m = parseMaterialFile(file, await readTextOnce(path));
+    if (m.ok) materials.set(id, m.file);
+    else badFiles.set(path, m.error);
   }
 
   // ---- the manifest (two passes: which files, then their hash / size / text) ------------------
@@ -333,6 +359,7 @@ export async function exportWebPlayer(
       profile: WEBGPU_PLAYER_PROFILE.id,
       scene: { ...sceneInfo, name: info.scene, doc: scene },
       timelines,
+      materials,
       projectFiles,
       builtinEffects,
       functionFiles,
@@ -354,7 +381,7 @@ export async function exportWebPlayer(
   }
   const manifest = input(infos, texts);
   report.problems.missing = manifest.missing.map((m) =>
-    badTimelines.has(m.path) ? { ...m, message: badTimelines.get(m.path)! } : m,
+    badFiles.has(m.path) ? { ...m, message: badFiles.get(m.path)! } : m,
   );
   report.problems.refused = [...manifest.refused];
   report.notes = [...manifest.notes].sort();
