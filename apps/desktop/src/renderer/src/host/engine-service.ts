@@ -660,6 +660,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       })
     : null;
   const unwatchMaterials = materials && watchMaterials(materials);
+  // M2b-3: timelines and script writes ask the same materials as the mesh pass
+  if (materials) appSceneRegistry.materials = materials.source;
   const usedMaterials = () =>
     sceneMaterialIds([...ctx.sceneMirror.scene.entities, ...ctx.sceneMirror.runtime.entities]);
   let slotsScanned = -1;
@@ -1826,6 +1828,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       remote?.dispose();
       unVfxDocs();
       unwatchMaterials?.();
+      if (appSceneRegistry.materials === materials?.source) appSceneRegistry.materials = null;
       if (materials) disposeMaterials(materials);
       setFreeEffectRebuilder(null);
       setFreeLaneRun(null);
