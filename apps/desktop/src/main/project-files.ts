@@ -37,6 +37,7 @@ import { renameProjectFunctionFiles } from './project-function-files';
 import { renameProjectMidiParams } from './project-midi';
 import { commitSceneRewrites, discard, planSceneRewrites } from './project-files-rename';
 import { assertRealInside, projectPath } from './project-root';
+import { allPaths, holdWrites, pathsIn, type ProjectChange, type WriteGate } from './write-gate';
 
 export type FileOpsHost = {
   /** The project folder (projectRoot()). */
@@ -59,6 +60,8 @@ export type FileOpsHost = {
    * scene open. Rename / trash refuse those files and the folders holding them.
    */
   sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
+  /** RQ1: the gate of the app's own saves; Rename / Delete hold it (inside `sceneGuard`). */
+  gate: WriteGate;
   /** G5P4: a Rename moved MIDI slots to a param's new id (the windows are told). */
   midiTargetsChanged?(targets: ProjectMidiTargets): void;
   /** Tests: the move of a staged scene file over its scene (PB06; default `fs.rename`). */
@@ -168,7 +171,11 @@ export async function renameItem(
   if (!isProjectRelPath(path)) throw new Error('invalid project path');
   if (typeof name !== 'string') throw new Error('invalid name');
   if (isProjectFilePath(path)) return fail(RENAME_PROJECT_FILE);
-  return host.sceneGuard((open) => renameUnguarded(host, open, path, name, functions));
+  return host.sceneGuard((open) =>
+    holdWrites(host.gate, allPaths, (changed) =>
+      renameUnguarded(host, open, path, name, functions, changed),
+    ),
+  );
 }
 
 async function renameUnguarded(
@@ -177,6 +184,7 @@ async function renameUnguarded(
   path: string,
   name: string,
   functions: unknown,
+  changed: (c: ProjectChange) => void,
 ): Promise<ProjectRenameResult> {
   const open = openSceneProblem(openScenes, path);
   if (open) return fail(open);
@@ -209,6 +217,7 @@ async function renameUnguarded(
     await discard(plan.staged);
     return fail(errText(e));
   }
+  changed({ kind: 'renamed', item });
   const refs = await commitSceneRewrites(host.root, plan, item, host.commitFile);
   // PB07 (Q130): the fixed functions whose file moved keep using it after a restart
   refs.functionFiles = await renameProjectFunctionFiles(host.root, functions, item);
@@ -234,13 +243,16 @@ export async function trashItems(host: FileOpsHost, paths: unknown): Promise<Pro
     throw new Error('invalid project paths');
   const list = [...new Set(paths as string[])];
   if (list.some((p) => isProjectFilePath(p))) return fail(TRASH_PROJECT_FILE);
-  return host.sceneGuard((open) => trashUnguarded(host, open, list));
+  return host.sceneGuard((open) =>
+    holdWrites(host.gate, pathsIn(list), (changed) => trashUnguarded(host, open, list, changed)),
+  );
 }
 
 async function trashUnguarded(
   host: FileOpsHost,
   openScenes: readonly string[],
   list: string[],
+  changed: (c: ProjectChange) => void,
 ): Promise<ProjectTrashResult> {
   for (const p of list) {
     const open = openSceneProblem(openScenes, p);
@@ -260,6 +272,7 @@ async function trashUnguarded(
     try {
       await host.trash(abs[i]!);
       done.push(top[i]!);
+      changed({ kind: 'trashed', path: top[i]! });
     } catch (e) {
       const moved = done.length > 0 ? ` (moved to the trash: ${done.join(', ')})` : '';
       return fail(`could not move ${top[i]} to the trash: ${errText(e)}${moved}`);

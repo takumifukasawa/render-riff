@@ -13,7 +13,10 @@ import {
 import { dirname } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
 import type { SketchReplaceResult } from '../shared/preload-api';
+import type { RenamedItem } from '../shared/project-rename-refs';
 import { assertRealInside, projectPath } from './project-root';
+import { textAfterRename } from './rename-queued';
+import { changeMark, createWriteGate, goneSince, runWrite, type WriteGate } from './write-gate';
 
 export const SKETCH_FILE = 'acceleration.glsl';
 
@@ -106,9 +109,15 @@ export type SketchFiles = {
   tmpSeq: number;
   readonly root: string;
   readonly debounceMs: number;
+  /** RQ1: no save runs inside a Rename / Delete of the Project panel. */
+  readonly gate: WriteGate;
 };
 
-export function createSketchFiles(root: string, debounceMs = 100): SketchFiles {
+export function createSketchFiles(
+  root: string,
+  debounceMs = 100,
+  gate: WriteGate = createWriteGate(),
+): SketchFiles {
   const self: SketchFiles = {
     lastKnown: new Map<string, string>(),
     watchers: new Map<string, WatchEntry>(),
@@ -119,6 +128,7 @@ export function createSketchFiles(root: string, debounceMs = 100): SketchFiles {
     tmpSeq: 0,
     root,
     debounceMs,
+    gate,
   };
   return self;
 }
@@ -149,6 +159,8 @@ function keySketchFiles(self: SketchFiles, name: string, file: string): string {
  * RX1: a load of a watched file that finds an unreported text does not record it (the check of the
  * edit would then find nothing new and the other listeners would never hear of it): it asks for a
  * check, which reports the text to every listener, or finds it is an own write.
+ *
+ * RQ1: a file that is missing because it was renamed or deleted during the load is not created.
  */
 export async function loadSketchFiles(
   self: SketchFiles,
@@ -157,6 +169,7 @@ export async function loadSketchFiles(
   fallback?: string,
 ): Promise<string> {
   const key = keySketchFiles(self, name, file);
+  const since = changeMark(self.gate);
   let text: string;
   try {
     text = await readCapped(self.root, fileSketchFiles(self, name, file), file);
@@ -165,7 +178,16 @@ export async function loadSketchFiles(
     if (name === 'default' && file === SKETCH_FILE) text = DEFAULT_ACCELERATION;
     else if (fallback !== undefined) text = fallback;
     else throw e;
-    await saveSketchFiles(self, name, text, file); // an own write
+    // an own write
+    await enqueueWrite(
+      self,
+      { name, file, text },
+      (w) => {
+        if (goneSince(self.gate, since, `${name}/${file}`)) throw e;
+        return writeAtomicSketchFiles(self, w.name, w.file, w.text);
+      },
+      false,
+    );
     return text;
   }
   const entry = self.watchers.get(key);
@@ -199,8 +221,8 @@ export function saveSketchFiles(
   text: string,
   file: string = SKETCH_FILE,
 ): Promise<void> {
-  return enqueueWrite(self, name, file, text, async () => {
-    await writeAtomicSketchFiles(self, name, file, text);
+  return enqueueWrite(self, { name, file, text }, async (w) => {
+    await writeAtomicSketchFiles(self, w.name, w.file, w.text);
   });
 }
 
@@ -209,6 +231,8 @@ export function saveSketchFiles(
  * such file). Else nothing is written and the answer has the text the file has now. The comparison
  * runs in the file's write queue, right before the atomic rename; a new file is linked into place,
  * so one that appeared meanwhile is never overwritten.
+ *
+ * RQ1: a call that waited for a rename compares with `expected` as the rename rewrote it.
  */
 export async function replaceSketchFiles(
   self: SketchFiles,
@@ -218,20 +242,29 @@ export async function replaceSketchFiles(
   expected: string | null,
 ): Promise<SketchReplaceResult> {
   let current: string | null = null;
-  const read = () =>
-    readCapped(self.root, fileSketchFiles(self, name, file), file).catch(
+  const read = (w: SketchWrite) =>
+    readCapped(self.root, fileSketchFiles(self, w.name, w.file), w.file).catch(
       (e: NodeJS.ErrnoException) => {
         if (e.code === 'ENOENT') return null;
         throw e;
       },
     );
-  const written = await enqueueWrite(self, name, file, text, async () => {
-    current = await read();
-    if (current !== expected) return false;
-    if (await writeAtomicSketchFiles(self, name, file, text, expected === null)) return true;
-    current = await read();
-    return false;
-  });
+  const written = await enqueueWrite(
+    self,
+    { name, file, text },
+    async (w, renamed) => {
+      const was =
+        renamed && expected !== null
+          ? textAfterRename(`${name}/${file}`, expected, renamed)
+          : expected;
+      current = await read(w);
+      if (current !== was) return false;
+      if (await writeAtomicSketchFiles(self, w.name, w.file, w.text, was === null)) return true;
+      current = await read(w);
+      return false;
+    },
+    expected !== null,
+  );
   if (written) return { ok: true };
   // the check of the outside edit may have been skipped while this call was in the queue
   const entry = self.watchers.get(keySketchFiles(self, name, file));
@@ -239,20 +272,56 @@ export async function replaceSketchFiles(
   return { ok: false, current };
 }
 
-/** Run `write` after the file's earlier writes; one that answers false wrote nothing. */
+type SketchWrite = { name: string; file: string; text: string };
+
+/**
+ * Run `write` after the file's earlier writes; one that answers false wrote nothing. RQ1: asked
+ * during a Rename / Delete it waits for the end of it, and `write` gets the name and the text the
+ * rename makes of them (`follow: false`: a new file, written as asked).
+ */
 function enqueueWrite<R extends boolean | void>(
   self: SketchFiles,
-  name: string,
-  file: string,
-  text: string,
-  write: () => Promise<R>,
+  asked: SketchWrite,
+  write: (w: SketchWrite, renamed: RenamedItem | null) => Promise<R>,
+  follow = true,
 ): Promise<R> {
-  let key: string;
+  const path = `${asked.name}/${asked.file}`;
   try {
-    key = keySketchFiles(self, name, file);
+    keySketchFiles(self, asked.name, asked.file);
   } catch (e) {
     return Promise.reject(e instanceof Error ? e : new Error(String(e)));
   }
+  return runWrite(
+    self.gate,
+    path,
+    ({ path: now, renamed }) => {
+      const w = renamed ? renamedWrite(asked, now, renamed) : asked;
+      // Not what the caller knows it wrote: told to the listeners like an outside edit
+      const altered = now !== path || w.text !== asked.text;
+      return queueWrite(self, w, altered, () => write(w, renamed));
+    },
+    follow,
+  );
+}
+
+/** `asked` after the rename it waited for; throws when its file has no name a sketch file may have. */
+function renamedWrite(asked: SketchWrite, now: string, item: RenamedItem): SketchWrite {
+  const path = `${asked.name}/${asked.file}`;
+  const [name = '', file = '', ...rest] = now.split('/');
+  if (now !== path && (rest.length > 0 || !NAME_RE.test(name) || !SKETCH_FILE_RE.test(file)))
+    throw new Error(
+      `${path} was renamed to ${now} meanwhile, which the app cannot save: not saved`,
+    );
+  return { name, file, text: textAfterRename(path, asked.text, item) };
+}
+
+function queueWrite<R extends boolean | void>(
+  self: SketchFiles,
+  { name, file, text }: SketchWrite,
+  altered: boolean,
+  write: () => Promise<R>,
+): Promise<R> {
+  const key = keySketchFiles(self, name, file);
   self.writes.set(key, (self.writes.get(key) ?? 0) + 1);
   const prev = self.writeQueue.get(key) ?? Promise.resolve();
   const run = prev
@@ -260,6 +329,11 @@ function enqueueWrite<R extends boolean | void>(
     .then(async () => {
       const done = await write();
       if (done === false) return done;
+      if (altered) {
+        const entry = self.watchers.get(key);
+        if (entry) scheduleCheckSketchFiles(self, entry, name, file);
+        return done;
+      }
       // Only after the rename: the watcher echo of this write is then recognised.
       self.lastKnown.set(key, text);
       for (const f of self.written) f(name, file, text);

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
 import { CHANNELS } from '../shared/channels';
 import type { TimelineSnapshot, TimelineWriteResult } from '../shared/timeline-files';
 import { registerSenderRole } from './ipc-guard';
+import { createWriteGate, holdWrites } from './write-gate';
 
 /**
  * TB2 (decision 0029 §2): `timeline:save` / `timeline:create` through main. Real handlers and role
@@ -37,6 +38,7 @@ vi.mock('electron', () => ({
   },
 }));
 
+const gate = createWriteGate();
 const root = mkdtempSync(join(tmpdir(), 'rr-timeline-save-'));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fire = () => watchCbs.forEach((cb) => cb('change', `a${TIMELINE_FILE_SUFFIX}`));
@@ -65,7 +67,7 @@ beforeAll(async () => {
   process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173';
   mkdirSync(join(root, 'timelines'));
   const { registerTimelineIpc } = await import('./timeline-ipc');
-  const ipc = registerTimelineIpc(() => root);
+  const ipc = registerTimelineIpc(() => root, gate);
   // as main/index.ts: only editor windows are watched (TB3: the output gets nothing from main)
   ipc.watchFor(editor.win as never);
   ipc.watchFor(other.win as never);
@@ -153,4 +155,27 @@ describe('timeline:save / timeline:create (TB2)', () => {
     appEvents.get('will-quit')!({ preventDefault: again });
     expect(again).not.toHaveBeenCalled();
   });
+});
+
+it('RQ1: a save asked during the rename of its file goes to the new name, its window is told', async () => {
+  const at = (name: string) => join(root, 'timelines', `${name}${TIMELINE_FILE_SUFFIX}`);
+  await call(CHANNELS.timelineSave, editor.webContents, { name: 'old', text: text(3) });
+  const before = editor.sent.length;
+  let save: unknown;
+  await holdWrites(
+    gate,
+    () => true,
+    async (changed) => {
+      save = call(CHANNELS.timelineSave, editor.webContents, { name: 'old', text: text(4) });
+      await sleep(30);
+      expect(readFileSync(at('old'), 'utf8')).toBe(text(3));
+      renameSync(at('old'), at('new'));
+      const file = (n: string) => `timelines/${n}${TIMELINE_FILE_SUFFIX}`;
+      changed({ kind: 'renamed', item: { from: file('old'), to: file('new') } });
+    },
+  );
+  await save;
+  expect(readFileSync(at('new'), 'utf8')).toBe(text(4));
+  expect(existsSync(at('old'))).toBe(false);
+  expect(editor.sent.length).toBeGreaterThan(before);
 });

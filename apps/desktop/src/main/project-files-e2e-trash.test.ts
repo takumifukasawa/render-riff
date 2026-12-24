@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createWriteGate } from './write-gate';
 
 const m = vi.hoisted(() => ({
   packaged: false,
@@ -61,7 +62,7 @@ afterEach(() => {
 });
 const host = async () => {
   const { fileOpsHost } = await import('./project-files-ipc');
-  return fileOpsHost('/nowhere/recordings', (fn) => fn([]) as never);
+  return fileOpsHost('/nowhere/recordings', (fn) => fn([]) as never, createWriteGate());
 };
 
 describe('the e2e trash folder (MD1)', () => {

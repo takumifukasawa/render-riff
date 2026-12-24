@@ -18,9 +18,10 @@ import {
   readSceneFile,
   resolveOpenScene,
   scenePath,
-  writeSceneFile,
 } from './scene-file';
+import { createSceneSaves, sceneSaved, saveScene } from './scene-save';
 import { projectStatePath, readProjectViewState, writeProjectViewState } from './scene-state';
+import type { WriteGate } from './write-gate';
 
 function assertSceneName(name: unknown): asserts name is string {
   if (!isSceneName(name)) throw new Error('invalid scene name');
@@ -43,8 +44,8 @@ export type SceneIpc = {
   sceneGuard<T>(fn: (openScenes: readonly string[]) => Promise<T>): Promise<T>;
 };
 
-export function registerSceneIpc(root: () => string): SceneIpc {
-  const queues = new Map<string, Promise<unknown>>();
+export function registerSceneIpc(root: () => string, gate: WriteGate): SceneIpc {
+  const saves = createSceneSaves(root, gate);
   const guard = createOpenSceneGuard();
   // RV01: this project's last-good only (another project's scene is never a fallback here)
   const lastGood = async () => readLastGood(await lastGoodFile(app.getPath('userData'), root()));
@@ -62,7 +63,7 @@ export function registerSceneIpc(root: () => string): SceneIpc {
       // scene main served once the read resolves
       return loadOpenSceneGuard(guard, name, async () => {
         // a load waits for the saves already queued for that file
-        await (queues.get(path) ?? Promise.resolve()).catch(() => {});
+        await sceneSaved(saves, path);
         await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
         // P401: a v3 file gets a Post Process Volume holding the post values the app had
         return readSceneFile(path, name, lastGoodScene(name), undefined, async () => ({
@@ -79,19 +80,7 @@ export function registerSceneIpc(root: () => string): SceneIpc {
       assertSceneName(name);
       const v = validateScene(scene); // before the disk is touched
       if (!v.ok) throw new Error(`invalid scene: ${v.problem}`);
-      const path = scenePath(root(), name);
-      const next = (queues.get(path) ?? Promise.resolve())
-        .catch(() => {})
-        .then(async () => {
-          await assertRealInside(root(), path); // RV01: a linked scenes/ may not lead out
-          await writeSceneFile(path, v.scene);
-        });
-      queues.set(path, next);
-      void next.then(
-        () => queues.get(path) === next && queues.delete(path),
-        () => queues.get(path) === next && queues.delete(path),
-      );
-      return next;
+      return saveScene(saves, name, v.scene);
     },
     ['editor'],
   );

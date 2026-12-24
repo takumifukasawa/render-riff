@@ -9,6 +9,7 @@ import {
 } from '@render-riff/features';
 import { CHANNELS } from '../shared/channels';
 import { registerSenderRole } from './ipc-guard';
+import { createWriteGate } from './write-gate';
 
 /**
  * PB02 file-operation IPC: editor-only (the output window is refused at the channel), validated
@@ -62,12 +63,14 @@ beforeAll(async () => {
   registerSenderRole(output, 'output');
   const { registerProjectFilesIpc } = await import('./project-files-ipc');
   const { registerSceneIpc } = await import('./scene-ipc');
+  const gate = createWriteGate(); // RQ1: one for all, as in main/index.ts
   // PB04 / PF01: the open scene comes from the real scene IPC, as in main/index.ts
-  const sceneIpc = registerSceneIpc(() => root);
+  const sceneIpc = registerSceneIpc(() => root, gate);
   registerProjectFilesIpc(
     () => join(userData, 'recordings'),
     (fn) => sceneIpc.sceneGuard(fn),
     () => {},
+    gate,
   );
 });
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
@@ -168,5 +171,21 @@ describe('project file channels (PB02)', () => {
       reason: expect.stringMatching(/open in the editor/),
     });
     expect(existsSync(join(root, 'scenes', 'b.scene.json'))).toBe(true);
+  });
+
+  it('RQ1: loads, saves and a Rename asked together all end, in either order', async () => {
+    const open = (await call(CHANNELS.sceneLoad, editor, 'main')) as { scene: unknown };
+    const save = (name: string) => call(CHANNELS.sceneSave, editor, name, open.scene);
+    const load = (name: string) => call(CHANNELS.sceneLoad, editor, name);
+    await save('q');
+    const files = (from: string, to: string) =>
+      call(CHANNELS.projectFilesRename, editor, `scenes/${from}.scene.json`, `${to}.scene.json`);
+    const [, , first] = await Promise.all([save('q'), load('main'), files('q', 'r'), save('main')]);
+    expect(first).toMatchObject({ ok: true });
+    const [second] = await Promise.all([files('r', 's'), save('r'), load('main'), save('main')]);
+    expect(second).toMatchObject({ ok: true });
+    expect(existsSync(join(root, 'scenes', 's.scene.json'))).toBe(true);
+    for (const old of ['q', 'r'])
+      expect(existsSync(join(root, 'scenes', `${old}.scene.json`))).toBe(false);
   });
 });

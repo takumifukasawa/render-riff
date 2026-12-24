@@ -56,6 +56,7 @@ import { pushRemoteLayout, registerRemoteLayoutIpc } from './remote-layout-ipc';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
 import { pushMidiTargets, registerMidiTargetsIpc } from './midi-targets-ipc';
 import { registerProjectFilesIpc } from './project-files-ipc';
+import { createWriteGate } from './write-gate';
 import { registerChromeIpc, watchMaximized } from './chrome-ipc';
 import {
   readRecentProjects,
@@ -113,7 +114,9 @@ registerScriptScheme();
 registerAudioScheme();
 // PJ01: every project-file IPC below is rooted at projectRoot() (main/project.ts)
 const projectOpened = openProjectAtStart();
-const sketchIpc = registerSketchIpc();
+// RQ1: one gate for every IPC that saves project files and for the Project panel's Rename / Delete
+const writeGate = createWriteGate();
+const sketchIpc = registerSketchIpc(writeGate);
 registerPlacementIpc(
   () => placer,
   // OUT2: Start output / Play Standalone / a placement show re-create a closed output window
@@ -146,8 +149,8 @@ installQuitHold(
       .then(() => uiLayoutIpc.settled()),
   { timeoutMs: LAYOUT_FLUSH_TIMEOUT_MS },
 );
-const sceneIpc = registerSceneIpc(projectRoot);
-const timelineIpc = registerTimelineIpc(projectRoot); // TL07
+const sceneIpc = registerSceneIpc(projectRoot, writeGate);
+const timelineIpc = registerTimelineIpc(projectRoot, writeGate); // TL07
 // F5-4: remote.json (iPhone layout); consumers (F5-3b / F5-7) read `.get()` and subscribe via onChange
 // F5-3b: the output window reads it over IPC and gets every change
 const remoteLayout = createRemoteLayoutHost({
@@ -178,6 +181,7 @@ registerProjectFilesIpc(
   recordingsDir,
   (fn) => sceneIpc.sceneGuard(fn),
   (targets) => pushMidiTargets([live('editor'), live('output')], targets),
+  writeGate,
 );
 // UI04: the editor's designed title bar (caption buttons, in-window menu) on Windows / Linux
 registerChromeIpc();

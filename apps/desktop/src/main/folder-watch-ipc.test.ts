@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHANNELS } from '../shared/channels';
 import type { FolderChange } from '../shared/preload-api';
 import { MAX_WATCHED_PAIRS_PER_RENDERER } from './sketch-watch-limits';
+import { createWriteGate } from './write-gate';
 
 /** G5P3a: the folder watch over the real handlers (fake `ipcMain`, a real project folder). */
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
@@ -57,7 +58,7 @@ beforeAll(async () => {
   process.env['RENDER_RIFF_SKETCH_ROOT'] = project;
   for (const d of ['materials', 'post', 'vfx']) mkdirSync(join(project, d), { recursive: true });
   const { registerSketchIpc } = await import('./sketch-files-ipc');
-  registerSketchIpc();
+  registerSketchIpc(createWriteGate());
 });
 afterAll(() => {
   quit();
