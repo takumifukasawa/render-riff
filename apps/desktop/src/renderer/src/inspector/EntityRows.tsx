@@ -529,12 +529,9 @@ function SdfMapRow({ ctx }: { ctx: EntityRowCtx }) {
   );
 }
 
+/** The CSS of an sRGB colour, 0..1 a channel (a linear one goes through `colorView`). */
 export function colorCss(c: readonly number[]): string {
-  // linear -> sRGB for the swatch
-  const enc = (v: number) => {
-    const x = Math.min(1, Math.max(0, v));
-    return Math.round((x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255);
-  };
+  const enc = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
   // token-exempt: a swatch colour computed from the value (data, not look)
   return `rgb(${enc(c[0] ?? 0)} ${enc(c[1] ?? 0)} ${enc(c[2] ?? 0)})`;
 }

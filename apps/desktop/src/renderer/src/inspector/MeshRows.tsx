@@ -19,6 +19,7 @@ import {
   MAX_EMISSIVE_INTENSITY,
   meshMaterialId,
   meshParamProblem,
+  nearestParamNumber,
   resolveMeshMaterial,
   type JsonObject,
   type MaterialParam,
@@ -52,6 +53,7 @@ import {
   EMISSIVE_INTENSITY_TIP,
   EMISSIVE_SCALE,
   EMISSIVE_TIP,
+  fieldRange,
   fitColour,
   isColourParam,
   materialOfMesh,
@@ -292,8 +294,7 @@ function ParamField({ ctx, param }: { ctx: EntityRowCtx; param: MaterialParam })
   const path = rolePath(ctx, 'params', name);
   const testId = `inspector-mesh-param-${name}`;
   const value = valuesOf(ctx).user?.get(name);
-  const min = param.min ?? undefined;
-  const max = param.max ?? undefined;
+  const { min, max } = fieldRange(param);
   if (type === 'bool')
     return (
       <Toggle
@@ -353,10 +354,7 @@ function ParamField({ ctx, param }: { ctx: EntityRowCtx; param: MaterialParam })
         ctx={ctx}
         path={path}
         value={Number(value)}
-        encode={(v) => {
-          const fit = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
-          return type === 'int' ? Math.round(fit) : fit;
-        }}
+        encode={(v) => nearestParamNumber(param, v)}
         target={() => paramTarget(ctx, name)}
         min={min}
         max={max}

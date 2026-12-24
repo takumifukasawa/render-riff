@@ -36,7 +36,7 @@ import {
 import { keyRefId, type GestureClip } from './gesture-refs';
 import { drawCycleDividers, GHOST_ALPHA } from './lane-draw';
 import { rulerTicks, tickToX, xToTick } from './view-model-time';
-import { channelLabel, isColorPropCurve } from './view-model-rows';
+import { channelLabel, isColourCurve } from './view-model-rows';
 
 /** Keys nearer than this (px) to the last drawn one on a curve are not drawn again (a selected key always is). */
 export const CURVE_KEY_MIN_PX = 2;
@@ -109,7 +109,13 @@ export function curveLabelOf(
   if (!color && track?.kind === 'property') {
     const curve = curveInstances(asset, c)[0]?.curve;
     color =
-      !!curve && isColorPropCurve(curve as { component?: string; property?: string }, registry);
+      !!curve &&
+      isColourCurve(
+        track.id,
+        curve as { component?: string; property?: string },
+        colorParams,
+        registry,
+      );
   }
   const letter = channelLabel(c.channel, color);
   if (c.prop == null) return letter;

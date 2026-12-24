@@ -47,6 +47,7 @@ const PARAMS: ShaderApiParam[] = [
   { name: 'tint', type: 'vec4', default: [1, 1, 1, 1], doc: '' },
   { name: 'flip', type: 'bool', default: false, doc: '' },
   { name: 'glow', type: 'vec3', default: [2, 0, 0], min: 0, max: 4, ui: 'color', doc: 'Glow.' },
+  { name: 'steps', type: 'int', default: 2, min: 1.4, max: 3.5, doc: '' },
   { name: 'shift', type: 'vec3', default: [0, 0, 0], min: -1, max: 1, ui: 'color', doc: '' },
 ];
 const REPORT: MaterialsReport = { files: ['wash.glsl'], materials: [], project: ['wash', 'veil'] };
@@ -130,7 +131,7 @@ describe('what the screen shows', () => {
     expect(rows.map((r) => r.getAttribute('data-row'))).toEqual(
       [
         ...['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'],
-        ...['width', 'tint', 'flip', 'glow', 'shift', 'old'],
+        ...['width', 'tint', 'flip', 'glow', 'steps', 'shift', 'old'],
       ].map((n) => `material-${n}`),
     );
     expect(now('material-roughness')).toBe(0.3);
@@ -139,6 +140,12 @@ describe('what the screen shows', () => {
     const dim = (n: string) =>
       host.querySelector(`[data-row="material-${n}"] [data-default]`) !== null;
     expect([dim('roughness'), dim('width')]).toEqual([false, true]);
+  });
+
+  it('S2: the swatches of Colour show the sRGB values as they are, live and in the file', () => {
+    setLive('color', [0.5, 0, 1]);
+    const css = [...host.querySelectorAll<HTMLElement>('[data-row="material-color"] .rr-swatch')];
+    expect(css.map((e) => e.style.background)).toEqual(['rgb(128, 0, 255)', 'rgb(204, 204, 204)']);
   });
 
   it('a live value that differs is what the field shows, with the file value beside it', () => {
@@ -198,6 +205,17 @@ describe('edits', () => {
     expect(fake.out.live['material.wash.tint_z']).toBe(tint[2]);
   });
 
+  it('S3: an int whose range has fractional ends stops at the whole numbers inside it', async () => {
+    const dragged = async (to: number) => {
+      drag('material-param-steps', to);
+      fire('material-param-steps', pointer('pointerup', to));
+      await settle();
+      return fake.out.files['wash']!.values!['steps'];
+    };
+    expect(await dragged(-4000)).toBe(3);
+    expect(await dragged(4000)).toBe(2);
+  });
+
   it('the first value of a file without `values`; a bool', async () => {
     act(() => selectMaterial(getAppSelection(), 'veil'));
     await settle();
@@ -219,6 +237,47 @@ describe('edits', () => {
     expect(fake.out.labels).toEqual(['Reset roughness']);
     expect(now('material-roughness')).toBe(0.5);
     expect(reset('metallic').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  describe('S8: a live value a knob moved', () => {
+    const item = (row: string, id: string) => {
+      act(() => el(`material-${row}-menu`).click());
+      return el(id);
+    };
+    const run = (row: string, id: string) => {
+      const e = item(row, id);
+      act(() => e.click());
+    };
+    const off = (e: HTMLElement) => e.getAttribute('aria-disabled') === 'true';
+
+    it('is saved as one undo step', async () => {
+      setLive('roughness', 0.8);
+      run('roughness', 'material-value-save-live');
+      await settle();
+      tick();
+      expect(fake.out.files['wash']!.values).toEqual({ roughness: 0.8, old: 4 });
+      expect(fake.out.labels).toEqual(['Set roughness']);
+      expect(el('material-roughness-live')).toBeNull();
+    });
+
+    it('goes back to the value of the file, or its default, and writes no file', async () => {
+      setLive('metallic', 0.8);
+      run('metallic', 'material-value-back');
+      await settle();
+      expect(fake.out.sent).toEqual([{ id: 'material.wash.metallic', value: 0 }]);
+      expect(now('material-metallic')).toBe(0); // before the next tick too
+      expect(el('material-metallic-live')).toBeNull();
+      setLive('tint_y', 0.5);
+      run('param-tint', 'material-value-back');
+      await settle();
+      expect(fake.out.live['material.wash.tint_y']).toBe(1);
+      expect(fake.out.labels).toEqual([]);
+    });
+
+    it('both are off while the live value is the one of the file', () => {
+      expect(off(item('roughness', 'material-value-save-live'))).toBe(true);
+      expect(off(el('material-value-back'))).toBe(true);
+    });
   });
 
   it('a value a timeline holds is named and cannot be edited', async () => {
@@ -319,6 +378,16 @@ describe('M3e2: colours and the emissive intensity', () => {
 });
 
 describe('states', () => {
+  it('S7: says that a material over the limit of the scene is not drawn', () => {
+    const info = (id: string) => ({ id, state: 'ok' as const, problem: null, shader: null });
+    const others = Array.from({ length: 16 }, (_, i) => ({ ...info(`m${i}`), values: {} }));
+    expect(el('material-over-limit')).toBeNull();
+    render('wash', { ...REPORT, materials: others });
+    expect(el('material-over-limit').textContent).toMatch(/Not drawn.*more than 16/);
+    render('wash', { ...REPORT, materials: [...others.slice(1), { ...info('wash'), values: {} }] });
+    expect(el('material-over-limit')).toBeNull();
+  });
+
   it('no output, then back; loading', async () => {
     act(() => link(false));
     expect(el('material-unlinked').textContent).toMatch(/Output not running/);

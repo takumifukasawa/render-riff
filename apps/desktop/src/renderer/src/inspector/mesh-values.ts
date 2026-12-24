@@ -51,6 +51,13 @@ export function meshParamTip(p: MaterialParam): string {
     .join('\n');
 }
 
+/** The ends of the param's range as its number field takes them: whole numbers for an `int`. */
+export function fieldRange(p: MaterialParam): { min?: number; max?: number } {
+  const end = (v: number | null, whole: (v: number) => number) =>
+    v === null ? undefined : p.type === 'int' ? whole(v) : v;
+  return { min: end(p.min, Math.ceil), max: end(p.max, Math.floor) };
+}
+
 /**
  * M3e2: a declared param edited as a colour (hex + scale, linear values): the vec3 marked
  * `"ui": "color"`. The field writes channels from 0 to 1 at scale 1, so a range that begins above or

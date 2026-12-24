@@ -111,7 +111,7 @@ export type RowsInput = {
   director?: TimelineBindingSource;
   /** Declared param ids from the output (null = not known yet: no param problems). */
   declaredParams: ReadonlySet<string> | null;
-  /** Ids of the declared params whose type is `color` (channels r / g / b / a, never by name). */
+  /** The colours (channels r g b a), never by name: param ids and mesh curves (colour-curves.ts). */
   colorParams?: ReadonlySet<string> | null;
   /** Where component prop kinds come from (default: the app-wide `sceneRegistry`). */
   registry?: SceneRegistry;
@@ -139,6 +139,20 @@ export function isColorPropCurve(
   const type = hash < 0 ? c.component : c.component.slice(0, hash);
   return animatableProp(registry, { type }, c.property)?.color === true;
 }
+
+/** A property curve in the set `colorParams` (a param id has no `/`). */
+export const colourCurveKey = (trackId: string, component: string, property: string): string =>
+  `${trackId}/${component}/${property}`;
+
+/** `isColorPropCurve`, or a mesh's curve in the set (colour-curves.ts `meshColourCurves`). */
+export const isColourCurve = (
+  trackId: string,
+  c: { component?: string; property?: string },
+  colorParams: ReadonlySet<string> | null | undefined,
+  registry?: SceneRegistry,
+): boolean =>
+  isColorPropCurve(c, registry) ||
+  !!colorParams?.has(colourCurveKey(trackId, c.component ?? '', c.property ?? ''));
 
 /** The label of a channel row / curve letter: x y z w, or r g b a for a colour value. */
 export const channelLabel = (c: number | undefined, color = false): string =>
@@ -361,7 +375,7 @@ export function curveRowLabel(
   const label = propInfo(curve, registry).label;
   return curve.channel === undefined
     ? label
-    : `${label} ${channelLabel(curve.channel, isColorPropCurve(curve, registry))}`;
+    : `${label} ${channelLabel(curve.channel, isColourCurve(track.id, curve, colorParams, registry))}`;
 }
 
 /** Build the row tree (roots in first-appearance order of the bindings / params). */
@@ -515,7 +529,7 @@ export function buildRows(input: RowsInput): Row[] {
               ch = makeRow(
                 `${pid}/ch:${curve.channel}`,
                 'channel',
-                channelLabel(curve.channel, isColorPropCurve(curve, registry)),
+                channelLabel(curve.channel, isColourCurve(t.id, curve, colorParams, registry)),
                 p.row.problem,
                 t.id,
               );

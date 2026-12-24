@@ -41,6 +41,14 @@ const stripes: MaterialInfo = {
     ],
   },
 };
+const fractional: MaterialInfo = {
+  ...stripes,
+  values: { steps: 2 },
+  declaration: {
+    doc: null,
+    params: [param({ name: 'steps', type: 'int', default: [2], min: 1.4, max: 3.5 })],
+  },
+};
 
 let tell: (r: MaterialsReport) => void;
 let host: HTMLDivElement;
@@ -229,6 +237,30 @@ describe('the rows of a mesh with a material file', () => {
       expect(hex()).toBeNull();
       expect(shown('inspector-mesh-param-glow-x')).toBe(-0.5);
     });
+  });
+
+  it('S3: an int whose range has fractional ends stops at the whole numbers inside it', () => {
+    open({ material: 'stripes' }, { materials: [fractional] });
+    const dragged = (dx: number) => {
+      for (const [type, x] of [
+        ['pointerdown', 0],
+        ['pointermove', dx],
+        ['pointerup', dx],
+      ] as const)
+        act(() => {
+          const e = new MouseEvent(type, { bubbles: true, clientX: x, button: 0 });
+          el('inspector-mesh-param-steps').dispatchEvent(Object.assign(e, { pointerId: 1 }));
+        });
+      render();
+      return data()['params'];
+    };
+    expect(dragged(4000)).toEqual({ steps: 3 });
+    expect(dragged(-4000)).toEqual({ steps: 2 });
+  });
+
+  it('S2: the Colour swatch shows the sRGB value as it is', () => {
+    open({ material: 'stripes', color: [0.5, 0, 1] });
+    expect(el('inspector-mesh-swatch').style.background).toBe('rgb(128, 0, 255)');
   });
 
   it('a value the material does not take is kept and marked with the reason', () => {

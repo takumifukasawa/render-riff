@@ -20,6 +20,9 @@ export function vfxTargetOf(id: string): { entity: string; param: string } | nul
   return dot < 0 ? null : { entity: id.slice(4, dot), param: id.slice(dot + 1) };
 }
 
+/** A live param of a project file: `material.<id>.<param>` or `post.<id>.<param>`. */
+export const isFileParam = (id: string): boolean => /^(material|post)\./.test(id);
+
 export function midiTargetsForLanes<L extends MidiLane>(
   targets: readonly (string | null)[],
   lanes: readonly L[],

@@ -12,6 +12,7 @@ import {
   type PropMeta,
   type SceneRegistry,
 } from '@render-riff/scene';
+import { isColourParam } from '../inspector/mesh-values';
 
 export type AnimatableProp = {
   readonly key: string;
@@ -42,7 +43,7 @@ const ofParam = (p: MaterialParam): AnimatableProp => ({
   key: `params.${p.name}`,
   label: p.name,
   channels: p.type === 'bool' ? null : p.size === 1 ? 0 : p.size,
-  color: false,
+  color: isColourParam(p),
 });
 
 /** The props of component `item`. Without `data` (only its type is known) no declared param. */
