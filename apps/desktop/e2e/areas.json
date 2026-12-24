@@ -749,7 +749,12 @@
         "scripts/usage-map.mjs",
         "apps/desktop/src/renderer/src/kit/Gallery.tsx"
       ],
-      "specs": ["design-ref.spec.ts", "design-stable.spec.ts", "kit-gallery.spec.ts"]
+      "specs": [
+        "design-ref.spec.ts",
+        "design-stable.spec.ts",
+        "kit-gallery.spec.ts",
+        "ud1-capture.spec.ts"
+      ]
     },
     {
       "name": "look",

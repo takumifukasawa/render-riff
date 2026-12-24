@@ -1,0 +1,12 @@
+/* A (conservative): 2 px between rows (20 px pitch, was 22), 4 px (was 8) above and below a section's rows. */
+:root {
+  --vj-gap-row: var(--vj-space-0);
+  --vj-pad-section: var(--vj-space-1);
+}
+/* rows grouped in a wrapper (a Particles entity's live rows) stand 0 px apart today: one pitch for all */
+.rr-section-body > div:has(> .rr-field),
+.rr-section-body .rr-color-channels:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vj-gap-row);
+}

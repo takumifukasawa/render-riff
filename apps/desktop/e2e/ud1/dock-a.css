@@ -1,0 +1,8 @@
+/* A (conservative): dock tabs 22 px, header 32 px, tab text 11 px like every other text. */
+:root {
+  --vj-size-tab: 22px;
+  --vj-size-header: 32px;
+}
+.rr-dock {
+  --dv-tabs-and-actions-container-font-size: var(--vj-text-size);
+}
