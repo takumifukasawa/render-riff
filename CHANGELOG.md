@@ -161,6 +161,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Fixed
 
+- `rr-mcp --call` (S2a): a result over 64 KB arrives whole when stdout is a pipe (`| jq`, `| python3`); before, macOS cut it at about 64 KB. A reader that closes early (`| head`) ends the command without a stack trace.
 - GLSL errors that only WebGPU reports in a built-in call (`smoothstep` with equal edges, `ldexp` overflow) underline the call itself instead of the enclosing `vec3(...)` (SC1).
 - Files edited outside the app (RX1): a window that read a shader or effect file right after an outside edit could keep the other windows from hearing of the edit; every outside edit is now reported to all of them, also one made while the file was being opened. A VFX module file that was already broken when its effect was read for the first time is reported in the Console (nothing was said before), and fixing it rebuilds the lanes.
 - Web player export (RX1): `export.run` and File > Export Web Player... wait until the output says every shader of the Stage 3 view is compiled or has failed, also when the view was already open (it was guessed from a short quiet time). The player no longer says `Shader slot/fieldUpdate (field/field) is not in the export` when `field/fieldUpdate.glsl` arrives after the first frame: it asked for the default field shader before it had read the project's.
