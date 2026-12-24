@@ -171,15 +171,16 @@ const pathOf = (self: { family: { folder: string } }, file: string) =>
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function conflict(
-  self: { family: { api: string; folder: string } },
+/** The refusal of an edit whose file is not the one it was made from (`now`: its text, null = gone). */
+export function docConflict(
+  { api, folder }: { api: string; folder: string },
   file: string,
   now: string | null,
 ) {
   const what = now === null ? 'was deleted' : 'changed';
   return createApiError(
     'busy',
-    `${pathOf(self, file)} ${what} outside the app during this call: nothing was written over it; read it again (${self.family.api}.get) and repeat the edit`,
+    `${folder}/${file} ${what} outside the app during this call: nothing was written over it; read it again (${api}.get) and repeat the edit`,
     { reason: 'conflict', path: ['name'] },
   );
 }
@@ -412,7 +413,7 @@ async function save<T>(
   const name = family.fileOf(d.name);
   const text = family.serialize(file);
   const r = await deps.sketch.replace(family.folder, name, text, d.text);
-  if (!r.ok) throw conflict(self, name, r.current);
+  if (!r.ok) throw docConflict(self.family, name, r.current);
   commit();
   d.text = text;
   d.file = file;

@@ -68,6 +68,7 @@ export function setupCompiler() {
   if (!app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1') {
     (globalThis as Record<string, unknown>)['__renderRiffCompilerHost'] = host;
   }
-  app.on('before-quit', () => host.dispose());
+  // not `before-quit`: that quit may still be cancelled (MS1)
+  app.on('will-quit', () => host.dispose());
   return { compile: host.compile, wasmEntry };
 }

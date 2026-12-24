@@ -1,5 +1,15 @@
 import './crash-guard-boot';
-import { app, BrowserWindow, ipcMain, Menu, MessageChannelMain, screen, session } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  MessageChannelMain,
+  powerMonitor,
+  screen,
+  session,
+  type BaseWindow,
+} from 'electron';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,6 +30,7 @@ import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
 import { guardedOn, registerSenderRole } from './ipc-guard';
+import { rendererDevUrl } from './renderer-dev-url';
 import {
   createPortLinker,
   createReloadGuard,
@@ -42,12 +53,13 @@ import { registerLastGoodIpc } from './last-good-ipc';
 import { registerSessionValuesIpc } from './session-values-ipc';
 import { registerSketchIpc } from './sketch-files-ipc';
 import { apiEndpointEnabled, createNavigationTracker } from 'app-mcp-bridge/host';
-import { openProjectAtStart, projectRoot, sampleDir } from './project';
+import { openProjectAtStart, projectRoot, sampleDir, setQuitForSwitch } from './project';
 import { projectPath } from './project-root';
 import { checkSampleProjectDir } from './project-new';
 import { registerUiLayoutIpc } from './ui-layout-ipc';
 import { answerEditorAsk, askEditor, createEditorAsker, editorAskerGone } from './editor-ask';
-import { installQuitHold } from './quit-hold';
+import { createQuitGate, installQuitHold } from './quit-hold';
+import { asksUnsaved, createLeaveAsk, createSystemEnd, guardClose } from './leave-ask';
 import { EXPORT_GATHER_TIMEOUT_MS } from '../shared/api/methods-export';
 import { createExportHost, registerExportIpc } from './export/export-host';
 import { registerSceneIpc } from './scene-ipc';
@@ -144,10 +156,30 @@ guardedOn(ipcMain, CHANNELS.editorAnswer, (role, answer) => {
   if (role === 'editor') answerEditorAsk(editorAsker, answer);
 });
 const LAYOUT_FLUSH_TIMEOUT_MS = 1000;
+// MS1: unsaved shader text is asked about before a quit, a reload and a close of the editor. The
+// question comes first: every job that holds a quit is installed on `quitGate`, not on the app
+const leaveAsk = createLeaveAsk({
+  asker: editorAsker,
+  timeoutMs: LAYOUT_FLUSH_TIMEOUT_MS,
+  show: () => {
+    const w = live('editor');
+    if (!w || isBackgroundMode(process.env)) return; // nothing may come to the front
+    if (w.isMinimized()) w.restore();
+    w.show();
+  },
+});
+const unsavedAsked = asksUnsaved(process.env, app.isPackaged);
+const systemEnd = createSystemEnd(); // a shutdown / logout is never blocked by a question
+const quitGate = createQuitGate(
+  app,
+  (asking) => leaveAsk('quit', asking),
+  () => !unsavedAsked || systemEnd.ends(),
+);
+setQuitForSwitch(quitGate.quitNow); // the switch asked already
 // MD1: a layout change inside the save's debounce is written before the app quits; an editor that
 // is closed is not waited for, one that hangs for a second at most
 installQuitHold(
-  app,
+  quitGate,
   () =>
     askEditor(editorAsker, 'layout.flush', LAYOUT_FLUSH_TIMEOUT_MS)
       .catch(() => undefined)
@@ -159,7 +191,7 @@ const sceneIpc = registerSceneIpc(projectRoot, writeGate);
 // page sends while it closes is waited for once more
 const SCENE_QUIT_WAIT_MS = 5000;
 installQuitHold(
-  app,
+  quitGate,
   () =>
     askEditor(editorAsker, 'scene.flush', LAYOUT_FLUSH_TIMEOUT_MS)
       .catch(() => undefined)
@@ -192,7 +224,9 @@ registerPlaySettingsIpc(() => live('output')); // CA4: the output gets the A/V o
 // PJ02: File > New / Open / Open Recent and the first-start picker (the menu is rebuilt when the recent list changes)
 registerProjectIpc(() => recentChanged());
 // F6-8: the web player export (File > Export Web Player..., API export.check / export.run)
-const exportHost = createExportHost(projectRoot);
+const exportHost = createExportHost(projectRoot, {
+  scriptsDenied: async () => (await scriptSafety?.denied()) ?? false,
+});
 registerExportIpc(exportHost, projectRoot, () =>
   askEditor(editorAsker, 'export.shadersNow', EXPORT_GATHER_TIMEOUT_MS),
 );
@@ -359,7 +393,7 @@ function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {})
     externalApi?.windowGone(role);
     if (wins[role] === win) wins[role] = null;
   });
-  const url = process.env['ELECTRON_RENDERER_URL'];
+  const url = rendererDevUrl();
   // the editor page makes room for the system buttons of the merged title bar (U11)
   const titlebar = output ? 'none' : editorFrame.kind;
   // UI01: RENDER_RIFF_KIT_GALLERY=1 (unpackaged only) shows the kit gallery in the editor window
@@ -409,21 +443,26 @@ function createOutputWindow(): void {
   installMonitorWindows(win, process.env, displayBounds);
   capture?.attachWindow(win);
   const shot = shotOptionsFrom(process.env, app.isPackaged);
-  if (shot) installDevScreenshot(win, shot, () => app.quit());
+  if (shot) installDevScreenshot(win, shot, quitGate.quitNow);
   const timed = timedShotsFrom(process.env, app.isPackaged);
-  if (timed) installTimedShots(win, timed, () => app.quit());
+  if (timed) installTimedShots(win, timed, quitGate.quitNow);
   // `npm run measure`: persist the renderer's result line and quit (inert unless the env is set).
   // Ignored in packaged builds (the environment must not be able to make the app write files).
   // The measured applies run on the output side (engine service), so its console carries the line.
   const measureOut = app.isPackaged ? undefined : process.env['RENDER_RIFF_MEASURE_OUT'];
   if (measureOut) {
-    const onLine = createMeasureWriter(measureOut, () => app.quit());
+    const onLine = createMeasureWriter(measureOut, quitGate.quitNow);
     win.webContents.on('console-message', (e) => onLine(e.message));
   }
 }
 
 function createEditorWindow(): void {
   const win = createAppWindow('editor');
+  guardClose(win, {
+    ask: () => leaveAsk('close'),
+    passes: () => !unsavedAsked || quitGate.passed() || systemEnd.ends(),
+  });
+  win.on('query-session-end', systemEnd.note); // Windows: it closes the windows without a quit
   watchMaximized(win);
   // the editor shows the sketch files (external-change pushes) and the capture status
   sketchIpc.watchFor(win);
@@ -505,6 +544,15 @@ function recentChanged(): void {
   );
 }
 
+/** View > Reload / Force Reload of the focused window; the editor asks about unsaved text first. */
+async function reloadWindow(win: BaseWindow | undefined, ignoreCache: boolean): Promise<void> {
+  if (!(win instanceof BrowserWindow)) return;
+  if (win === live('editor') && unsavedAsked && !(await leaveAsk('reload'))) return;
+  if (win.isDestroyed()) return;
+  if (ignoreCache) win.webContents.reloadIgnoringCache();
+  else win.webContents.reload();
+}
+
 /** (Re)build the application menu; File > Open Recent reads projects.json each time. */
 function installMenu(): void {
   Menu.setApplicationMenu(
@@ -535,6 +583,7 @@ function installMenu(): void {
           onRunScripts: () => void scriptSafety?.resume(),
         },
         moduleGate.inactive,
+        (win, ignoreCache) => void reloadWindow(win, ignoreCache),
       ),
     ),
   );
@@ -584,9 +633,17 @@ void app.whenReady().then(async () => {
     return;
   }
   installMenu();
+  // MS1: neither the end of the system session nor a signal (Ctrl+C in the terminal, a script that
+  // stops the app) waits for an answer; a second signal ends the process at once
+  powerMonitor.on('shutdown', () => {
+    systemEnd.note();
+    if (quitGate.pending()) quitGate.quitNow();
+  });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+    process.once(signal, quitGate.quitNow);
   recentChanged(); // RV01: the menu's Open Recent fills in once the folders are probed
-  installMidiPermission(session.defaultSession, process.env['ELECTRON_RENDERER_URL']);
-  capture = setupCapture();
+  installMidiPermission(session.defaultSession, rendererDevUrl());
+  capture = setupCapture(quitGate);
   // decision 0042: the project's modules decide the iPhone utility, the panels and Window > Panels
   onModuleGateChange(moduleGate, (inactive) => {
     capture?.setEnabled(!inactive.includes(IPHONE_MODULE));

@@ -89,6 +89,15 @@ export async function projectInfo(): Promise<ProjectInfo> {
 /** e2e builds only (the same gate as main's compiler hook): the test sees the switch, nothing exits. */
 const e2e = () => !app.isPackaged && process.env['RENDER_RIFF_E2E'] === '1';
 
+/**
+ * MS1: how a switch quits. The editor asked about unsaved shader text before it switched, so main
+ * sets the quit that does not ask again (index.ts).
+ */
+let quitForSwitch: () => void = () => app.quit();
+export function setQuitForSwitch(quit: () => void): void {
+  quitForSwitch = quit;
+}
+
 /** RV01: one switch at a time; none at all once the app is quitting into the new project. */
 const gate = createSwitchGate();
 
@@ -111,7 +120,7 @@ function switchTo(folder: string): Promise<void> {
         return;
       }
       gate.relaunching = true;
-      relaunchViaQuit(app);
+      relaunchViaQuit({ relaunch: () => app.relaunch(), quit: quitForSwitch });
     },
   });
 }

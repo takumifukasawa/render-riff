@@ -248,6 +248,33 @@ describe('exportWebPlayer: check', () => {
     expect(bad.problems.scripts[0]).toMatchObject({ element: 'scripts/bad.ts:1' });
   });
 
+  it('MS1: scripts the user declined stop it with one line that names the menu item', async () => {
+    const s = setup();
+    for (const modules of [s.deps.modules, () => null]) {
+      const deps = { ...s.deps, modules, scriptsDenied: async () => true };
+      const r = await exportWebPlayer(deps, info(), OUT);
+      expect(r.ok).toBe(false);
+      expect(r.problems.scripts).toHaveLength(1);
+      expect(r.problems.scripts[0]!.message).toMatch(
+        /not trusted.*File > Run Project Scripts\.\.\./,
+      );
+    }
+    const asBefore = await exportWebPlayer(
+      { ...s.deps, scriptsDenied: async () => false },
+      info(),
+      null,
+    );
+    expect(asBefore.problems.scripts).toEqual([]);
+    // no scripts: nothing was declined
+    for (const p of [...s.data.keys()]) if (p.startsWith(`${PROJECT}/scripts/`)) s.data.delete(p);
+    const none = await exportWebPlayer(
+      { ...s.deps, scriptsDenied: async () => true },
+      info(),
+      null,
+    );
+    expect(none.problems.scripts).toEqual([]);
+  });
+
   it('scripts that were never loaded, a missing player build and a player collision stop it', async () => {
     const s = setup();
     const r = await exportWebPlayer({ ...s.deps, modules: () => null }, info(), null);

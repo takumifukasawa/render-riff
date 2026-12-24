@@ -9,6 +9,7 @@ import { createScriptGate, readTrustStore, setTrust, type ScriptGate } from './s
 /** SB06: `scripts:status` (main's half of `scripts.status`) and `scripts:open`, editor only. */
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
     on: () => {},

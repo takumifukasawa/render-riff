@@ -18,6 +18,7 @@ import {
   type ProjectChoice,
   type ProjectImportAnswer,
 } from '../../../shared/project-switch';
+import { unsavedCodeQuestion } from './leave-unsaved';
 
 export type SwitchPrepDeps = {
   playing(): boolean;
@@ -56,11 +57,8 @@ export async function prepareProjectSwitch(d: SwitchPrepDeps): Promise<boolean> 
   if (!saved && !(await askLoss(d))) return false;
   const code = d.unsavedCode();
   if (code.length > 0) {
-    const ok = await d.ask(
-      `Unsaved shader edits (${code.join(', ')}) will be lost when the project switches. Switch anyway?`,
-      'Switch anyway',
-    );
-    if (!ok) return false;
+    const q = unsavedCodeQuestion(code, 'the project switches', 'Switch');
+    if (!(await d.ask(q.message, q.ok))) return false;
   }
   // PF04: an edit made while the flush's write or a question was open is saved now, before main
   // switches (a pagehide flush stays the backstop for one made during this last round trip)

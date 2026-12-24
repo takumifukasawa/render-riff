@@ -30,8 +30,11 @@
  *
  * SB05: File > Run Project Scripts... acts in main (scripts-ipc.ts `resume`): asks for trust when
  * the project's scripts are not trusted, clears a watchdog / crash-loop stop, loads them again.
+ *
+ * MS1: View > Reload / Force Reload are items of our own, not Electron's roles: the editor window
+ * asks first when it has unsaved shader text (main/leave-ask.ts).
  */
-import type { MenuItemConstructorOptions } from 'electron';
+import type { BaseWindow, MenuItemConstructorOptions } from 'electron';
 import { PANELS, panelAvailable, type PanelId } from '../shared/panels';
 import {
   EXPORT_MENU_COMMAND,
@@ -61,6 +64,8 @@ export const SCENE_OPEN_ITEM_ID = 'scene-open';
 export const EXPORT_WEB_ITEM_ID = 'export-web-player';
 /** SB05: File > Run Project Scripts... (trust them if not yet, clear a watchdog / breaker stop). */
 export const SCRIPTS_RUN_ITEM_ID = 'scripts-run';
+export const RELOAD_ITEM_ID = 'view-reload';
+export const FORCE_RELOAD_ITEM_ID = 'view-force-reload';
 
 /** File > project items: the recent list and what a click does (main/index.ts wires these). */
 export type ProjectMenu = {
@@ -164,6 +169,8 @@ export function buildMenuTemplate(
   },
   /** Decision 0042: the modules that are off; their panels are not in Window > Panels. */
   inactiveModules: readonly string[] = [],
+  /** View > Reload / Force Reload of the focused window. */
+  onReload: (win: BaseWindow | undefined, ignoreCache: boolean) => void = () => {},
 ): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions = {
     label: 'View',
@@ -176,8 +183,18 @@ export function buildMenuTemplate(
         click: onToggleStage3,
       },
       { type: 'separator' },
-      { role: 'reload' },
-      { role: 'forceReload' },
+      {
+        id: RELOAD_ITEM_ID,
+        label: 'Reload',
+        accelerator: 'CmdOrCtrl+R',
+        click: (_item, win) => onReload(win, false),
+      },
+      {
+        id: FORCE_RELOAD_ITEM_ID,
+        label: 'Force Reload',
+        accelerator: 'Shift+CmdOrCtrl+R',
+        click: (_item, win) => onReload(win, true),
+      },
       { role: 'toggleDevTools' },
       { type: 'separator' },
       { role: 'togglefullscreen' },

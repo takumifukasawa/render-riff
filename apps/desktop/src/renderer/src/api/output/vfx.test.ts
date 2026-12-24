@@ -41,6 +41,12 @@ function setup(opts: { compile?: boolean; files?: [string, string][] } = {}) {
       save: async (_dir, text, file) => {
         disk.set(file!, text);
       },
+      replace: async (_dir, file, text, expected) => {
+        const current = disk.get(file) ?? null;
+        if (current !== expected) return { ok: false, current };
+        disk.set(file, text);
+        return { ok: true };
+      },
     },
     rebuild: async () => [{ lane: 'a', revision: ++rev, status: 'applied' }],
     lanesOf: () => ['a'],

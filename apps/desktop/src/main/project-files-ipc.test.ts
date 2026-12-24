@@ -18,8 +18,11 @@ import { createWriteGate } from './write-gate';
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
 const userData = mkdtempSync(join(tmpdir(), 'rr-pb02-ipc-'));
 const root = join(userData, 'sketches');
-const shell = { trashItem: vi.fn(async () => {}), showItemInFolder: vi.fn() };
-const clipboard = { writeText: vi.fn() };
+const shell = vi.hoisted(() => ({
+  trashItem: vi.fn(async () => {}),
+  showItemInFolder: vi.fn(),
+}));
+const clipboard = vi.hoisted(() => ({ writeText: vi.fn() }));
 
 vi.mock('electron', () => ({
   ipcMain: {

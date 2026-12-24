@@ -15,6 +15,7 @@ import { createScriptGate, readTrustStore } from './script-safety';
 const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
     on: () => {},

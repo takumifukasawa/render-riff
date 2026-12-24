@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AppRole } from '../shared/app-windows';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
+import { rendererDevUrl } from './renderer-dev-url';
 
 /** Where the app's own page lives (dev server URL, or the packaged renderer file). */
 export function trustedOrigins(): { devUrl: string | undefined; rendererFileUrl: string } {
   return {
-    devUrl: process.env['ELECTRON_RENDERER_URL'],
+    devUrl: rendererDevUrl(),
     rendererFileUrl: pathToFileURL(join(import.meta.dirname, '../renderer/index.html')).href,
   };
 }

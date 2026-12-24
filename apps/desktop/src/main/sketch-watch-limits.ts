@@ -12,8 +12,10 @@ const EFFECT_FILE_SUFFIX = '.vfx.json';
 const VFX_DIR = 'vfx';
 /** The user post passes (plan post-passes.md: up to 34 files). */
 const POST_DIR = 'post';
+/** The SDF maps: their slots are used again, so a window reads more than 16 over time (MS1). */
+const SDF_DIR = 'sdf';
 /** Folders whose files count toward the per-renderer cap only. */
-const UNCAPPED_DIRS: ReadonlySet<string> = new Set([VFX_DIR, MATERIALS_DIR, POST_DIR]);
+const UNCAPPED_DIRS: ReadonlySet<string> = new Set([VFX_DIR, MATERIALS_DIR, POST_DIR, SDF_DIR]);
 
 /** Max distinct watched (name, file) pairs per renderer. */
 export const MAX_WATCHED_PAIRS_PER_RENDERER = 64;

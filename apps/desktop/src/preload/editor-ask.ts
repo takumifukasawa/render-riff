@@ -1,6 +1,12 @@
 import type { IpcRenderer, IpcRendererEvent } from 'electron';
 import { CHANNELS } from '../shared/channels';
-import { isEditorAsk, type EditorAnswer, type EditorAskKind } from '../shared/editor-ask';
+import {
+  isEditorAsk,
+  type EditorAnswer,
+  type EditorAskKind,
+  type LeaveKind,
+} from '../shared/editor-ask';
+import type { UnsavedApi } from '../shared/preload-api';
 
 export type EditorAsks = {
   /** The page's handler of `kind` (one at a time, the last one given); returns stop. */
@@ -31,3 +37,14 @@ export function createEditorAsks(ipc: Pick<IpcRenderer, 'on' | 'send'>): EditorA
     },
   };
 }
+
+const LEAVES: readonly LeaveKind[] = ['quit', 'reload', 'close'];
+
+/** MS1: the page's side of `unsaved.*`. */
+export const createUnsavedApi = (asks: EditorAsks): UnsavedApi => ({
+  onList: (get) => asks.handle('unsaved.list', get),
+  onAsk: (ask) => {
+    const offs = LEAVES.map((kind) => asks.handle(`unsaved.${kind}`, () => ask(kind)));
+    return () => offs.forEach((off) => off());
+  },
+});

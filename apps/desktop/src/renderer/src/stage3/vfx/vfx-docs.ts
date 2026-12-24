@@ -13,6 +13,10 @@
  * to the answer of the rebuild, so the file always holds the document. Each finished change bumps
  * `rev` and notifies the subscribers once with the effect's name (`subscribeVfxDocs`); the last
  * rebuild result of a document is kept (`VfxDoc.build`).
+ *
+ * MS1: an edit is saved with a compare (`sketch.replace`) against the text last read or written
+ * (`VfxDoc.text`). When the file has another one, nothing is written: that text is taken over as an
+ * outside change and the edit is refused, as for materials and post passes (`docConflict`).
  */
 import {
   EFFECT_FILE_SUFFIX,
@@ -53,8 +57,9 @@ import {
 } from '@render-riff/timeline';
 import type { VfxSampleResult } from '../../../../shared/api/methods-vfx';
 import { createApiError } from '../../../../shared/api/protocol';
+import { docConflict } from '../../api/output/folder-docs';
 import type { LaneSampleRequest } from './lane-sample';
-import type { SketchApi } from '../../../../shared/preload-api';
+import type { SketchApi, SketchReplaceResult } from '../../../../shared/preload-api';
 import { effectUsesModuleFile, type EffectModulesLoader } from './module-files';
 
 /** One lane's rebuild after an edit (`revision` = the lane's rebuild revision). */
@@ -64,7 +69,7 @@ export type VfxLaneRebuild =
   | { lane: string; revision: number; status: 'failed'; errors: string[] };
 
 export type VfxDocsDeps = {
-  sketch: Pick<SketchApi, 'load' | 'save' | 'list'>;
+  sketch: Pick<SketchApi, 'load' | 'save' | 'replace' | 'list'>;
   /**
    * Run `def` on every lane of effect `effectId` (also the definition new lanes of it start
    * from); resolves once each lane runs it (or failed). [] = no lane runs it.
@@ -109,6 +114,8 @@ export type VfxDocChange = { name: string; rev: number };
 
 export type VfxDoc = {
   readonly name: string;
+  /** MS1: the file's text as last read or written, valid or not (null: not read). */
+  text: string | null;
   /** The last valid document (null: the file never validated in this session). */
   history: DocHistory | null;
   /** The file's problems when it does not validate (else []). */
@@ -175,7 +182,7 @@ const fileOf = (name: string): string => effectFileName(name);
 function docOf(self: VfxDocs, name: string): VfxDoc {
   let d = self.files.get(name);
   if (!d) {
-    d = { name, history: null, problems: [], modules: new Map(), build: null };
+    d = { name, text: null, history: null, problems: [], modules: new Map(), build: null };
     self.files.set(name, d);
   }
   return d;
@@ -210,6 +217,7 @@ async function takeText(
   text: string,
 ): Promise<{ def: EffectDef; modules: CustomModules } | null> {
   const d = docOf(self, name);
+  d.text = text;
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -462,8 +470,10 @@ async function writeAndRebuild(
   modules: CustomModules,
   commit: () => void,
 ): Promise<{ result: Omit<VfxApplyResult, 'opCount'>; build: VfxDocBuild }> {
+  const file = fileOf(name);
+  let saved: SketchReplaceResult;
   try {
-    await self.deps.sketch.save(VFX_EFFECTS_DIR, text, fileOf(name));
+    saved = await self.deps.sketch.replace(VFX_EFFECTS_DIR, file, text, docOf(self, name).text);
   } catch (e) {
     self.deps.log(
       'warn',
@@ -471,9 +481,14 @@ async function writeAndRebuild(
     );
     throw e;
   }
+  if (!saved.ok) {
+    await takeOutside(self, name, saved.current);
+    throw docConflict({ api: 'vfx', folder: VFX_EFFECTS_DIR }, file, saved.current);
+  }
   const lost = editWarnings(self, name, def, modules);
   commit();
   const d = docOf(self, name);
+  d.text = text;
   d.modules = modules;
   d.problems = []; // G-R1 F4: the file now holds a valid document
   // a dropped override gets its Console line from the lane it belongs to (`warnDroppedOverrides`)
@@ -662,13 +677,50 @@ async function rebuildAfterChange(
   return rebuilt;
 }
 
+/**
+ * MS1: `text` is what effect `name`'s file holds after a change this module did not make (null: the
+ * file is gone, and so is the document). Runs inside the effect's queue; reports the change. Null:
+ * no valid effect, the lanes keep running.
+ */
+async function takeOutside(
+  self: VfxDocs,
+  name: string,
+  text: string | null,
+): Promise<VfxLaneRebuild[] | null> {
+  if (text === null) {
+    self.files.delete(name);
+    changed(self, name);
+    return null;
+  }
+  const taken = await takeText(self, name, text);
+  if (!taken) {
+    self.deps.log(
+      'warn',
+      `[vfx] ${self.files.get(name)!.problems.join('\n')}\n(the lanes of ${name} keep running)`,
+    );
+    changed(self, name);
+    return null;
+  }
+  const rebuilt = await rebuildAfterChange(self, name, fileOf(name), taken.def, taken.modules);
+  changed(self, name);
+  return rebuilt;
+}
+
 /** A module file's text that replaces the saved one while checking (an editor apply, G2a-2). */
 export type ModuleOverride = { file: string; text: string };
 
-/** The JSON of effect `name`'s file as it is now (null: no such file, or not JSON). */
-async function fileDocOf(self: VfxDocs, name: string): Promise<unknown> {
+/** The text of effect `name`'s file now (null: it cannot be read). */
+const fileTextOf = (self: VfxDocs, name: string): Promise<string | null> =>
+  self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)).catch(() => null);
+
+/** Effect `name`'s file as it is now and its JSON (null: no such file, or not JSON). */
+async function fileDocOf(
+  self: VfxDocs,
+  name: string,
+): Promise<{ text: string; doc: unknown } | null> {
   try {
-    return JSON.parse(await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
+    const text = await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name));
+    return { text, doc: JSON.parse(text) };
   } catch {
     return null;
   }
@@ -693,10 +745,10 @@ async function recheckModuleUsers(
   let users = 0;
   for (const d of [...self.files.values()]) {
     const unread = d.history ? null : await fileDocOf(self, d.name);
-    if (!effectUsesModuleFile(d.history?.doc ?? unread, file)) continue;
+    if (!effectUsesModuleFile(d.history?.doc ?? unread?.doc, file)) continue;
     users++;
     await serial(self, d.name, async () => {
-      const doc = d.history?.doc ?? unread; // the document after the effect's earlier edits
+      const doc = d.history?.doc ?? unread?.doc; // the document after the effect's earlier edits
       const r = await checkWithModules(self, d.name, doc, override);
       if (!r.ok) {
         d.problems = r.errors;
@@ -710,7 +762,10 @@ async function recheckModuleUsers(
       }
       d.problems = [];
       d.modules = r.modules;
-      d.history ??= createDocHistory({ doc });
+      if (!d.history) {
+        d.history = createDocHistory({ doc });
+        d.text = unread?.text ?? null;
+      }
       const rebuilt = await rebuildAfterChange(self, d.name, file, r.def, r.modules);
       for (const f of rebuilt) if (f.status === 'failed') errors.push(...f.errors);
       out.push(...rebuilt);
@@ -752,19 +807,13 @@ export async function vfxFileChanged(
   if (file.endsWith('.glsl')) return moduleFileChanged(self, file);
   const name = effectIdOfFile(file);
   if (name === null) return null;
+  const known = self.files.get(name)?.text;
   return serial(self, name, async () => {
-    const taken = await takeText(self, name, text);
-    if (!taken) {
-      self.deps.log(
-        'warn',
-        `[vfx] ${self.files.get(name)!.problems.join('\n')}\n(the lanes of ${name} keep running)`,
-      );
-      changed(self, name);
-      return null;
-    }
-    const rebuilt = await rebuildAfterChange(self, name, file, taken.def, taken.modules);
-    changed(self, name);
-    return rebuilt;
+    // MS1: an edit that was under way wrote the file since the report: what it holds now counts
+    const now =
+      self.files.get(name)?.text === known ? text : ((await fileTextOf(self, name)) ?? text);
+    if (self.files.get(name)?.text === now) return []; // taken over already
+    return takeOutside(self, name, now);
   });
 }
 

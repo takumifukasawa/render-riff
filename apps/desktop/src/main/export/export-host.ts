@@ -75,6 +75,8 @@ export type ExportHostDeps = {
   userDataDir: () => string;
   playerDir: () => string;
   functionFiles: (projectDir: string) => Promise<FunctionFiles>;
+  /** MS1: whether the user declined the open project's scripts (scripts-ipc.ts `denied`). */
+  scriptsDenied: () => Promise<boolean>;
 };
 
 const appHostDeps = (): ExportHostDeps => ({
@@ -88,6 +90,7 @@ const appHostDeps = (): ExportHostDeps => ({
       env: process.env,
     }),
   functionFiles: readProjectFunctionFiles,
+  scriptsDenied: async () => false,
 });
 
 export function createExportHost(
@@ -117,6 +120,7 @@ export function createExportHost(
             registry: mainSceneRegistry,
             functionFiles: () => functionFiles,
             modules: lastScriptModulesInfo,
+            scriptsDenied: h.scriptsDenied,
             // the picker's check for every folder, the API's too (real path, name, links)
             checkDir: (d) => checkExportTarget(d, { projectDir, userDataDir }),
             ...(opts.shadersNow ? { shadersNow: opts.shadersNow } : {}),

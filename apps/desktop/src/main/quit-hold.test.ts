@@ -1,7 +1,7 @@
 // MD1: the quit waits for the editor's last layout save. One hold is covered through
 // capture-quit.test.ts; here: two holds together (capture + layout), as in the running app.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installQuitHold, type QuitApp } from './quit-hold';
+import { createQuitGate, installQuitHold, type QuitApp } from './quit-hold';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -76,5 +76,76 @@ describe('a hold after the windows closed (SV1)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(r.s.passed).toBe(1);
     expect(idle).not.toHaveBeenCalled();
+  });
+});
+
+describe('the question before the holds (MS1)', () => {
+  function gated(skip = () => false) {
+    const r = rig();
+    const answers: ((go: boolean) => void)[] = [];
+    const ask = vi.fn((asking: () => void) => {
+      asking();
+      return new Promise<boolean>((res) => answers.push(res));
+    });
+    const gate = createQuitGate(r.app, ask, skip);
+    const job = vi.fn(async () => undefined);
+    installQuitHold(gate, job, { timeoutMs: 1000 });
+    return { ...r, gate, ask, job, answers };
+  }
+  const tick = () => vi.advanceTimersByTimeAsync(0);
+
+  it('no: the app stays and nothing was flushed; the next quit asks again; yes: flushed once, then it quits', async () => {
+    const r = gated();
+    r.app.quit();
+    await tick();
+    r.answers[0]!(false);
+    await tick();
+    expect([r.s.passed, r.job.mock.calls.length]).toEqual([0, 0]);
+    r.app.quit();
+    await tick();
+    expect(r.ask).toHaveBeenCalledTimes(2);
+    r.answers[1]!(true);
+    await tick();
+    expect([r.s.passed, r.job.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('a second quit while the question is open goes on; the late answer changes nothing', async () => {
+    const r = gated();
+    r.app.quit();
+    await tick();
+    r.app.quit();
+    r.answers[0]!(false);
+    await tick();
+    expect([r.s.passed, r.job.mock.calls.length, r.gate.passed()]).toEqual([1, 1, true]);
+  });
+
+  it('a second quit before the editor answered whether there is something to ask is the same one', async () => {
+    const r = rig();
+    let done!: (go: boolean) => void;
+    const ask = vi.fn(() => new Promise<boolean>((res) => (done = res)));
+    createQuitGate(r.app, ask);
+    r.app.quit();
+    r.app.quit();
+    expect([r.s.passed, ask.mock.calls.length]).toEqual([0, 1]);
+    done(true);
+    await tick();
+    expect(r.s.passed).toBe(1);
+  });
+
+  it('a failed question, a skipped one and `quitNow` do not hold the app', async () => {
+    const failed = rig();
+    createQuitGate(failed.app, () => Promise.reject(new Error('gone')));
+    failed.app.quit();
+    await tick();
+    expect(failed.s.passed).toBe(1);
+    const skipped = gated(() => true);
+    skipped.app.quit();
+    await tick();
+    expect([skipped.s.passed, skipped.ask.mock.calls.length]).toEqual([1, 0]);
+    const now = gated();
+    now.app.quit(); // also with the question open
+    now.gate.quitNow();
+    await tick();
+    expect([now.s.passed, now.job.mock.calls.length]).toEqual([1, 1]);
   });
 });

@@ -105,6 +105,17 @@ function unknownSince(gate: WriteGate, path: string): number {
 }
 
 /**
+ * MS1: the renames that ended up to `LATE_SAVE_MS` ago, oldest first. A window may still hold the
+ * text a file had before one of them rewrote it.
+ */
+export function recentRenames(gate: WriteGate): RenamedItem[] {
+  const after = Date.now() - LATE_SAVE_MS;
+  return gate.changes.flatMap((c, n) =>
+    c.kind === 'renamed' && (gate.endedAt[n] ?? 0) >= after ? [c.item] : [],
+  );
+}
+
+/**
  * Run a save of the project-relative `path`: at once (`start` is called before this returns), or
  * after the operation that holds the path. `follow: false` is for a save that only ever makes a new
  * file: it keeps the path it was asked for.

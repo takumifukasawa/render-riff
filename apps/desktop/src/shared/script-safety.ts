@@ -65,6 +65,7 @@ export const OUTPUT_POWERS = {
   scriptTrust: null,
   scriptTools: null,
   exportWeb: null,
+  unsaved: null,
 } as const satisfies Record<keyof PreloadApi, string | null>;
 
 /** The page itself (not the preload): what any code in the output window can use. */

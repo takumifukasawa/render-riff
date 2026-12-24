@@ -161,6 +161,8 @@ export type ScriptSafety = {
   outputUnresponsive(): void;
   /** File > Run Project Scripts: ask for trust if not given, clear every stop, load again. */
   resume(): Promise<void>;
+  /** MS1: the user declined this project's scripts (false: trusted, or not asked yet). */
+  denied(): Promise<boolean>;
   watchdog: Watchdog;
 };
 
@@ -455,6 +457,7 @@ function createSafety(
       log('[scripts] project scripts resumed (File > Run Project Scripts)');
       notifyChanged(output);
     },
+    denied: async () => !d.trustAll && trustOf(trust, await projectKey(root())) === 'deny',
   };
   return {
     safety,

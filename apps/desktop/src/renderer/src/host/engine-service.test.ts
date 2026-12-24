@@ -705,6 +705,12 @@ describe('engine service (engine side of the protocol)', () => {
         list: async () => [...disk.keys()],
         load: async (_dir, file) => disk.get(file!) ?? Promise.reject(new Error('ENOENT')),
         save: async (_dir, text, file) => void disk.set(file!, text),
+        replace: async (_dir, file, text, expected) => {
+          const current = disk.get(file) ?? null;
+          if (current !== expected) return { ok: false, current };
+          disk.set(file, text);
+          return { ok: true };
+        },
       },
       rebuild: async () => [],
       lanesOf: () => [],
@@ -2936,6 +2942,12 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime,
         list: async () => [...files.keys()].sort(),
         load,
         save: async (_d, text, file) => void files.set(file!, text),
+        replace: async (_d, file, text, expected) => {
+          const current = files.get(file) ?? null;
+          if (current !== expected) return { ok: false, current };
+          files.set(file, text);
+          return { ok: true };
+        },
       },
       loadModules: effectModulesLoader(load),
       rebuild: (_id, def, modules) => rebuildActiveFreeEffect(def, modules),

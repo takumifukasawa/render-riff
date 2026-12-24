@@ -10,8 +10,20 @@ export const EDITOR_ASKS = [
   'scene.flush',
   /** The output's shader table now (a menu export, right before main writes). */
   'export.shadersNow',
+  /** MS1: the names of the functions with unsaved shader text. */
+  'unsaved.list',
+  /**
+   * MS1: ask the user (the notice strip) whether to lose that text: true = go on, false = stay.
+   * Answered when the user decides.
+   */
+  'unsaved.quit',
+  'unsaved.reload',
+  'unsaved.close',
 ] as const;
 export type EditorAskKind = (typeof EDITOR_ASKS)[number];
+
+/** MS1: what would drop the unsaved shader text of the editor page. */
+export type LeaveKind = 'quit' | 'reload' | 'close';
 
 export type EditorAsk = { id: number; kind: EditorAskKind };
 export type EditorAnswer =

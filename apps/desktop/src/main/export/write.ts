@@ -107,6 +107,8 @@ export type ExportDeps = {
   functionFiles: () => Promise<FunctionFiles>;
   /** The modules the project's scripts may import (null: the scripts were never loaded). */
   modules: () => ScriptModulesInfo | null;
+  /** MS1: the user declined to run this project's scripts on this machine. */
+  scriptsDenied?: () => Promise<boolean>;
   /**
    * The folder check of the picker (export-target.ts: real path, name, project / app data,
    * empty or previous export); the resolved path is written to. Omitted: the lexical check only.
@@ -523,10 +525,18 @@ export async function exportWebPlayer(
   const scriptPaths = listed
     .filter((p) => p.startsWith(`${SCRIPTS_DIR}/`) && exportedScriptPath(p) !== null)
     .sort();
+  const denied = scriptPaths.length > 0 && ((await deps.scriptsDenied?.()) ?? false);
   const scriptSources: { path: string; source: string }[] = [];
   for (const path of scriptPaths) scriptSources.push({ path, source: await readTextOnce(path) });
   const modules = deps.modules();
-  if (scriptSources.length > 0 && modules === null)
+  if (denied)
+    // MS1: what the user did not let run here would run in every browser that opens the page
+    report.problems.scripts.push({
+      element: SCRIPTS_DIR,
+      message:
+        'the project scripts are not trusted on this machine, so they are not exported; File > Run Project Scripts... asks again',
+    });
+  else if (scriptSources.length > 0 && modules === null)
     report.problems.scripts.push({
       element: SCRIPTS_DIR,
       message:

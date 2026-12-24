@@ -10,6 +10,7 @@ const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
 let schemeHandler: ((req: { url: string }) => Response | Promise<Response>) | null = null;
 
 vi.mock('electron', () => ({
+  app: { isPackaged: false },
   ipcMain: {
     handle: (ch: string, fn: (e: unknown, ...a: unknown[]) => unknown) => handlers.set(ch, fn),
   },

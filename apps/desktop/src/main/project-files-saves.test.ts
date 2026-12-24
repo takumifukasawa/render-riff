@@ -218,6 +218,28 @@ describe('a save asked during a Rename', () => {
     expect(readdirSync(at('post')).sort()).toEqual(['c.post.json', 'glow.glsl']);
   });
 
+  it('MS1: compare-and-writes right after a rename, from texts older than it: no conflict', async () => {
+    const effect = (module: string, capacity: number) =>
+      JSON.stringify({ update: [{ module }], capacity });
+    put('vfx/wind.glsl', '//');
+    put('vfx/e.vfx.json', effect('wind.glsl', 1));
+    await renameItem(host, 'vfx/wind.glsl', 'gust.glsl');
+    const step = (to: number, from: number) =>
+      replaceSketchFiles(
+        files,
+        'vfx',
+        'e.vfx.json',
+        effect('wind.glsl', to),
+        effect('wind.glsl', from),
+      );
+    expect(await step(2, 1)).toEqual({ ok: true });
+    expect(await step(3, 2)).toEqual({ ok: true });
+    expect(json('vfx/e.vfx.json')).toEqual({ update: [{ module: 'gust.glsl' }], capacity: 3 });
+    // an outside edit after the rename is still one
+    put('vfx/e.vfx.json', effect('gust.glsl', 9));
+    expect(await step(4, 3)).toEqual({ ok: false, current: effect('gust.glsl', 9) });
+  });
+
   it('that was changed by the rename is told to the listeners', async () => {
     await loadSketchFiles(files, 'post', 'a.post.json');
     const seen: string[] = [];

@@ -18,7 +18,9 @@ import { registerVfxCommands } from './vfx-stack/commands';
 import { pageVfxStack } from './vfx-stack/page';
 import { registerPlayCommands } from './play/play-commands';
 import { registerOutputStartCommand } from './ui/output-start';
+import { startLeaveQuestion } from './projects/leave-unsaved';
 import { startProjectCommands } from './projects/project-commands';
+import { askScene } from './scene/scene-notice';
 import { registerExportCommands } from './export/export-commands';
 import { pageExportDeps } from './export/export-page';
 import { startSceneFileCommands } from './scene/scene-commands';
@@ -31,6 +33,8 @@ let stop: (() => void) | null = null;
 export function startEditorDocumentCommands(): () => void {
   if (stop) return stop;
   const reg = getWindowCommands();
+  const unsavedCode = () => dirtyIdsFunctionSessions(getFunctionSessions());
+  const unsaved = window.api?.unsaved;
   const offs = [
     // SC03: scene undo / redo, delete, duplicate, rename, add; C401 cameras (commands/keymap.ts)
     startSceneEditCommands(reg),
@@ -47,7 +51,9 @@ export function startEditorDocumentCommands(): () => void {
     // M3c: material.undo / redo (the material file the Inspector shows, focus there)
     registerMaterialCommands(reg, pageMaterialEdit),
     // PJ02: File > New / Open / Open Recent (decision 0016); unsaved shader text asks before a switch
-    startProjectCommands(reg, () => dirtyIdsFunctionSessions(getFunctionSessions())),
+    startProjectCommands(reg, unsavedCode),
+    // MS1: so do a quit, a reload and a close of this window
+    ...(unsaved ? [startLeaveQuestion(unsaved, unsavedCode, askScene)] : []),
     // F6-8: export.webPlayer (File > Export Web Player...; the menu click arrives via menu.onProject)
     registerExportCommands(reg, pageExportDeps()),
     // R704: editor.apply {function?, text?} (Cmd/Ctrl+Enter, the Apply button, the API)
