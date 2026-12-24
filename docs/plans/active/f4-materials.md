@@ -126,7 +126,7 @@ M1b 以降の入口は、着手する前に埋める。
 | M1c | **済み（2026-12-24）。** script / timeline から上書きの無い param を書ける（`params` が無ければ空の group として扱う） | `params` の無いメッシュで timeline と script から roughness が動き、Stop で authored に戻る。`color` の無いメッシュの color track が 3 要素で動く | M1b |
 | M2a | **済み（2026-12-24）。** コンパイラ: `rr-material` の宣言、param の引数、行の対応 | 宣言の誤りがファイルの行つきで返る。宣言なしの既存ファイルが通る | なし |
 | M2b | **済み（2026-12-24）。** マテリアルのファイル、参照、pipeline の作成と差し替え | GLSL の違う 2 つが同時に描かれる。コンパイル失敗で前の表示が残る。device lost の後に戻る。値だけの変更で pipeline を作り直さない。ファイル数の上限を超えたら診断が 1 件出る | M1b、M2a |
-| M2b-3 | 値を保存していない mesh の基準値を、使っているマテリアルから取る（timeline、script、Inspector）。Inspector でマテリアルを選ぶ行と、宣言した param の行。`+ Track` と Keep after Stop の対応 | ファイルの値を持つマテリアルの mesh で、1 チャンネルだけキーを打っても残りはファイルの値のまま。Stop でファイルの値に戻る。Inspector でマテリアルを変えると絵が変わる | M1c、M2b |
+| M2b-3 | **済み（2026-12-24）。** 値を保存していない mesh の基準値を、使っているマテリアルから取る（timeline、script、Inspector）。Inspector でマテリアルを選ぶ行と、宣言した param の行。`+ Track` と Keep after Stop の対応 | ファイルの値を持つマテリアルの mesh で、1 チャンネルだけキーを打っても残りはファイルの値のまま。Stop でファイルの値に戻る。Inspector でマテリアルを変えると絵が変わる | M1c、M2b |
 | M2c | **済み（2026-12-24）。** マテリアルの GLSL を Code タブで編集する。`scene.surface` の移行と廃止 | 編集済みの `surface.glsl` を持つプロジェクトの見た目が開いた前後で同じ（`functionFiles` で改名済みの場合も）。同梱サンプルでは `default.material.json` が作られない | M2b |
 | M2d | `material.*` の API、rename / delete の参照 | API だけでマテリアルを作ってメッシュに付けられる。改名してもシーンの参照が切れない | M2b |
 | M2e | **済み（2026-12-24）。** web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
@@ -189,3 +189,6 @@ M2b は 2 つに分け、どちらも済み（2026-12-24）。M2b-1: ファイ�
 - 残り: `timeline.spec.ts` の C4（音の開始時刻）が M1c の検査の外で 2 回落ちた。`stage4` を取り込んだ後は 3 回とも通過。原因は未特定。
 - 2026-12-24: M2e（4c85bc49）を `stage4` に取り込んだ。player は開始のクリックの後、`export.ready` が揃うまで（最大 10 秒）開始画面を "loading" のまま残してから再生する（組み込みの質感で描かれるコマを見せないため）。M2d は、同じ構造の `post.*` の API（G5 P4）のマージ後に、その共通部分を使って作る。
 - 残り: Safari で、この待ちの後に timeline の音が鳴るかは未確認。script だけが実行時に名指しするマテリアルは書き出されない（SDF map と同じ）。
+- 2026-12-24: M2b-3（b1b593da）を `stage4` に取り込んだ。int の param は、timeline の値を最も近い整数に丸める（マテリアルは小数を受け付けず、キーの間でファイルの値に戻ってしまうため）。bool の param には数値のカーブを使えない。
+- 2026-12-24: Keep after Stop は、timeline だけが動かしている値には効かないまま残した（Stop が受け取るのは script と Play 中の編集の値だけで、マテリアル以外の項目も同じ）。
+- 残り: アプリ自身が作った `.material.json` は、マテリアルが次に読まれるまで Inspector の Material の選択肢に出ない（フォルダの監視がアプリ自身の保存を除くため）。M2d で `material.create` を足すときに直す。
