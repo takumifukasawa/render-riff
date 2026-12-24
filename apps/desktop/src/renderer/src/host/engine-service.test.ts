@@ -1450,8 +1450,8 @@ describe('engine service last-good restore (R401)', () => {
       list: async () => Object.keys(disk),
       load: async (_n: string, file: string) => disk[file],
       save: async () => {},
-      watchFolder: (_folder: string, on: FolderWatchHandlers) => {
-        watching = on;
+      watchFolder: (folder: string, on: FolderWatchHandlers) => {
+        if (folder === 'materials') watching = on;
         on.onFiles([]);
         return () => {};
       },

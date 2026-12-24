@@ -11,9 +11,10 @@ import {
   DEFAULT_SDF_MAP_GLSL,
   DEFAULT_SURFACE_GLSL,
   DEFAULT_VFX_MODULE_GLSL,
+  isPostShaderFile,
 } from '@render-riff/features';
 import { isMaterialShaderFile, isSdfMapFile, SDF_MAP_SKETCH } from '@render-riff/scene';
-import { MATERIAL_FRAGMENT_PREFIX } from '../../../shared/compiler-protocol';
+import { MATERIAL_FRAGMENT_PREFIX, POST_FRAGMENT_PREFIX } from '../../../shared/compiler-protocol';
 import { sanitizeFunctionFiles, type FunctionFiles } from '../../../shared/function-files';
 import { vfxModuleFileOfPath } from '../../../shared/project-rename-refs';
 import type { ApplyOutcome } from '../live/apply-controller';
@@ -80,6 +81,19 @@ export function materialShaderFileOf(id: string): string | null {
   return isMaterialShaderFile(file) ? file : null;
 }
 
+/** G5P3: the function id of a post pass's GLSL file (`scanlines.glsl` -> `post.scanlines`). */
+export const postShaderFunctionId = (file: string): string =>
+  `${POST_FRAGMENT_PREFIX}${file.replace(/\.glsl$/, '')}`;
+/**
+ * The GLSL file (a name inside `post/`) of a `post.<name>` function id (null = not one; `post.grade`
+ * and `post.fullpass` are the chain's own slots).
+ */
+export function postShaderFileOf(id: string): string | null {
+  if (!id.startsWith(POST_FRAGMENT_PREFIX)) return null;
+  const file = `${id.slice(POST_FRAGMENT_PREFIX.length)}.glsl`;
+  return isPostShaderFile(file) ? file : null;
+}
+
 /** G2a-2: the sketch folder of the custom module files (`vfx/<name>.glsl`, beside the effect files). */
 export const VFX_MODULE_SKETCH = 'vfx';
 const VFX_MODULE_PREFIX = 'vfxModule.';
@@ -109,6 +123,7 @@ export function vfxModuleOfPath(path: string): string | null {
 export const fileIsIdentity = (id: string): boolean =>
   id.startsWith('sdf.') ||
   id.startsWith(MATERIAL_FRAGMENT_PREFIX) ||
+  postShaderFileOf(id) !== null ||
   id.startsWith(VFX_MODULE_PREFIX);
 
 export const toResult = (o: ApplyOutcome | null): FunctionApplyResult =>

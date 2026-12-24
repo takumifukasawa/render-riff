@@ -86,6 +86,8 @@ export type FileSlot = {
   asked: boolean;
   /** The file changed outside the app: its text runs whatever `hasSource` says. */
   changed: boolean;
+  /** The text of the latest apply, whatever became of it. */
+  tried: string | null;
 };
 
 /** First retry delay of a waiting auto-load (doubles per failure, up to the max). */
@@ -194,6 +196,7 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     job: 0,
     asked: false,
     changed: false,
+    tried: null,
   };
   self.slots.set(file, s);
   return s;
@@ -224,6 +227,7 @@ export function applyFileSlot(
   s.state = 'done';
   s.changed = false;
   s.job++;
+  s.tried = text;
   return s.controller.apply(text);
 }
 
@@ -356,7 +360,9 @@ async function applyFileText(
   const { d } = self;
   const mine = () => s.state === 'loading' && s.job === job;
   const unread = self.loadErrors.delete(s.file);
-  if (self.family.fileFirst && s.fragment.revision() !== null && d.appliedText?.(s.id) === text) {
+  // (a text that runs is applied again after a failed edit: that edit's diagnostics go)
+  const runs = s.fragment.revision() !== null && d.appliedText?.(s.id) === text;
+  if (self.family.fileFirst && runs && s.tried === text) {
     s.state = 'done'; // runs already (the restored source)
     if (unread) d.onDiagnostics(s.id, []);
     return;
@@ -365,6 +371,7 @@ async function applyFileText(
   const run = async (): Promise<ApplyOutcome['status']> => {
     // an editor apply that arrived while the guard saved: it wins (no older text over it)
     if (!mine() || self.disposed) return 'stale';
+    s.tried = text;
     try {
       return (await s.controller.apply(text)).status;
     } catch {

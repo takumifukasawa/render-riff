@@ -68,6 +68,7 @@ import type { Engine } from '../engine/engine';
 import { setFreeParticlesPausedEngine } from '../engine/engine';
 import type { FramePatch, Stage3Hud, Stage3Input } from '../host/protocol';
 import type { RenderHost } from '../host/render-host';
+import { followPostPassSets } from '../host/post-params';
 import { FREE_PARTICLES_LANE_ID } from '@render-riff/features';
 import type { EffectiveMidiTargets } from '../../../shared/project-midi';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
@@ -535,6 +536,8 @@ function buildStage3Runtime(
   registerParamSet(params, fieldCtl.pass.params);
   // Host post chain (`bloom.*`, `tonemap.*`, T407): MIDI-bindable from this view's targets too.
   for (const set of d.host.post.sets) registerParamSet(params, set);
+  // G5P3: the project's post passes (`post.<id>.*`), which come and go with their files
+  undo.push(followPostPassSets(d.host.post, params));
   // Panic (T410): bound by the engine service as well (works without this view); same ParamSet.
   registerParamSet(params, d.host.panic.set);
   // R416: `particles.reset` (a trigger the engine service polls); same ParamSet
@@ -596,6 +599,7 @@ function buildStage3Runtime(
   // trigger sets excluded: the engine service resets those)
   const serviceSets = new Set<ParamSet>([
     ...d.host.post.sets,
+    ...d.host.post.passes.sets,
     d.host.panic.set,
     ...(d.particlesReset ? [d.particlesReset] : []),
     ...(d.sceneRestart ? [d.sceneRestart] : []),

@@ -106,7 +106,7 @@ function setup(timeline: TimelineAsset = asset(), audio: TimelineAudio | null = 
   );
   const host = {
     clients: [] as HostClient[],
-    post: { registry: postRegistry },
+    post: { registry: postRegistry, passes: { revision: 0 } },
     panic: { set: panic },
   };
   const ctx = {

@@ -55,8 +55,9 @@ vec3 acceleration(vec3 position, vec3 velocity, float time) {
 `;
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
-/** A sketch directory holds one file per editable function (T309); this is what a file may be named. G0d: `vfx/<id>.vfx.json` effect files are read (and copied from the built-in when missing) through the same load. M2b: so are `materials/<id>.material.json` files (never created by a load). */
-export const SKETCH_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json|material\.json)$/;
+/** A sketch directory holds one file per editable function (T309); this is what a file may be named. G0d: `vfx/<id>.vfx.json` effect files are read (and copied from the built-in when missing) through the same load. M2b, G5P3: so are `materials/<id>.material.json` and `post/<id>.post.json` files (never created by a load). */
+export const SKETCH_FILE_RE =
+  /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json|material\.json|post\.json)$/;
 
 interface WatchEntry {
   watcher: FSWatcher;
@@ -165,7 +166,7 @@ export async function loadSketchFiles(
 
 /**
  * G1c: the file names of sketch folder `name` a sketch file may have (`<n>.glsl`, `.cube`,
- * `.vfx.json`, `.material.json`), sorted; [] when the folder does not exist.
+ * `.vfx.json`, `.material.json`, `.post.json`), sorted; [] when the folder does not exist.
  */
 export async function listSketchFiles(self: SketchFiles, name: string): Promise<string[]> {
   const dir = dirSketchFiles(self, name);

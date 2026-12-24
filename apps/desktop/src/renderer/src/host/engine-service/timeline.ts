@@ -143,7 +143,14 @@ export function createTimeline(ctx: EngineContext, deps: TimelineDeps): Timeline
       : null;
   };
   // FU3: also when the view's lanes changed (a lane that comes back has a new set)
-  params.resolveKey = () => ctx.runtime?.paramsKey?.() ?? ctx.runtime;
+  // G5P3: and when a post pass's params came or went with its file
+  let key = { view: undefined as unknown, passes: -1 };
+  params.resolveKey = () => {
+    const view = ctx.runtime?.paramsKey?.() ?? ctx.runtime;
+    const passes = host.post.passes.revision;
+    if (key.view !== view || key.passes !== passes) key = { view, passes };
+    return key;
+  };
   params.canonical = (id) => ctx.runtime?.canonicalParamId?.(id) ?? id;
   const audio = deps.audio ?? null;
   const core = createTimelineCore(

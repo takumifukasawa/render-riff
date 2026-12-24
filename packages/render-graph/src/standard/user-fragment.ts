@@ -160,6 +160,26 @@ export function fragmentShared(device: GPUDevice): Shared {
   return s;
 }
 
+/** The default pipeline of a user fragment: full screen, `fragmentShared` layout, rgba16float. */
+export function buildUserFragmentPipeline(
+  device: GPUDevice,
+  module: GPUShaderModule,
+  label: string,
+): Promise<GPURenderPipeline> {
+  const shared = fragmentShared(device);
+  return device.createRenderPipelineAsync({
+    label,
+    layout: shared.pipelineLayout,
+    vertex: { module: shared.vertex, entryPoint: FRAGMENT_VERTEX_ENTRY },
+    fragment: {
+      module,
+      entryPoint: FRAGMENT_ENTRY,
+      targets: [{ format: USER_FRAGMENT_FORMAT }],
+    },
+    primitive: { topology: 'triangle-list' },
+  });
+}
+
 export function createUserFragment(o: UserFragmentOptions): UserFragment {
   const now = o.now ?? (() => performance.now());
   const slot = createRevisionSlot<GPURenderPipeline>();
@@ -222,19 +242,7 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
       const built = await buildPipeline(
         device,
         wgsl,
-        (m) =>
-          o.build?.(device, m) ??
-          device.createRenderPipelineAsync({
-            label: o.label,
-            layout: fragmentShared(device).pipelineLayout,
-            vertex: { module: fragmentShared(device).vertex, entryPoint: FRAGMENT_VERTEX_ENTRY },
-            fragment: {
-              module: m,
-              entryPoint: FRAGMENT_ENTRY,
-              targets: [{ format: USER_FRAGMENT_FORMAT }],
-            },
-            primitive: { topology: 'triangle-list' },
-          }),
+        (m) => o.build?.(device, m) ?? buildUserFragmentPipeline(device, m, o.label),
         now,
       );
       const fields = {

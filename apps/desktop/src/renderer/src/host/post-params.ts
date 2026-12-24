@@ -64,6 +64,53 @@ export interface PostParams {
   values(): Record<string, ParamValue>;
   /** Back to the defaults. */
   reset(): void;
+  /** G5P3: the params of the project's post passes (in `registry` too, not in `sets`). */
+  passes: PostPassSets;
+}
+
+/**
+ * G5P3: one ParamSet per file of `post/` (`post.<id>.*`, host/post-passes.ts). They come and go
+ * while the app runs, so whoever keeps a registry of its own follows them (`followPostPassSets`).
+ */
+export type PostPassSets = {
+  readonly sets: Set<ParamSet>;
+  /** Moves when an id starts or stops to resolve (a set came, went or got other params). */
+  revision: number;
+  readonly listeners: Set<() => void>;
+};
+
+/** Register the params of one pass. Returns the removal. */
+export function addPostPassSet(p: PostParams, set: ParamSet): () => void {
+  const unregister = registerParamSet(p.registry, set);
+  p.passes.sets.add(set);
+  notePostPassSets(p);
+  return () => {
+    if (!p.passes.sets.delete(set)) return;
+    unregister();
+    notePostPassSets(p);
+  };
+}
+
+/** The sets or their params changed. */
+export function notePostPassSets(p: PostParams): void {
+  p.passes.revision++;
+  for (const l of [...p.passes.listeners]) l();
+}
+
+/** Keep the passes' sets registered in `into`, now and later. Returns the end of it. */
+export function followPostPassSets(p: PostParams, into: ParamRegistry): () => void {
+  const held = new Map<ParamSet, () => void>();
+  const follow = () => {
+    for (const [set, remove] of [...held])
+      if (!p.passes.sets.has(set)) {
+        remove();
+        held.delete(set);
+      }
+    for (const set of p.passes.sets) if (!held.has(set)) held.set(set, registerParamSet(into, set));
+  };
+  follow();
+  p.passes.listeners.add(follow);
+  return () => void p.passes.listeners.delete(follow);
 }
 
 export function createPostParams(): PostParams {
@@ -78,7 +125,9 @@ export function createPostParams(): PostParams {
   registerParamSet(registry, grade);
   registerParamSet(registry, fullpass);
   registerParamSet(registry, aa);
+  const passes: PostPassSets = { sets: new Set(), revision: 0, listeners: new Set() };
   return {
+    passes,
     bloom,
     tonemap,
     grade,
@@ -103,6 +152,7 @@ export function createPostParams(): PostParams {
       resetParams(grade);
       resetParams(fullpass);
       resetParams(aa);
+      for (const set of passes.sets) resetParams(set);
     },
   };
 }
