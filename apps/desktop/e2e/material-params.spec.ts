@@ -3,7 +3,8 @@
 //   does not change what the editor knows of the file; one on `emissiveIntensity` (M3d) makes them
 //   glow;
 // - a param track drives it in Play, Stop gives the value back;
-// - a reload of the output keeps the live value, Restart goes back to the file.
+// - a reload of the output keeps the live value, a file edited while the output is away is drawn with
+//   its new values (M3R2), Restart goes back to the file.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -182,11 +183,21 @@ test('M3a: MIDI and a param track drive a material; a mesh with its own value st
     await page.reload();
     await cameraReady();
     await shows([1, 0], [0.7, 0]);
+    // the file is edited while the output page is away: only the roughness was a live value
+    const url = page.url();
+    await page.waitForTimeout(800);
+    await page.goto('about:blank');
+    const { values, ...rest } = JSON.parse(text) as { values: object };
+    const edited = JSON.stringify({ ...rest, values: { ...values, shine: 0.5 } });
+    writeFileSync(file, edited);
+    await page.goto(url);
+    await cameraReady();
+    await shows([1, 0.5], [0.7, 0.5]);
     // (Restart = Stop + Play: the track drives again)
     await client.result('commands.run', { id: 'scene.restart' });
     await shows([0.2, 1], [0.7, 1]);
     await expect.poll(builds).toBe(1);
-    expect(readFileSync(file, 'utf8')).toBe(text);
+    expect(readFileSync(file, 'utf8')).toBe(edited);
   } finally {
     await app.close();
     for (const d of [dir, apiDir]) rmSync(d, { recursive: true, force: true });

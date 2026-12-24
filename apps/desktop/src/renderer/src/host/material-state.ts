@@ -11,6 +11,7 @@ import {
 } from '@render-riff/scene';
 import { pendingFileSlots } from './file-slots';
 import { addedMaterialFile, noteMaterialFile, type Materials } from './material-files';
+import { shaderErrors } from './material-shader-errors';
 import type { ShaderDocState } from './shader-doc-state';
 
 /** `materials/<file>` was created or written over by the app: read at once, used or not. */
@@ -49,17 +50,4 @@ export function stateMaterial(self: Materials, id: string): MaterialState {
   // compiled, but its pipeline goes live at the next frame
   const state = e.nowOf === e.file ? 'ready' : 'pending';
   return { state, revision, errors, warnings, declaration };
-}
-
-/** What is wrong with GLSL file `file`: it could not be read, or its diagnostics. */
-function shaderErrors(self: Materials, file: string): string[] {
-  const path = `${MATERIALS_DIR}/${file}`;
-  const shown = self.params.get(file)?.shown ?? [];
-  const unread = shown.length > 0 ? undefined : self.slots.loadErrors.get(file);
-  return [
-    ...(unread === undefined ? [] : [`${path}: ${unread}`]),
-    ...shown.map(
-      (x) => `${path}${x.position ? `:${x.position.line}:${x.position.col}` : ''}: ${x.message}`,
-    ),
-  ];
 }

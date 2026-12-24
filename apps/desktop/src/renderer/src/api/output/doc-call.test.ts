@@ -238,6 +238,40 @@ describe('doc.call / doc.changed (M3b)', () => {
     expect(await params(t, 'a')).toEqual(['three']);
   });
 
+  it('C4: a GLSL error that comes or goes with the declaration unchanged; nothing else is told', async () => {
+    const files = {
+      'a.material.json': file('a', { shader: 's.glsl' }),
+      'c.material.json': file('c'),
+      's.glsl': glsl('one'),
+    };
+    const t = setup(files, 'a');
+    await t.settled();
+    t.heard.length = 0;
+    /** What the editor reads when it is told. */
+    const read: { state: string; problems: string[] }[] = [];
+    t.editor.on('doc.changed', async (e) => {
+      const { state, problems } = await materialGet(t.docs, { name: e.name });
+      read.push({ state, problems });
+    });
+    const apply = async (text: string) => {
+      read.length = 0;
+      await t.drawing(() => applyMaterial(t.m, 'material.s', text));
+      await t.settled();
+      return t.heard.splice(0);
+    };
+    const broken = (name: string) =>
+      glsl('one').replace('return s;', `s.albedo *= ${name}; return s;`);
+    expect(await apply(broken('nope'))).toEqual(['material a']);
+    expect(read.at(-1)).toMatchObject({ state: 'failed' });
+    expect(read.at(-1)!.problems.join()).toContain('nope');
+    expect(await apply(broken('nope'))).toEqual([]); // the same error again
+    expect(await apply(broken('other'))).toEqual(['material a']);
+    expect(read.at(-1)!.problems.join()).toContain('other');
+    expect(await apply(glsl('one'))).toEqual(['material a']);
+    expect(read.at(-1)).toEqual({ state: 'ready', problems: [] });
+    expect(await apply(`${glsl('one')}\n// only a comment`)).toEqual([]);
+  });
+
   it('the edit store on the port: drag, save, undo, an outside edit', async () => {
     const t = setup({ 'a.material.json': file('a', { values: { roughness: 0.5 } }) }, 'a');
     const none = () => {};

@@ -61,6 +61,7 @@ export const RENDERER_PATHS = [
     'material-live',
     'material-drawn',
     'material-state',
+    'material-shader-errors',
     'material-waiting',
     'post-passes',
     'gbuffer-probe',
