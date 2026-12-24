@@ -105,6 +105,7 @@ import {
   restartMaterials,
   resumeMaterialValue,
 } from './material-live';
+import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
@@ -879,6 +880,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         if ((view.canonicalParamId?.(id) ?? id) === id) ctx.paramState[id] = v as LastGoodParam;
     // TL18: a param a timeline track holds is saved with its base, never the timeline's value
     timelineParamBases(ctx.timelineParams, ctx.paramState);
+    liveFileValues(d.host.post, ctx.paramState); // after the bases: only what is not the file's
     ctx.paramState[LAST_GOOD_LUT_ID] = ctx.lut.path;
     ctx.paramState[LAST_GOOD_RESOLUTION_ID] = renderResolutionRenderHost(d.host);
     ctx.paramState[LAST_GOOD_DYNAMIC_RESOLUTION_ID] = dynamicResolutionRenderHost(d.host);
@@ -1461,8 +1463,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         for (const id of staleThrottleIds(closedVfx, vfxInstances())) delete ctx.paramState[id];
       // A new runtime starts from its defaults: bring back the saved / last known values.
       for (const [id, v] of Object.entries(ctx.paramState)) {
-        if (!id.startsWith('bloom.') && !id.startsWith('tonemap.') && !RESERVED_PARAM_IDS.has(id))
-          ctx.runtime.setParam(id, v as ParamValue);
+        if (id.startsWith('bloom.') || id.startsWith('tonemap.') || RESERVED_PARAM_IDS.has(id))
+          continue;
+        // the host has them; these are of the last HUD tick, a file may have changed since
+        if (!isFileParamId(id)) ctx.runtime.setParam(id, v as ParamValue);
       }
       syncMonitors();
     } else if (ctx.runtime && (!ctx.stage3Open || !canvas)) {
