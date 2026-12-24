@@ -118,7 +118,7 @@ function autosaveFor(store: EditorScene, loaded: SceneLoadResult): SceneAutosave
           onError: (e, retryMs) =>
             log(
               'error',
-              `Could not save ${sceneFileName(store.name)}: ${ipcErrorText(e instanceof Error ? e.message : String(e))}; ${retryMs === null ? 'the next save retries' : `retrying in ${retryMs / 1000} s`}`,
+              `Could not save ${sceneFileName(loaded.name)}: ${ipcErrorText(e instanceof Error ? e.message : String(e))}; ${retryMs === null ? 'the next save retries' : `retrying in ${retryMs / 1000} s`}`,
             ),
           onConflict: () => void askAbout(),
           onKept: (path, mode) =>

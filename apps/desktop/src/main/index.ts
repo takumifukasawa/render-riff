@@ -155,8 +155,8 @@ installQuitHold(
   { timeoutMs: LAYOUT_FLUSH_TIMEOUT_MS },
 );
 const sceneIpc = registerSceneIpc(projectRoot, writeGate);
-// SV1: so is the scene's last edit, the debounce included; what the page sends while it closes is
-// waited for once more
+// SV1: the scene's last edit is written before the app quits, the save's debounce included; what the
+// page sends while it closes is waited for once more
 const SCENE_QUIT_WAIT_MS = 5000;
 installQuitHold(
   app,
