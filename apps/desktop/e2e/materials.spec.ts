@@ -10,6 +10,8 @@
 // M2c: a project with an edited `scene.surface` file opens with `default.material.json` and the look
 // that slot gave; its GLSL is edited in the Code tab (Apply = the picture, Save = the file) and a
 // restart shows the saved text.
+// M2b-3: what a mesh does not store is its material's: a key on one channel of a declared vec3 keeps
+// the file's other two, Stop returns to the file; the Inspector shows its values and changes the material.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +23,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { activateTab, toLayout } from './ui';
+import { activateTab, chooseOption, openInspector, toLayout } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 type Vec3 = [number, number, number];
@@ -198,6 +200,136 @@ test('M2b: material files: two shaders, values, an edited value, a broken shader
   } finally {
     await app.close();
     rmSync(sketchRoot, { recursive: true, force: true });
+  }
+});
+
+test('M2b-3: a timeline and the Inspector start from the values of the material file', async () => {
+  test.setTimeout(240_000);
+  const dir = mkdtempSync(join(tmpdir(), 'rr-m2b3-'));
+  const sketchRoot = seedSketchRoot(join(dir, 'project'));
+  mkdirSync(join(sketchRoot, 'materials'), { recursive: true });
+  const write = (file: string, text: string) =>
+    writeFileSync(join(sketchRoot, 'materials', file), text);
+  write('tint.glsl', TINT);
+  write('blue.glsl', BLUE);
+  const material = (id: string, shader: string, values: object) =>
+    write(`${id}.material.json`, JSON.stringify({ version: 1, id, shader, values }));
+  material('teal', 'tint.glsl', { roughness: 0.3, tint: [0.2, 0.4, 0.6] });
+  material('blue', 'blue.glsl', {});
+  const {
+    app,
+    client,
+    dir: apiDir,
+  } = await launchApiApp({
+    userData: join(dir, 'user'),
+    sketchRoot,
+  });
+  try {
+    const { editor, page } = app.hook;
+    await expect
+      .poll(async () => page.evaluate(() => window.__renderRiffTest!.scene?.state()?.source), {
+        timeout: 30_000,
+      })
+      .toBe('editor');
+    await editor.keyboard.press(STAGE3_TOGGLE_PLAYWRIGHT);
+    await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
+      timeout: 30_000,
+    });
+    const m = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
+    const at = [0, 1, 2].map((i) => m[12 + i]! - 3 * m[8 + i]!) as Vec3;
+    await client.result('timeline.create', { name: 'tints', duration: 60 });
+    const curve = (value: number) => ({
+      component: 'mesh',
+      property: 'params.tint',
+      channel: 1,
+      keys: [{ tick: 0, value, interpolation: 'linear' }],
+    });
+    await client.result('timeline.apply', {
+      name: 'tints',
+      ops: [
+        {
+          op: 'insert',
+          path: ['tracks'],
+          index: 0,
+          value: {
+            ...{ id: 'tint', kind: 'property', binding: 'Teal' },
+            clips: [{ id: 'tint.clip', start: 0, duration: 24_000, curves: [curve(1)] }],
+          },
+        },
+      ],
+    });
+    const data = { timeline: 'tints', playOnAwake: false, wrap: 'hold' };
+    await client.result('scene.apply', {
+      ops: [
+        {
+          op: 'add',
+          entities: [
+            testEntity({
+              id: 'teal',
+              name: 'Teal',
+              transform: { t: at, r: rot(), s: [0.8, 0.8, 0.8] },
+              role: 'mesh',
+              sub: 'cube',
+              data: { material: 'teal' },
+            }),
+            testEntity({
+              id: 'm2b3-director',
+              name: 'Director',
+              components: [{ id: 'dir', type: 'timelineDirector', data }],
+            }),
+          ],
+        },
+      ],
+    });
+    const sample = async (name: string) => {
+      const mean = await page.evaluate(
+        async ([name, w]) => {
+          const t = window.__renderRiffTest!;
+          const p = window.__renderRiffStage3!.project(w, 'game')!;
+          const size = t.graph.json()!.views.find((v) => v.name === 'game')!.renderSize;
+          const x = Math.round(p.u * size.width) - 2;
+          const y = Math.round(p.v * size.height) - 2;
+          return (await t.graph.sample('game', name, { x, y, width: 5, height: 5 })).mean;
+        },
+        [name, at] as const,
+      );
+      return mean.map((v) => Math.round(v * 10) / 10);
+    };
+    const albedo = async () => (await sample('gbuffer.albedo')).slice(0, 3);
+    const rm = async () => (await sample('gbuffer.normal')).slice(2);
+    const fromFile = [0.2, 0.4, 0.6];
+    // the G-buffer's albedo is sRGB-encoded: 0.2 / 0.4 / 0.6 / 0.8 -> 0.5 / 0.7 / 0.8 / 0.9
+    const shown = [0.5, 0.7, 0.8];
+    await expect.poll(albedo, { timeout: 30_000 }).toEqual(shown);
+    expect(await rm()).toEqual([0.3, 0]);
+
+    // Play: only the keyed channel moves; an outside edit of the file shows under it
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect.poll(albedo, { timeout: 30_000 }).toEqual([0.5, 1, 0.8]);
+    material('teal', 'tint.glsl', { roughness: 0.3, tint: [0.8, 0.4, 0.6] });
+    await expect.poll(albedo, { timeout: 15_000 }).toEqual([0.9, 1, 0.8]);
+    material('teal', 'tint.glsl', { roughness: 0.3, tint: fromFile });
+    await expect.poll(albedo, { timeout: 15_000 }).toEqual([0.5, 1, 0.8]);
+    await client.result('commands.run', { id: 'play.toggle' });
+    await expect.poll(albedo, { timeout: 30_000 }).toEqual(shown);
+    expect(await rm()).toEqual([0.3, 0]);
+
+    // the Inspector: the file's values, then another material
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-teal').click();
+    await openInspector(editor);
+    const number = (id: string) => editor.getByTestId(`inspector-mesh-${id}`);
+    await expect(number('roughness')).toHaveAttribute('aria-valuenow', '0.3');
+    await expect(number('param-tint-z')).toHaveAttribute('aria-valuenow', '0.6');
+    await chooseOption(editor, 'inspector-mesh-material', 'blue');
+    await expect.poll(albedo, { timeout: 30_000 }).toEqual([0, 0, 1]);
+    expect(await rm()).toEqual([0.5, 1]);
+    await expect(number('roughness')).toHaveAttribute('aria-valuenow', '0.5');
+    await expect(number('param-tint-z')).toHaveCount(0);
+  } finally {
+    await app.close();
+    for (const d of [dir, apiDir]) rmSync(d, { recursive: true, force: true });
   }
 });
 
