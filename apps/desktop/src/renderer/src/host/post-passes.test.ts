@@ -213,6 +213,7 @@ function setup(files: Record<string, string>, o: Options = {}) {
       disk.delete(file);
       watching.onChange({ folder: 'post', file, kind: 'removed' });
     },
+    misnamed: (files: string[]) => watching.onMisnamed!(files),
     diags,
     shaders,
     messages: (id: string) => (diags.get(id) ?? []).map((x) => x.message),
@@ -465,6 +466,17 @@ describe('post passes (G5P3)', () => {
     await t.settle();
     expect(t.on()[0]).toBe('p26');
     expect(t.messages('post/p26.post.json')).toEqual([]);
+  });
+
+  it('S3: a file whose name is not allowed: one diagnostic that says the rule, until it is gone', async () => {
+    const t = setup({ 'a.post.json': json('a'), 's.glsl': AMOUNT });
+    t.misnamed(['my pass.post.json']);
+    t.misnamed(['my pass.post.json', 'scan.json']);
+    expect(t.log.map(([id]) => id)).toEqual(['post/my pass.post.json', 'post/scan.json']);
+    expect(t.log[0]![1]).toMatch(/is <name>\.glsl or <name>\.post\.json, <name> = 1 to 64 letters/);
+    t.misnamed(['scan.json']);
+    expect(t.messages('post/my pass.post.json')).toEqual([]);
+    expect(t.messages('post/scan.json')).toHaveLength(1);
   });
 
   it('C10: removed, another added, back again, all within a frame: still 16 passes', async () => {

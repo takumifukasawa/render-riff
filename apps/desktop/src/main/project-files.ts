@@ -43,8 +43,9 @@ export type FileOpsHost = {
   root: string;
   /** The app's recordings folder (`<userData>/recordings`). */
   recordingsDir: string;
-  /** The text of a new shader file. */
+  /** The text of a new shader file, and that of the folders whose shaders are of another kind. */
   shaderTemplate: string;
+  shaderTemplates?: ReadonlyMap<string, string>;
   /** Move one file / folder to the OS trash (`shell.trashItem`). */
   trash(abs: string): Promise<void>;
   /** Show one file / folder in Finder / Explorer (`shell.showItemInFolder`). */
@@ -150,10 +151,11 @@ export function newFolder(host: FileOpsHost, parent: unknown): Promise<ProjectFi
   return createIn(host, parent as string, NEW_FOLDER_NAME, '', (abs) => mkdir(abs));
 }
 
-/** A new `.glsl` file from the shader template (`wx`: never over an existing file). */
+/** A new `.glsl` file from the folder's shader template (`wx`: never over an existing file). */
 export function newShader(host: FileOpsHost, parent: unknown): Promise<ProjectFileResult> {
+  const text = host.shaderTemplates?.get(parent as string) ?? host.shaderTemplate;
   return createIn(host, parent as string, NEW_SHADER_NAME, SHADER_EXTENSION, (abs) =>
-    writeFile(abs, host.shaderTemplate, { encoding: 'utf8', flag: 'wx' }),
+    writeFile(abs, text, { encoding: 'utf8', flag: 'wx' }),
   );
 }
 

@@ -22,9 +22,14 @@ describe('function file map (PB07, Q130)', () => {
         'scene.surface': 7,
         'sdf.ball': 'sdf/ball.glsl', // an SDF map's file is its identity
         'material.a': 'materials/a.glsl', // so is a material's
+        'post.lines': 'post/lines.glsl', // and a post pass's shader
+        'post.fullpass': 'post/full.glsl',
         'bad id!': 'post/x.glsl',
       }),
-    ).toEqual({ 'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl' });
+    ).toEqual({
+      'vfx.pointcloud.update': 'vfx-pointcloud/mine.glsl',
+      'post.fullpass': 'post/full.glsl',
+    });
   });
 
   it('caps the entries', () => {

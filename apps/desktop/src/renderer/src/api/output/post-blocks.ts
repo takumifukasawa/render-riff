@@ -67,7 +67,7 @@ const BLOCKS = {
     declaration:
       '/* rr-post {"doc", "params": {<name>: {type, default, doc, unit?, min?, max?}}, "reads"?: ["prev"]} */ at the top; optional (none = no params). doc is required for every param.',
     result:
-      'mix(input, post(...), mix), NaN and Inf removed, alpha of the input. mix is a setting of the pass, do not declare it.',
+      'mix(input, post(...), mix), alpha of the input. Each channel is cut to 0..65000: a negative one or NaN is 0, so to keep signed values in prev store them with an offset (v * 0.5 + 0.5). mix is a setting of the pass, do not declare it.',
     uniforms: [
       'vec2 resolution (pixels of the picture)',
       'float time, deltaTime (seconds)',

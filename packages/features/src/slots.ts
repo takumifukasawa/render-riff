@@ -95,3 +95,11 @@ export function slotOfFunctionId(id: string): SlotId | undefined {
   if (/^post\.[^./]+$/.test(id)) return 'post'; // (`post.grade`, `post.fullpass`: the table above)
   return undefined;
 }
+
+/** A new post pass shader (`post/<name>.glsl`): the picture as it is. */
+export const DEFAULT_POST_GLSL = `// post(): one pass of the post chain, named by a <id>.post.json of this folder. \`color\` is the
+// picture so far (linear RGB), \`uv\` is 0..1 from the top left.
+vec3 post(vec3 color, vec2 uv) {
+    return color;
+}
+`;

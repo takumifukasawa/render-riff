@@ -14,21 +14,18 @@
  * - The app's own saves (`saveSketchFiles`) are taken over without a report.
  * - The project folder is watched too: that is how a folder that does not exist yet, or one that is
  *   deleted and made again, is noticed. The folder is never created here.
+ * - A `.glsl` / `.json` file whose name is not allowed is not reported; its name is (`onMisnamed`).
  * - A file that cannot be read (over the size cap, a link out of the project) is not reported; one
  *   that was known keeps its last text.
  * Plain data + functions.
  */
 import { watch, type FSWatcher } from 'node:fs';
 import { mkdir, readdir, stat } from 'node:fs/promises';
+import { isFolderFile, isMisnamedFile, isWatchedFolder } from '../shared/folder-files';
 import type { FolderChange, FolderFile, WatchedFolder } from '../shared/preload-api';
 import { assertRealInside, projectPath } from './project-root';
 import { readCapped, SKETCH_FILE, type SketchFiles } from './sketch-files';
 
-/** The folders that can be watched, and the file names each reports. */
-const FOLDER_FILES: Readonly<Record<WatchedFolder, RegExp>> = {
-  materials: /^[A-Za-z0-9_-]{1,64}\.(glsl|material\.json)$/,
-  post: /^[A-Za-z0-9_-]{1,64}\.(glsl|post\.json)$/,
-};
 /**
  * Most files of one folder that are followed (a bound on memory, far above what a scene uses:
  * `materials/` 17 + 17, `post/` 34). Files over it are named once in the log and not reported.
@@ -38,14 +35,16 @@ export const MAX_FOLDER_FILES = 256;
 const MAX_WAIT_MS = 1000;
 
 export function assertWatchedFolder(v: unknown): asserts v is WatchedFolder {
-  if (typeof v !== 'string' || !Object.hasOwn(FOLDER_FILES, v))
-    throw new Error('this folder cannot be watched');
+  if (!isWatchedFolder(v)) throw new Error('this folder cannot be watched');
 }
 
 export type FolderWatch = {
   readonly files: SketchFiles;
   readonly folder: WatchedFolder;
   readonly onChange: (change: FolderChange) => void;
+  readonly onMisnamed: (files: string[]) => void;
+  /** The files that are not reported because of their name (sorted). */
+  misnamed: string[];
   /** What the listener knows: file name -> text. */
   readonly known: Map<string, string>;
   /** Known files the last scan did not find. */
@@ -73,11 +72,14 @@ export function createFolderWatch(
   files: SketchFiles,
   folder: WatchedFolder,
   onChange: (change: FolderChange) => void,
+  onMisnamed: (files: string[]) => void = () => {},
 ): FolderWatch {
   const self: FolderWatch = {
     files,
     folder,
     onChange,
+    onMisnamed,
+    misnamed: [],
     known: new Map(),
     missing: new Set(),
     held: new Set(),
@@ -94,7 +96,7 @@ export function createFolderWatch(
       if (self.listed) schedule(self);
     },
     onWritten: (name, file, text) => {
-      if (name !== folder || !FOLDER_FILES[folder].test(file)) return;
+      if (name !== folder || !isFolderFile(folder, file)) return;
       self.known.set(file, text);
       self.missing.delete(file);
     },
@@ -224,16 +226,20 @@ const isInside = (root: string, path: string): Promise<boolean> =>
     () => false,
   );
 
-/** The accepted file names in the folder; the known ones first when there are too many. */
-async function listNames(self: FolderWatch): Promise<string[]> {
+type Names = { names: string[]; misnamed: string[] };
+
+/** The file names in the folder, the known ones first when there are too many; the misnamed ones. */
+async function listNames(self: FolderWatch): Promise<Names> {
   const dir = await attach(self);
-  if (dir === null) return [];
+  if (dir === null) return { names: [], misnamed: [] };
   const entries = (await readdir(dir, { withFileTypes: true }).catch(ignoreAbsent)) ?? [];
-  const names = entries
-    .filter((e) => (e.isFile() || e.isSymbolicLink()) && FOLDER_FILES[self.folder].test(e.name))
+  const all = entries
+    .filter((e) => e.isFile() || e.isSymbolicLink())
     .map((e) => e.name)
     .sort(byName);
-  if (names.length <= MAX_FOLDER_FILES) return names;
+  const names = all.filter((n) => isFolderFile(self.folder, n));
+  const misnamed = all.filter((n) => isMisnamedFile(self.folder, n)).slice(0, MAX_FOLDER_FILES);
+  if (names.length <= MAX_FOLDER_FILES) return { names, misnamed };
   const kept = [
     ...names.filter((n) => self.known.has(n)),
     ...names.filter((n) => !self.known.has(n)),
@@ -243,7 +249,7 @@ async function listNames(self: FolderWatch): Promise<string[]> {
       `[folder-watch] ${self.folder}/ has more than ${MAX_FOLDER_FILES} files; not followed: ${kept.slice(MAX_FOLDER_FILES).join(', ')}`,
     );
   self.capWarned = true;
-  return kept.slice(0, MAX_FOLDER_FILES);
+  return { names: kept.slice(0, MAX_FOLDER_FILES), misnamed };
 }
 
 /** The key sketch-files.ts keeps its writes under. */
@@ -264,7 +270,7 @@ async function scan(self: FolderWatch): Promise<void> {
       files.writes.get(key) !== writesBefore.get(key)
     );
   };
-  const names = await listNames(self);
+  const { names, misnamed } = await listNames(self);
   const texts = await Promise.all(
     names.map((file) =>
       readCapped(files.root, projectPath(files.root, folder, file), file).catch(() => null),
@@ -309,4 +315,7 @@ async function scan(self: FolderWatch): Promise<void> {
   for (const file of self.held) if (!present.has(file)) self.held.delete(file);
   if (again) schedule(self);
   if (self.listed) for (const c of changes) self.onChange(c);
+  if (misnamed.join('/') === self.misnamed.join('/')) return;
+  self.misnamed = misnamed;
+  if (self.listed) self.onMisnamed(misnamed);
 }

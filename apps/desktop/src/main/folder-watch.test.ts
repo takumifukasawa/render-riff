@@ -128,6 +128,29 @@ describe('folder watch (G5P3a)', () => {
     expect(await t.flush()).toEqual([]);
   });
 
+  it('G5R S3: a name that is not allowed is told, as the list of now', async () => {
+    mkdirSync(at('', 'post'));
+    write('my pass.post.json', '{}', 'post');
+    const told: string[][] = [];
+    const w = createFolderWatch(
+      files,
+      'post',
+      () => {},
+      (names) => told.push(names),
+    );
+    open.push(w);
+    expect(await list(w)).toEqual([]);
+    expect(w.misnamed).toEqual(['my pass.post.json']); // goes with the answer
+    for (const f of ['scan.json', '.a.glsl', 'b.glsl~', 'notes.txt', 'ok.glsl'])
+      write(f, 'x', 'post');
+    await vi.waitFor(() => expect(told).toEqual([['my pass.post.json', 'scan.json']]), {
+      timeout: 8000,
+    });
+    rmSync(at('scan.json', 'post'));
+    renameSync(at('my pass.post.json', 'post'), at('my-pass.post.json', 'post'));
+    await vi.waitFor(() => expect(told.at(-1)).toEqual([]), { timeout: 8000 });
+  });
+
   it('a burst is a report per file with its last text', async () => {
     mkdirSync(at(''));
     const t = await start();

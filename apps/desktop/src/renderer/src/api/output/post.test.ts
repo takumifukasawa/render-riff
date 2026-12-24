@@ -2,6 +2,7 @@
 // compiler and a folder in memory.
 import { existsSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_POST_GLSL } from '@render-riff/features';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import { addGraphPass, createRenderGraph } from '@render-riff/render-graph';
 import {
@@ -246,6 +247,31 @@ describe('post.create (G5P4)', () => {
     expect(await t.call('list')).toMatchObject({
       passes: [{ name: 'lines', status: 'ok', running: true, enabled: false, priority: 0 }],
     });
+  });
+
+  it('G5R S4: the text New Shader writes in post/ runs as a post shader', async () => {
+    const t = setup();
+    expect(
+      await t.call('create', { name: 'n', point: 'final', glsl: DEFAULT_POST_GLSL }),
+    ).toMatchObject({ status: 'applied', errors: [] });
+  });
+
+  it('G5R S7: a declared default outside its range is a warning, and the value the clamped one', async () => {
+    const t = setup();
+    const glsl = `/* rr-post
+{"doc": "d", "params": {"gain": {"type": "float", "default": 5, "min": 0, "max": 1, "doc": "g"}}}
+*/
+vec3 post(vec3 color, vec2 uv, float gain) { return color * gain; }
+`;
+    const made = await t.call('create', { name: 'n', point: 'final', glsl });
+    expect(made).toMatchObject({
+      status: 'applied',
+      errors: [],
+      warnings: expect.arrayContaining([
+        'param gain: declared default: out of range [0, 1] (the nearest value is used)',
+      ]),
+    });
+    expect(t.params.values()['post.n.gain']).toBe(1);
   });
 
   it('never writes over a file, in any case of its name, nor one that appears meanwhile', async () => {
