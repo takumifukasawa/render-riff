@@ -8,6 +8,7 @@
  * - this page's own small UI (stage-3 canvas shell, capture debug view) over in-process ports.
  */
 import { bootOutputApi } from '../api/output/boot';
+import { serveDocCalls } from '../api/output/doc-call';
 import { createMaterialDocs } from '../api/output/material';
 import { createPostDocs } from '../api/output/post';
 import { bootVfxDocs } from '../stage3/vfx/vfx-docs-boot';
@@ -165,6 +166,8 @@ export function bootOutput(): void {
           },
         })
       : null;
+  // M3b: the same documents for the editor (`doc.call` / `doc.changed`)
+  serveDocCalls({ endpoint, events: local, sketch, docs: { material: materialDocs } });
   bootOutputApi(
     {
       engine: () => engine.status,

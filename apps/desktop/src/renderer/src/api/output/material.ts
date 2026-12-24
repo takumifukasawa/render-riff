@@ -59,6 +59,7 @@ import {
   registerDocMethods,
   settleShaderDoc,
   shaderApiParams,
+  type DocMethods,
   type ShaderDocFamily,
   type ShaderDocsDeps,
 } from './shader-docs';
@@ -274,9 +275,7 @@ export async function materialCreate(
 }
 
 /** The `material.*` methods by short name. */
-const MATERIAL_METHODS: Readonly<
-  Record<string, (docs: MaterialDocs, params: unknown) => Promise<unknown>>
-> = {
+export const MATERIAL_METHODS: DocMethods<MaterialDocs> = {
   list: (docs) => materialList(docs),
   get: materialGet,
   create: materialCreate,

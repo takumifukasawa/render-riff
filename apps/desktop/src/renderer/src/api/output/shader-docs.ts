@@ -19,7 +19,7 @@ import type { SketchApi } from '../../../../shared/preload-api';
 import { fromCompilerDiagnostic } from '../../functions/diagnostics';
 import type { ShaderDocState } from '../../host/shader-doc-state';
 import { registerApiHandler, type ApiHandlerRegistry } from 'app-mcp-bridge/window';
-import { isRecord } from './doc-params';
+import { bad, isRecord } from './doc-params';
 import {
   folderDocSteps,
   readFolderFile,
@@ -185,19 +185,36 @@ export function docStepsInfo(d: FolderDoc<unknown>): DocStepsInfo {
   };
 }
 
+/** The methods of a document API by short name; `S` = its documents. */
+export type DocMethods<S> = Readonly<
+  Record<string, (docs: S, params: unknown) => Promise<unknown>>
+>;
+
+/** Run `<api>.<method>`: the external API and the editor's `doc.call` (M3b) both do it here. */
+export async function runDocMethod<S>(
+  api: string,
+  methods: DocMethods<S>,
+  src: () => S | null,
+  method: string,
+  params: unknown,
+): Promise<unknown> {
+  const fn = Object.hasOwn(methods, method) ? methods[method] : undefined;
+  if (!fn)
+    throw bad(`unknown ${api} method "${method}" (${Object.keys(methods).join(', ')})`, ['method']);
+  const docs = src();
+  if (!docs) throw createApiError('noOutput', `the ${api} files are not available yet`);
+  return fn(docs, isRecord(params) ? params : {});
+}
+
 /** Registers `<api>.<method>` for every entry. Returns unregister. */
 export function registerDocMethods<S>(
   reg: ApiHandlerRegistry,
   api: string,
-  methods: Readonly<Record<string, (docs: S, params: unknown) => Promise<unknown>>>,
+  methods: DocMethods<S>,
   src: () => S | null,
 ): () => void {
-  const offs = Object.entries(methods).map(([m, fn]) =>
-    registerApiHandler(reg, `${api}.${m}`, (p) => {
-      const docs = src();
-      if (!docs) throw createApiError('noOutput', `the ${api} files are not available yet`);
-      return fn(docs, isRecord(p) ? p : {});
-    }),
+  const offs = Object.keys(methods).map((m) =>
+    registerApiHandler(reg, `${api}.${m}`, (p) => runDocMethod(api, methods, src, m, p)),
   );
   return () => {
     for (const off of offs) off();
