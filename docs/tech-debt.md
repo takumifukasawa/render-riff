@@ -266,6 +266,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-23 sdf.spec "T416 A5" early-out gain below its limit once
 - `apps/desktop/e2e/sdf.spec.ts` "T416 A5": the early-out gain was 4.33 (limit 5) once in the full run of f020b2c on 2026-12-23 at load about 25; it passed alone at load 20. The test compares GPU pass times. The cause was not established.
+- Again on 2026-12-24 in the full run of f60714c5 (load about 15 to 25, two other sessions working): gain 3.41 and 1.61 in the two rounds, because the early-out ON side was slow (4.1 and 7.5 ms; off 13.8 and 12.1). It passed alone right after. Next time: first compare the ON value with a run alone.
 
 ## 2026-12-23 Saving Look / Modules / Rename drops unknown keys of project.json — 返済済 (MD1, 2026-12-24)
 - `main/project-look.ts`, `main/project-modules.ts` and the Rename write in `main/project-function-files.ts` write the parsed project back through `serializeProjectFile`, so a key outside `settings` that this build does not know is lost. The MIDI targets write keeps them (`updateProjectSettings`, VM1). Fix: move the three writes to a raw-preserving update like it.
