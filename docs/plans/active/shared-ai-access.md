@@ -120,12 +120,12 @@ S1 は render-riff だけでも価値がある（権限の宣言が無い問題�
 
 - 2026-12-24: アプリを調べ、下書き r1 を作成。
 - 2026-12-24: Fable のレビューを反映して r2。性質の宣言を組にした、「提案だけのツール」をパッケージ 2 側へ移した。レビューの「承認の中継は Claude だけ」は採らなかった。
-- 2026-12-24: S1a（`c4fde328`）: 全 42 メソッドに性質を宣言し、MCP の annotations と再送の判定もそこから作る。
-- 2026-12-24: S1b（`1bc0e6cf`）: 移すファイルの一覧は `apps/desktop/src/main/api/boundary.test.ts` の `REUSABLE_FILES`（22 ファイル）。ウィンドウ 1 つの仮のアプリが共通部分だけで動くことを `tools/rr-mcp/src/second-app.test.ts` で確かめる。受け口を閉じていても振り分けは動く。
-- 2026-12-24: S1c（`7083e725`）: 実機（使い捨てのプロジェクト）でプリセットと `timeline.apply` の拒否、ほかのトラックの編集と undo を確かめた。`panic.*` のトラックは以前から再生の対象外（RA2）で、Timeline から実際に届くのは `play.standalone` だけだった。
-- 2026-12-24: S2a（`c30e7438`）: `--call` の出力を最後まで書いてから終了する。実際のアプリで `commands.list` の 93,448 バイトがパイプ経由で最後まで届くことを確かめた。
+- 2026-12-24: S1a（`20cce9be`）: 全 42 メソッドに性質を宣言し、MCP の annotations と再送の判定もそこから作る。
+- 2026-12-24: S1b（`7501d653`）: 移すファイルの一覧は `apps/desktop/src/main/api/boundary.test.ts` の `REUSABLE_FILES`（22 ファイル）。ウィンドウ 1 つの仮のアプリが共通部分だけで動くことを `tools/rr-mcp/src/second-app.test.ts` で確かめる。受け口を閉じていても振り分けは動く。
+- 2026-12-24: S1c（`2435458e`）: 実機（使い捨てのプロジェクト）でプリセットと `timeline.apply` の拒否、ほかのトラックの編集と undo を確かめた。`panic.*` のトラックは以前から再生の対象外（RA2）で、Timeline から実際に届くのは `play.standalone` だけだった。
+- 2026-12-24: S2a（`8b7f8e47`）: `--call` の出力を最後まで書いてから終了する。実際のアプリで `commands.list` の 93,448 バイトがパイプ経由で最後まで届くことを確かめた。
 - 2026-12-24: S2b: `app-mcp-bridge`（https://github.com/takumifukasawa/app-mcp-bridge ）を作り、0.1.0 を npm に公開した。CI は Linux の Node 22 / 24 で通過。
-- 2026-12-24: S2c（`368c5e15`）: render-riff をパッケージに載せ替えた（決定 0047）。API の e2e 7 本とパッケージした .app の smoke が通過。未確認: Claude Desktop の画面からの操作、Windows。次は S3。
+- 2026-12-24: S2c（`66889d68`）: render-riff をパッケージに載せ替えた（決定 0047）。API の e2e 7 本とパッケージした .app の smoke が通過。未確認: Claude Desktop の画面からの操作、Windows。次は S3。
 - 2026-12-24: S3 の仕様をユーザーが承認した（silverbox のブランチ `ai-access`、`docs/spec/ai-access.md`、`3e144ad`。未 push、`main` にも未取り込み）。最初は数値のスライダーと白黒の切り替えだけ、共通ルックの追従はスライダーと同じく外す、「受け付ける」のオンは次回の起動へ引き継ぐ。silverbox の実装は `features-next-spec` が `main` に入ってから始める。
 - 2026-12-24: S3 の A0（パッケージ 0.1.1、画像の結果で JPEG）: `app-mcp-bridge` のブランチ `image-mime`（`1231fff`）で実装と検査が済んだ。未取り込み・未公開。`main` への push で CI が npm に承認待ちとして置くので、先にユーザーが npmjs.com の Trusted publishing を設定する。`app-mcp-bridge` に harness を導入した（`dc922af`、push 済み）。
 - 2026-12-24: S3 の A0 が完了した。`app-mcp-bridge` 0.1.1 を CI の承認待ち登録とユーザーの承認で npm に公開した（この手順の最初の利用）。silverbox は 0.1.1 から使う。render-riff は 0.1.0 のままで動作に影響しない（JPEG を返すツールが無い）。次は S3 の A1 で、`features-next-spec` が silverbox の `main` に入るのを待つ。

@@ -70,13 +70,13 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - The Stop hook (`STOP_CHECK=always` in `.harness/checks.sh`) stays off until `stage4` is merged into `main`; then measure `harness check --since auto` first.
 
 ## 2026-12-24 vfx-api.spec "G1c": `vfx.sample` showed no living particle with a value, seen once (cause not proven)
-- `harness check --full` on cfc09b92 (load 31 to 35, another project's e2e running): pass=24 fail=1. The table answered `ok`, but none of its rows was `alive` with a value (`seen.length` 0). The spec passed alone right after. The rows of the failed run were not recorded.
+- `harness check --full` on 7c01e186 (load 31 to 35, another project's e2e running): pass=24 fail=1. The table answered `ok`, but none of its rows was `alive` with a value (`seen.length` 0). The spec passed alone right after. The rows of the failed run were not recorded.
 - Possible cause: the table reads up to 32 fixed slots (`packages/vfx/src/probe.ts`), and the particles alive at that step can all be in other slots. The API text allows dead and empty rows ("call again", `reselect`); the test reads once.
 - Next time: the failure now prints frame, alive, stride and every row. Rows dead or empty while `alive` > 0 = that cause: let the test call again, as the API text says. Rows alive with the value null = the update kernel did not write them: a bug in the probe.
 - Same run: `timeline.spec.ts` "slice C ... @timing" timed out once (30 s wait) and passed in the automatic second run.
 
 ## 2026-12-24 stage3.spec T315 failed once in a full run (cause unknown)
-- `harness check --full` on cf72ae55: 337 e2e passed, T315 failed: at least the first five frames after stop -> play of `rotlock.rrclip` were `landscapeLeft` / `pose` (the old clip's orientation). The same commit passed 3/3 with `stage3.spec.ts` alone.
+- `harness check --full` on 69d693e2: 337 e2e passed, T315 failed: at least the first five frames after stop -> play of `rotlock.rrclip` were `landscapeLeft` / `pose` (the old clip's orientation). The same commit passed 3/3 with `stage3.spec.ts` alone.
 - docs/learnings.md 2026-11-29 (F407) describes one late frame of the old clip; the test waits for that since (`stopAndDrain`). Five frames in a row do not fit that cause.
 - If it recurs: check which clip the capture status says is playing and whether the frame ids continue the old clip, before touching the test.
 
@@ -312,7 +312,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 ## 2026-12-22 vfx-lane-swap.spec: quad 4096 edit-to-swap asserted on a single run
 - 返済済 (VXR, 2026-12-24): the edit-to-swap limits of the quad lanes (60 / 200 ms) and the main-thread limit (2 ms) are judged on the median of 3 runs, as the lit limit was; every run is printed. The limits did not change, and the frame-gap check is still per run.
 - The 60 ms limit (G1a) is checked per run; under load 10 one G1b run measured 60.3 ms. The lit (300 ms) case already asserts the median of 3. Assert the quad limits on the median too (next VFX task that touches the spec).
-- 2026-12-24: failed in the check after VX1c (67.9 ms at load ~25). Not a regression of the value table: the spec alternated 5 times each between f50f5d0f (before VX3a) and stage4 (77f59f37) at load 25-49 gave a quad 4096 median of 50.3 ms before and 25.6 ms after, with both sides over 60 ms once (67.6 / 105.5); the 1M, trails and lit medians were not slower after either. The main-thread limit (2 ms) is a single-run maximum with the same weakness: 2.9 ms once on the old code.
+- 2026-12-24: failed in the check after VX1c (67.9 ms at load ~25). Not a regression of the value table: the spec alternated 5 times each between f50f5d0f (before VX3a) and stage4 (8f5afc86) at load 25-49 gave a quad 4096 median of 50.3 ms before and 25.6 ms after, with both sides over 60 ms once (67.6 / 105.5); the 1M, trails and lit medians were not slower after either. The main-thread limit (2 ms) is a single-run maximum with the same weakness: 2.9 ms once on the old code.
 
 ## 2026-12-22 Old projects' vfx-<lane>/update.glsl is not migrated (G2a-2)
 - Since G2a, lane updates are module files (`vfx/<name>.glsl`, editor function `vfxModule.<name>`). A project that still has `vfx-<lane>/update.glsl` only gets a Console warning; its custom update no longer runs. The sample project was migrated by hand. Add an automatic migration (move the body into a module file named in the effect's first update module) if a real project needs it.
@@ -342,7 +342,7 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 
 ## 2026-12-23 sdf.spec "T416 A5" early-out gain below its limit once
 - `apps/desktop/e2e/sdf.spec.ts` "T416 A5": the early-out gain was 4.33 (limit 5) once in the full run of f020b2c on 2026-12-23 at load about 25; it passed alone at load 20. The test compares GPU pass times. The cause was not established.
-- Again on 2026-12-24 in the full run of f60714c5 (load about 15 to 25, two other sessions working): gain 3.41 and 1.61 in the two rounds, because the early-out ON side was slow (4.1 and 7.5 ms; off 13.8 and 12.1). It passed alone right after. Next time: first compare the ON value with a run alone.
+- Again on 2026-12-24 in the full run of 6f8e1f96 (load about 15 to 25, two other sessions working): gain 3.41 and 1.61 in the two rounds, because the early-out ON side was slow (4.1 and 7.5 ms; off 13.8 and 12.1). It passed alone right after. Next time: first compare the ON value with a run alone.
 
 ## 2026-12-23 Saving Look / Modules / Rename drops unknown keys of project.json — 返済済 (MD1, 2026-12-24)
 - `main/project-look.ts`, `main/project-modules.ts` and the Rename write in `main/project-function-files.ts` write the parsed project back through `serializeProjectFile`, so a key outside `settings` that this build does not know is lost. The MIDI targets write keeps them (`updateProjectSettings`, VM1). Fix: move the three writes to a raw-preserving update like it.
