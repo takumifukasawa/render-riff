@@ -22,6 +22,7 @@ import {
 } from '@render-riff/scene';
 import './scene-registry'; // V6R01: the built-in extensions' scene types
 import type { ProjectFileRef, ProjectRefsResult } from '../shared/project-files';
+import { meshMaterialRefs } from '../shared/project-material-refs';
 import { DOC_FOLDERS, docOfParam } from '../shared/project-doc-folders';
 import { listDocFiles, readDocFile } from './project-doc-files';
 import { readProjectMidiTargets } from './project-midi';
@@ -38,7 +39,7 @@ export type ScanOptions = {
   now?: () => number;
 };
 
-/** The files `scene` uses: SDF objects' maps (`sdf/<map>`), Post Process Volumes' LUTs. */
+/** The files `scene` uses: SDF objects' maps (`sdf/<map>`), Post Process Volumes' LUTs, materials. */
 export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
   const out: ProjectFileRef[] = [];
   const where = ` in scene "${sceneName}"`;
@@ -57,6 +58,8 @@ export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
         out.push({ path: lut, by: `Post Process Volume "${e.name}"${where}`, scene: sceneName });
     }
   }
+  for (const r of meshMaterialRefs(scene))
+    out.push({ ...r, by: `${r.by}${where}`, scene: sceneName });
   return out;
 }
 

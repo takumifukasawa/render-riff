@@ -1,9 +1,9 @@
 /**
  * PB06 (decision 0016 Q124 rewrite), main side: a Rename in the Project panel rewrites the
  * references to the renamed file / folder in every SAVED scene (`scenes/*.scene.json`: SDF
- * objects' maps, Post Process Volumes' LUTs) and, G2a-2, in every effect file
+ * objects' maps, Post Process Volumes' LUTs, meshes' materials) and, G2a-2, in every effect file
  * (`vfx/*.vfx.json`: the custom module files its stacks name) and, G5P4, in the files of the document
- * folders (`post/*.post.json`: their own `id`, their `shader`; shared/project-doc-folders.ts). The scenes the editor has open are never written
+ * folders (`post/*.post.json`, `materials/*.material.json`: their own `id`, their `shader`; shared/project-doc-folders.ts). The scenes the editor has open are never written
  * from here (the editor rewrites its own in memory as one undo step; `project-files-open-scene.ts`
  * says which those are).
  *

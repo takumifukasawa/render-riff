@@ -1,6 +1,6 @@
 /**
  * G5P4: what a Rename in the Project panel changes in a folder that holds one JSON file per item
- * and their shaders (`post/`; `materials/` can be a second entry, plan f4-materials.md M2d). Pure.
+ * and their shaders (`post/`, `materials/`). Pure.
  *
  * Such a file says its own name inside (`id`) and names a shader of the same folder (`shader`), so
  * - `<a>.post.json` -> `<b>.post.json` changes the `id` in it, and the param ids `post.<a>.*` that
@@ -9,6 +9,12 @@
  * The edit is on the JSON as it is, so a file with another mistake in it follows too.
  */
 import { isPostShaderFile, POST_DIR, postIdOfFile } from '@render-riff/features';
+import {
+  isMaterialShaderFile,
+  MATERIAL_FILE_SUFFIX,
+  materialIdOfFile,
+  MATERIALS_DIR,
+} from '@render-riff/scene';
 import type { DocOp, TimelineAsset } from '@render-riff/timeline';
 import { renamedPath, type RenamedItem } from './project-rename-refs';
 
@@ -22,6 +28,8 @@ export type DocFolder = {
   readonly idOf: (file: string) => string | null;
   /** Whether a document can name `file` as its shader. */
   readonly isShader: (file: string) => boolean;
+  /** What else a shader's name must be, for messages. */
+  readonly shaderNote?: string;
   /** Namespace of the live params `<ns>.<id>.<param>` a document makes (absent: none). */
   readonly params?: string;
 };
@@ -33,7 +41,17 @@ export const DOC_FOLDERS: readonly DocFolder[] = [
     what: 'post pass',
     idOf: postIdOfFile,
     isShader: isPostShaderFile,
+    shaderNote: " and not a built-in slot's file",
     params: 'post',
+  },
+  // M2d. No `params`: a track or script on `params.<x>` belongs to the entity, not to the material;
+  // the meshes that name a material follow with the scene's references (project-rename-refs.ts)
+  {
+    folder: MATERIALS_DIR,
+    suffix: MATERIAL_FILE_SUFFIX,
+    what: 'material',
+    idOf: materialIdOfFile,
+    isShader: isMaterialShaderFile,
   },
 ];
 
@@ -85,7 +103,7 @@ export function renameInDoc(
     return {
       problem:
         `it uses ${item.from}, which would become ${moved}: a ${f.what} shader must be ` +
-        `${f.folder}/${NAME}.glsl and not a built-in slot's file`,
+        `${f.folder}/${NAME}.glsl${f.shaderNote ?? ''}`,
     };
   return { doc: { ...record, shader }, count: 1 };
 }

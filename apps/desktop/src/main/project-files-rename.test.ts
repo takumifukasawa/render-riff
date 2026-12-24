@@ -419,3 +419,86 @@ describe('Rename in post/ (G5P4)', () => {
     expect(json('ab.post.json')).toEqual({ edited: true });
   });
 });
+
+describe('Rename in materials/ (M2d)', () => {
+  const file = (name: string) => join(root, 'materials', name);
+  const json = (name: string) => JSON.parse(readFileSync(file(name), 'utf8')) as unknown;
+  const doc = (id: string, shader = 'tint.glsl') => ({ version: 1, id, shader });
+  const write = (name: string, v: unknown) =>
+    writeFileSync(file(name), typeof v === 'string' ? v : JSON.stringify(v));
+  const mesh = (id: string, material?: string) =>
+    testEntity({ id, name: id, role: 'mesh', sub: 'cube', data: material ? { material } : {} });
+  const materials = (scene: string) =>
+    readScene(scene).entities.map((e) => (roleDataOf(e) as { material?: string }).material);
+  beforeEach(() => {
+    mkdirSync(join(root, 'materials'));
+    write('tint.glsl', '// glsl');
+    write('a.material.json', doc('a'));
+    write('b.material.json', doc('b'));
+    writeScene('one', mesh('m1', 'a'), mesh('m2', 'b'), mesh('m3'));
+    writeScene('two', mesh('m1', 'a'), mesh('m2', 'a'));
+    writeScene('three', mesh('m1', 'b'));
+  });
+
+  it('a material file: its id and every scene follow; the open scene is left to the editor', async () => {
+    open.push('one');
+    const r = await renameItem(host, 'materials/a.material.json', 'gold.material.json');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: {
+        updated: [
+          { scene: 'two', count: 2 },
+          { scene: 'materials/gold.material.json', count: 1 },
+        ],
+        openReferrers: ['one'],
+        failed: [],
+        notChecked: null,
+      },
+    });
+    expect(json('gold.material.json')).toEqual(doc('gold'));
+    expect(existsSync(file('a.material.json'))).toBe(false);
+    expect(materials('two')).toEqual(['gold', 'gold']);
+    expect(materials('one')).toEqual(['a', 'b', undefined]);
+    expect(materials('three')).toEqual(['b']);
+  });
+
+  it('a GLSL file two materials use: both follow; a file that is not JSON is named', async () => {
+    write('bad.material.json', '{');
+    const r = await renameItem(host, 'materials/tint.glsl', 'wash.glsl');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: {
+        updated: [
+          { scene: 'materials/a.material.json', count: 1 },
+          { scene: 'materials/b.material.json', count: 1 },
+        ],
+        notChecked: expect.stringMatching(/materials\/bad\.material\.json/),
+      },
+    });
+    expect([json('a.material.json'), json('b.material.json')]).toEqual([
+      doc('a', 'wash.glsl'),
+      doc('b', 'wash.glsl'),
+    ]);
+    // the unreadable file itself cannot get another id
+    expect(await renameItem(host, 'materials/bad.material.json', 'c.material.json')).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('refused up front, with nothing renamed: a name that does not load, a taken one, the folder', async () => {
+    for (const [from, to] of [
+      ['materials/a.material.json', 'a b.material.json'],
+      ['materials/a.material.json', 'a.json'],
+      ['materials/a.material.json', 'b.material.json'],
+      ['materials/tint.glsl', 'tint.txt'],
+      ['materials', 'looks'],
+    ] as const)
+      expect(await renameItem(host, from, to), `${from} -> ${to}`).toMatchObject({ ok: false });
+    expect(materials('two')).toEqual(['a', 'a']);
+    expect(readdirSync(join(root, 'materials')).sort()).toEqual([
+      'a.material.json',
+      'b.material.json',
+      'tint.glsl',
+    ]);
+  });
+});
