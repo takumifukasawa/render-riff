@@ -100,6 +100,8 @@ export type FileSlot = {
   /** What the controller says about the file, and whether it is about the last-good text only. */
   shown: readonly EditorDiagnostic[];
   ofLastGood: boolean;
+  /** Nothing uses the file any more: what is said about it waits until something does. */
+  hidden: boolean;
 };
 
 /** First retry delay of a waiting auto-load (doubles per failure, up to the max). */
@@ -122,6 +124,8 @@ export interface FileSlotsDeps {
    * same text is not applied again.
    */
   appliedText?: (id: string) => string | undefined;
+  /** The start left `id` out: the one before did not survive it. */
+  skipped?: (id: string) => boolean;
   /** An auto-load applied `text` (the service records it for last-good). */
   onAutoApplied?: (id: string, text: string) => void;
   /** The slot of `id` was given up (the service forgets its source). */
@@ -199,7 +203,7 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     }
     made.shown = list;
     made.ofLastGood = restore === 'running' && list.length > 0;
-    d.onDiagnostics(id, list);
+    if (!made.hidden) d.onDiagnostics(id, list);
   };
   const controller = createApplyController({
     compile: d.compile,
@@ -231,6 +235,7 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     restoreFailures: 0,
     shown: [],
     ofLastGood: false,
+    hidden: false,
   };
   self.slots.set(file, made);
   return made;
@@ -262,6 +267,8 @@ export function applyFileSlot(
   s.changed = false;
   s.job++;
   s.again = null;
+  s.hidden = false;
+  self.loadErrors.delete(file);
   noteApply(s, text);
   return applyText(self, s, text);
 }
@@ -342,12 +349,14 @@ export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
   const referenced = new Set(files);
   const before = self.referenced;
   self.referenced = referenced;
-  if (family.reuseSlots)
+  if (family.reuseSlots) {
     for (const file of [...self.overLimit])
       if (!referenced.has(file)) {
         self.overLimit.delete(file);
         d.onDiagnostics(family.idOf(file), []);
       }
+    for (const file of before) if (!referenced.has(file)) hideFileSlot(self, file);
+  }
   for (const file of referenced) {
     const s = fileSlot(self, file);
     if (!s) {
@@ -360,11 +369,44 @@ export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
       continue;
     }
     self.overLimit.delete(file);
+    if (s.hidden) {
+      s.hidden = false;
+      if (s.shown.length > 0) d.onDiagnostics(s.id, s.shown);
+    }
     if (s.state === 'missing' && !before.has(file)) s.state = 'idle';
     // `fileFirst`: a slot the start restore made has not read its file yet
     if (s.state === 'idle' || (family.fileFirst && s.state === 'done' && !s.asked))
       void autoLoad(self, s);
   }
+}
+
+/** G5R: nothing uses `file` any more: its diagnostics go (and come back when something does). */
+function hideFileSlot(self: FileSlots, file: string): void {
+  const s = self.slots.get(file);
+  if (!s) return;
+  s.hidden = true;
+  // never read: read again, and said again, when it is used anew
+  const unread = self.loadErrors.delete(file);
+  if (unread && s.state === 'done') s.state = 'idle';
+  if (unread || s.shown.length > 0) self.d.onDiagnostics(s.id, []);
+}
+
+/** The file cannot run, for a reason that is not its code: said once. */
+function noteLoadError(self: FileSlots, s: FileSlot, reason: string, message: string): void {
+  if (!self.loadErrors.has(s.file)) {
+    console.warn(`[${self.family.tag}] ${message}`);
+    if (!s.hidden) self.d.onDiagnostics(s.id, hostDiagnostic(self, s.file, message));
+  }
+  self.loadErrors.set(s.file, reason);
+}
+
+const SKIPPED =
+  'not loaded: the app did not survive the last start or load with this shader (a crash or a GPU hang); change the file, or apply it again, to run it';
+
+/** An auto-load ends without reading the file: somebody else's text owns the function. */
+function ownedSlot(self: FileSlots, s: FileSlot): void {
+  s.state = 'done';
+  if (s.tried === null && self.d.skipped?.(s.id)) noteLoadError(self, s, SKIPPED, SKIPPED);
 }
 
 const now = (self: FileSlots) => (self.d.now ?? Date.now)();
@@ -403,10 +445,7 @@ async function autoLoad(self: FileSlots, s: FileSlot): Promise<void> {
   }
   const mine = () => s.state === 'loading' && s.job === job;
   if (!mine()) return; // an apply came first
-  if (self.disposed || owned() || !d.sketch) {
-    s.state = 'done';
-    return;
-  }
+  if (self.disposed || owned() || !d.sketch) return ownedSlot(self, s);
   let text: string;
   try {
     text = await (family.fallback === null
@@ -416,22 +455,14 @@ async function autoLoad(self: FileSlots, s: FileSlot): Promise<void> {
     const missing = family.fallback === null && (await isMissing(self, s.file));
     const msg = missing ? 'no such file' : e instanceof Error ? e.message : String(e);
     if (!mine()) return;
-    if (!self.loadErrors.has(s.file)) {
-      const path = family.displayPath(s.file);
-      console.warn(`[${family.tag}] cannot load ${s.file}: ${msg}`);
-      d.onDiagnostics(s.id, hostDiagnostic(self, s.file, `cannot load ${path}: ${msg}`));
-    }
-    self.loadErrors.set(s.file, msg);
+    noteLoadError(self, s, msg, `cannot load ${family.displayPath(s.file)}: ${msg}`);
     if (missing) s.state = 'missing';
     else waitSlot(self, s, false);
     return;
   }
   // an editor apply may have arrived while the file was read: it wins
   if (!mine()) return;
-  if (self.disposed || owned()) {
-    s.state = 'done';
-    return;
-  }
+  if (self.disposed || owned()) return ownedSlot(self, s);
   await applyFileText(self, s, text, job);
 }
 

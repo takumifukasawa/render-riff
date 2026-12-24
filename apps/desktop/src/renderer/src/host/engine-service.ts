@@ -640,6 +640,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         // its file either (the file normally holds the same text): the user applies it again
         hasSource: (id) =>
           ctx.applied.has(id) || ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
+        skipped: (id) => ctx.restore.skipped.includes(id),
         appliedText: (id) => ctx.applied.get(id),
         onAutoApplied: (id, text) => {
           ctx.applied.set(id, text);

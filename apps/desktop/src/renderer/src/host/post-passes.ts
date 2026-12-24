@@ -423,13 +423,14 @@ function followShaders(self: PostPasses): void {
     p.declaration = p.compiled.get(rev) ?? null;
     for (const r of p.compiled.keys()) if (r <= rev) p.compiled.delete(r);
     self.dirty = true;
-    const g = self.d.graph();
-    if (!g) continue;
-    for (const err of graphErrors(g)) {
-      const e = [...self.entries.values()].find((x) => nameOf(x) === err.pass);
-      if (e?.live?.shader === s.file) resetGraphPass(g, err.pass);
-    }
+    for (const e of self.entries.values()) if (e.live?.shader === s.file) retryPass(self, e);
   }
+}
+
+/** If a throw had stopped the pass, it gets another try. */
+function retryPass(self: PostPasses, e: PostEntry): void {
+  const g = self.d.graph();
+  if (g && graphErrors(g).some((x) => x.pass === nameOf(e))) resetGraphPass(g, nameOf(e));
 }
 
 const nameOf = (e: PostEntry) => `post:${e.id}`;
@@ -487,10 +488,13 @@ const compiledOnce = (self: PostPasses, f: PostFile): boolean =>
 /** Bring every pass's version, params and history up to date. */
 function refresh(self: PostPasses): void {
   for (const e of self.entries.values()) {
+    const drawn = e.live;
     // a new version whose shader never compiled waits while the drawn one still works
     if (e.file && (!e.live || compiledOnce(self, e.file) || !compiledOnce(self, e.live)))
       e.live = e.file;
     const { live } = e;
+    // the shader a throw had stopped is not the pass's any more
+    if (drawn && live !== drawn && live!.shader !== drawn.shader) retryPass(self, e);
     if (live) {
       const declaration = self.shaders.get(live.shader)?.declaration ?? null;
       if (e.madeOf?.live !== live || e.madeOf.declaration !== declaration)
@@ -609,11 +613,7 @@ export function applyPostShader(
   text: string,
 ): Promise<ApplyOutcome> | undefined {
   const file = postShaderFileOf(id);
-  if (file) {
-    // the text is the user's now
-    self.gone.delete(file);
-    self.slots.loadErrors.delete(file);
-  }
+  if (file) self.gone.delete(file); // the text is the user's now
   return applyFileSlot(self.slots, id, text);
 }
 

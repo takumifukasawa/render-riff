@@ -86,7 +86,10 @@ const fakeDevice = () =>
 const json = (id: string, rest: Record<string, unknown> = {}) =>
   JSON.stringify({ version: 1, id, ...rest });
 
-function setup(files: Record<string, string>, o: { restored?: Record<string, string> } = {}) {
+function setup(
+  files: Record<string, string>,
+  o: { restored?: Record<string, string>; skipped?: string } = {},
+) {
   const disk = new Map(Object.entries(files));
   const gpu = { device: fakeDevice() as GPUDevice | null };
   const compiled: CompileRequest[] = [];
@@ -133,7 +136,8 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     },
     sketch,
     ready: () => ready,
-    hasSource: (id) => user.has(id),
+    hasSource: (id) => user.has(id) || id === o.skipped,
+    skipped: (id) => id === o.skipped,
     appliedText: (id) => applied.get(id),
     onAutoApplied: (id, text) => void applied.set(id, text),
     onReleased: (id) => void applied.delete(id),
@@ -458,6 +462,27 @@ describe('material files (M2b)', () => {
     await t.settle();
     expect(t.m.source.pipeline('s.glsl', next)).not.toBeNull();
     expect(t.of('a').values?.user?.get('width')).toBe(2);
+  });
+
+  it('G5R C3, C4: a shader nothing uses is not reported; one the crash-loop breaker left out is', async () => {
+    const t = setup(
+      {
+        'a.material.json': json('a', { shader: 's.glsl' }),
+        'b.material.json': json('b', { shader: 'x.glsl' }),
+        's.glsl': 'broken',
+        'x.glsl': STRIPES,
+      },
+      { skipped: 'material.x' },
+    );
+    const used = async (...ids: string[]) => {
+      syncMaterials(t.m, ids);
+      await t.settle();
+      return [t.messages('material.s'), t.messages('material.x')];
+    };
+    const both = [['nope'], [expect.stringMatching(/did not survive/)]];
+    expect(await used('a', 'b')).toEqual(both);
+    expect(await used()).toEqual([[], []]);
+    expect(await used('a', 'b')).toEqual(both);
   });
 
   it('G5R C1: a loss: an edit during it wins, a broken file keeps its diagnostic, the last good text draws', async () => {
