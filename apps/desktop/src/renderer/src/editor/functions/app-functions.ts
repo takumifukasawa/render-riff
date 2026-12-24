@@ -34,7 +34,7 @@
  * `getFunctionRegistry().register(...)`; the switcher, shortcut, per-function files, unsaved-edit
  * keeping and diagnostics need nothing else.
  */
-import { isMaterialShaderFile, isSdfMapFile } from '@render-riff/scene';
+import { isMaterialShaderFile, isSdfMapFile, MATERIALS_DIR } from '@render-riff/scene';
 import type { FunctionFiles } from '../../../../shared/function-files';
 import {
   effectModuleFiles,
@@ -197,7 +197,9 @@ export function syncMaterialFunctions(
   for (const file of files) {
     if (!isMaterialShaderFile(file)) continue;
     const id = materialFunctionId(file);
-    if (registry.fns.some((f) => f.id === id)) continue;
+    // a fixed function mapped to the same file (`functionFiles`) keeps it
+    if (registry.fns.some((f) => f.id === id || (f.sketch === MATERIALS_DIR && f.file === file)))
+      continue;
     registerFunctionRegistry(registry, materialFunction(file, route));
     added.push(id);
   }

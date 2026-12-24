@@ -84,12 +84,17 @@ export function isRecentProjectList(v: unknown): v is RecentProject[] {
   );
 }
 
+/** Something main did to the project when it opened it, for the Console. */
+export type ProjectNote = { level: 'info' | 'error'; message: string };
+
 /** The project this app run opened. */
 export type ProjectInfo = {
   name: string;
   root: string;
   /** Show the first-start picker (packaged with no recorded project, or forced for tests). */
   showPicker: boolean;
+  /** What the open changed in the project (M2c: surface-migration.ts); absent = nothing. */
+  notes?: ProjectNote[];
 };
 
 /** What `project.choose` asks the native dialog for. */
