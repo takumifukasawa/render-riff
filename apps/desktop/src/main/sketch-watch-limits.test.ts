@@ -50,11 +50,13 @@ describe('WatchLimits', () => {
 });
 
 describe('SDF map files vs the watch caps (R411, review 4b A3)', () => {
-  it('a scene can never reference more SDF map files than one window may load from sdf/', () => {
-    expect(MAX_SDF_MAP_FILES).toBeLessThanOrEqual(MAX_FILES_PER_SKETCH);
+  it('a window can load the maps of a full scene, then other ones: sdf/ counts toward the per-renderer cap only (MS1)', () => {
     const w = createWatchLimits();
     for (let i = 0; i < MAX_SDF_MAP_FILES; i++) addWatchLimits(w, 'sdf', `m${i}.glsl`);
-    expect(w.perSketch.get('sdf')).toBe(MAX_SDF_MAP_FILES);
+    // the slots are used again for other files (file-slots-room.ts), so more are read over time
+    for (let i = MAX_SDF_MAP_FILES; i < MAX_WATCHED_PAIRS_PER_RENDERER; i++)
+      expect(addWatchLimits(w, 'sdf', `m${i}.glsl`)).toBe(true);
+    expect(() => addWatchLimits(w, 'sdf', 'extra.glsl')).toThrow(/too many watched files/);
   });
 });
 
@@ -80,7 +82,10 @@ describe('material files vs the caps (M2b)', () => {
     }
     for (let i = 0; i < MAX_SDF_MAP_FILES; i++) addWatchLimits(w, 'sdf', `m${i}.glsl`);
     expect(w.pairs.size).toBe(34 + MAX_SDF_MAP_FILES);
-    expect(() => addWatchLimits(w, 'sdf', 'extra.glsl')).toThrow(/too many files/);
+    const other = createWatchLimits();
+    addWatchLimits(other, 'materials', 'm.glsl');
+    for (let i = 0; i < MAX_FILES_PER_SKETCH; i++) addWatchLimits(other, 'x', `m${i}.glsl`);
+    expect(() => addWatchLimits(other, 'x', 'extra.glsl')).toThrow(/too many files/);
   });
 
   it('when the pairs run out a material file is refused and the existing watches stay', () => {

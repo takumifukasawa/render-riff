@@ -65,6 +65,25 @@ afterAll(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
+it('sketch:load reads the 17th SDF map of a window too, and reports its changes (MS1)', async () => {
+  const w = createWindow();
+  mkdirSync(join(project, 'sdf'), { recursive: true });
+  for (let i = 0; i < 17; i++) {
+    put(`sdf/m${i}.glsl`, `// ${i}`);
+    expect(await w.call(CHANNELS.sketchLoad, 'sdf', `m${i}.glsl`)).toBe(`// ${i}`);
+  }
+  const change = { name: 'sdf', file: 'm16.glsl', text: '// edited' };
+  // written again until it is reported: a write right after a watch opened may be missed
+  await vi.waitFor(
+    () => {
+      if (w.sent.length === 0) put('sdf/m16.glsl', '// edited');
+      expect(w.sent.at(-1)).toEqual([CHANNELS.sketchExternalChange, change]);
+    },
+    { timeout: 8000, interval: 500 },
+  );
+  w.destroy();
+});
+
 describe('sketch:watch-folder (G5P3a)', () => {
   it('answers the files, sends the changes in order, and answers again with the files of now', async () => {
     const w = createWindow();
