@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-24 15:10
+最終更新: 2026-12-24 17:11
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。F4 の G 系列・F5・F6 の実装と最終レビューの修正（2026-12-22）、VFX を entity ごとに変える作業とその続き（2026-12-23）まで `stage4` に merge 済み、未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）と push の判断（0b）を待つ段階。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M2e）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、未 push。VFX とポストの側に動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）と push の判断（0b）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
 
 ## 状態
 
@@ -20,19 +20,20 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。F4 の G 系列�
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | テスト方法の見直し | 完了（TS01〜TS11、2026-12-20）。近傍 1 段・channels は型の規則（決定 0027 の追記）、T テストは perf の範囲だけ・`--full` は 2 段（決定 0040）。全体の秒は `node scripts/e2e-report.mjs` と `.reports/last-perf-report.json` | plans/completed/test-strategy.md |
-| harness | 2.15.0（2026-12-23。公開リポジトリへの push を止める pre-push の関門が入ったが、このリポジトリのフックからはまだ呼んでいない: NEXT 0b。2.14.0 で branch -D / reset --hard は ask。2.13.0 から: 既知の失敗を spec 単位で書ける: tech-debt に「既知の失敗: `e2e` `<spec>`」、rerun が `HARNESS_CHECK_KNOWN_UNITS` を見て exit 3。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、統括は merge 後に `--since` で関係する e2e を 1 回、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
+| harness | 2.17.0（2026-12-24 に自動更新）。push の関門（2.15.0）はこのリポジトリのフックからまだ呼んでいない: NEXT 0b。既知の失敗は spec 単位で書ける（tech-debt に「既知の失敗: `e2e` `<spec>`」。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
 | Settings パネル | 済み（2026-12-21、同じブランチ）。選択なしの Inspector は空で案内 1 行、設定は全部 Settings パネル（Window > Panels > Settings）。R5〜R8 で Inspector の Toggle / Segmented / Slider も vernia-ui に。vernia-ui 0.3.5（NumberField の `typed={false}`・キー・`valueText`・`fixedPrecision`・`data-force`）は 0.3.5 に上げて Seek など 5 か所を戻した（V35、2026-12-21） | plans/completed/inspector-scene-settings.md、decisions/0013 の 2026-12-21 追記 |
 | デザインガイドライン / vernia-ui | DG0〜DG6 済み（`stage4` に merge 済み、未 push）。desktop の kit の入力部品は中身が npm の `vernia-ui@^0.4.0`（決定 0041 の追記）。高さ 18 px・Geist 11 px。ガイドラインは `docs/design/`、一覧は ui-lab の Guidelines ページ（`npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/?page=guidelines`） | plans/completed/dg6-vernia-kit.md、docs/design/README.md |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
+- **次の `harness check --full` は未実施** 最後の実行は cf72ae55 で、その後に F4R・S2c・S1H が入った。次の最終レビューかリリースの前に回す。
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中の worktree は `git worktree list`。`.harness/state/stages.json` の status は取り込み後に更新していないものが多く、`todo` のままでも済んでいる。済みかどうかは計画の表と git log で見る。
 
 
 0. **VFX パネルの試用（ユーザー、2026-12-22 途中）** アプリを `npm run dev` で起動し直す（FX-FP の後のコード）→ Hierarchy > Particles > Inspector の Effect `free-particles` > 鉛筆（Edit effect）で右の列の VFX タブが開く。粒子を出すには View > Stage 3 camera view（Cmd+Shift+C）を開き、VFX パネルのヘッダーの Throttle を上げる（2026-12-22 に追加。Stage 3 パネルの Throttle と同じ param）。試す操作の一覧は plans/completed/g3-vfx-stack-ui.md の受け入れ条件。
 0+. **`Value`、式、値の表の試用（ユーザー、2026-12-24 から）** VFX パネルの Update の `+` → `Value` に名前を付け、ほかの module の param から `local.<名前>` を式か bind で読む。パネルの下の「Particle values」で結果の数値を見る。試用の後に VX2（文字を打たずに計算）、VX4（共通関数）、G6（グラフのキャンバス）が要るかをユーザーが決める。計画: plans/active/vfx-expressions.md。
-0++. **ポストパス（G5）の試用（ユーザー、2026-12-24 から）** プロジェクトの `post/` に `<名前>.post.json` と `<名前>.glsl` を置くと、自作のポストパスが足される。実装と最終レビューの修正は `stage4` に merge 済み（`fc473068`、未 push）。試用の後に P5、P6、P8b、値のパネルをやるかをユーザーが決める。計画: plans/active/post-passes.md。
+0++. **ポストパス（G5）の試用（ユーザー、2026-12-24 から）** プロジェクトの `post/` に `<名前>.post.json` と `<名前>.glsl` を置くと、自作のポストパスが足される。実装と最終レビューの修正は `stage4` に merge 済み（`fc473068`、未 push）。Stage 3 を開いている間は、隠れた Stage 1 を描かない（S1H、`0dc1b22e`）。アプリは起動し直してから試す。試用の後に P5、P6、P8b、値のパネルをやるかをユーザーが決める。計画: plans/active/post-passes.md。
 0+++. **マテリアル（F4 の M1a〜M2e）の試用（ユーザー、2026-12-24 から）** プロジェクトの `materials/` に `<名前>.glsl` と `<名前>.material.json` を置く → Hierarchy で mesh を選ぶ → Inspector の Mesh > Material で選ぶ。実装と最終レビューの修正は `stage4` に merge 済み（204e9eae、未 push）。修正の後の `--full` は未実施。試用の後に M3（ファイルの値を編集する画面、MIDI）の計画を書く。計画と未確認の項目: plans/active/f4-materials.md。
 0-. **free-particles の既定は Throttle 0 のまま**（ユーザー 2026-12-22、spec lidar-livecoding.md:98「既定オフ」）。見つけにくい問題は VFX パネルのヘッダーの Throttle（`vfx-stack/ThrottleRow.tsx`）で対応済み。選択した entity（1 つだけが使う effect ならその entity）のレーンを動かし、effect ファイルと undo には入らない。
 0-2. **VFX を entity ごとに変える（実装済み、試用待ち、2026-12-23）** 同じ effect を複数の entity に置き、色・位置・Throttle を entity ごとに保存できる。`free-particles` も同じ（Stage 3 では entity ごとに粒子を持ち、stage 1 の表示は Engine のまま）。計画と決定ログ: plans/completed/vfx-entity-instances.md、plans/completed/free-particles-unify.md。stage4 に merge 済み、未 push。
@@ -53,6 +54,10 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。F4 の G 系列�
 5. 後で決める: 見た目の調整（Storybook は入れず、0017 の design reference page + `vj-tokens.css`）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
+
+- harness 2.16.0 / 2.17.0 で選ぶもの（急がない）:
+  - `docs/roles/orchestrator.md` は自動で更新されない。新しい雛形は「実装役は 1 体ずつ」「目視は最後の承認にまとめる」「最終レビューの前に既定ブランチを取り込んで全検査」に変わった。写すかを決める。
+  - 検査を通さずに終わろうとしたら差し戻す Stop hook を使うか（`.harness/checks.sh` の先頭に `STOP_CHECK=always`。今は無効）。普段の `--since auto` が数分で終わることが条件で、`stage4` では既定ブランチとの差が大きいので先に時間を測る。
 
 - VFX の数値の行で、ダブルクリック / Backspace / Delete で effect の値に戻す操作を入れるか（vernia-ui 0.4.0 の NumberField の `defaultValue` を使う。2026-12-23 に提案、返事待ち）。
 

@@ -309,3 +309,8 @@ G3-8's e2e failed about 1 run in 4: a panel Mod+Z did nothing because the effect
 ## 2026-12-23 `.harness/state/stages.json` was left with a second, cut-off tail after a harness write
 - Symptom: `stages.json` no longer parsed: valid JSON followed by a leftover piece of older text. Seen once while task start / done and hand edits followed each other; the cause was not established.
 - If it recurs: run `python3 -m json.tool .harness/state/stages.json > /dev/null` after `wt-new.sh` / `wt-merge.sh`. Copy the broken file away first, then cut the text after the end of the first JSON value.
+
+## 2026-12-24 E2E specs fail in a long check because the Mac slept
+- Symptom: in `harness check --full` four unrelated e2e specs (scene-*) failed; all passed when run again.
+- Cause: the Mac slept from 09:29 to 09:53, in the middle of the run.
+- If it recurs: before debugging unrelated failures, compare the times with `pmset -g log | grep -E ' (Sleep|Wake) ' | tail`, then rerun only the failed specs.
