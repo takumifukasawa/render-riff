@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Scene } from '@render-riff/scene';
 import { removeLaneVfxLayer } from '@render-riff/vfx';
 import { createRenderHost } from '../host/render-host';
-import type { Engine } from '../engine/engine';
+import { createEngine, type Engine, type EngineOptions } from '../engine/engine';
 import type { SketchApi } from '../../../shared/preload-api';
 import { createStage3Runtime, type Stage3RuntimeDeps } from './stage3-runtime';
 import { resetActiveField } from './field/active-field';
@@ -76,6 +76,25 @@ describe('the Engine rests exactly while the stage-3 view is open', () => {
     expect(engine.freePaused).toBe(true);
     r.dispose();
     expect(engine.freePaused).toBe(false);
+  });
+
+  it('S1H: the stage-1 view rests with the runtime, not with the attempt to open it', () => {
+    const { d } = deps();
+    const engine = createEngine({
+      initialLane: { effect: { def: { capacity: 1 } }, post: null },
+      host: d.host,
+    } as unknown as EngineOptions);
+    const resting = () => engine.view.resting?.();
+    const status = () => {
+      throw new Error('no capture');
+    };
+    const failing = { ...d, engine, capture: { onStatus: status } };
+    expect(() => createStage3Runtime(failing)).toThrow('no capture');
+    expect(resting()).toBe(false);
+    const r = createStage3Runtime({ ...d, engine });
+    expect(resting()).toBe(true);
+    r.dispose();
+    expect(resting()).toBe(false);
   });
 
   it('a step of dispose that throws stops neither the Engine nor the other steps', () => {

@@ -23,6 +23,7 @@ import {
 } from './engine';
 import { fakeFrames, fakeGpu } from './testing/fake-gpu';
 import { resolveFreeEffect } from '../host/free-particles-apply';
+import { addViewRenderHost } from '../host/render-host';
 import defaultGlsl from '../fixtures/acceleration-default.glsl?raw';
 import defaultModule from '../fixtures/free-acceleration-default.json';
 
@@ -147,6 +148,43 @@ describe('Engine (G2c: the freeParticles lane)', () => {
     f.tick();
     expect(engine.dispatches).toBeGreaterThan(d0);
     expect(drawn()).toBeGreaterThan(n0);
+  });
+
+  it('S1H: paused while another view draws: the stage-1 view does not run and its canvas is not asked for; frames count, an apply resolves on that frame; resumed it draws again', async () => {
+    const { g, f, engine, live } = setup();
+    await initEngine(engine, g.canvas);
+    startEngine(engine);
+    const other = g.context.getCurrentTexture() as unknown as GPUTexture;
+    addViewRenderHost(engine.host, {
+      name: 'game',
+      canvasSize: () => ({ width: 320, height: 200 }),
+      output: () => other,
+      camera: () => null,
+    });
+    const output = vi.spyOn(engine.view, 'output');
+    const ran = () => engine.host.lastViews.map((v) => v.name);
+    f.tick();
+    expect(ran()).toEqual(['stage1', 'game']);
+    live()!.stats.reseeded = 2;
+    output.mockClear();
+    setFreeParticlesPausedEngine(engine, true);
+    const frames = getStatsEngine(engine).frames;
+    f.tick();
+    f.tick();
+    expect(ran()).toEqual(['game']);
+    expect(output).not.toHaveBeenCalled();
+    expect(getStatsEngine(engine)).toMatchObject({ frames: frames + 2, reseeds: 1 });
+    const applying = applyComputeEngine(engine, lane('/* vm_acceleration_module hidden */'), 1);
+    await flush();
+    f.tick();
+    expect(await applying).toMatchObject({ status: 'applied' });
+    expect(ran()).toEqual(['game']);
+    setFreeParticlesPausedEngine(engine, false);
+    const drawn = g.draws.filter((n) => n === 1_000_000).length;
+    f.tick();
+    expect(ran()).toEqual(['stage1', 'game']);
+    expect(output).toHaveBeenCalledTimes(1);
+    expect(g.draws.filter((n) => n === 1_000_000).length).toBe(drawn + 1);
   });
 
   it('feeds the midi source into the draw Params uniform (midi[16] at float offset 12)', async () => {

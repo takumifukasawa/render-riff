@@ -98,9 +98,9 @@ test('device lost with the stage-3 view open: the view is rebuilt on the new dev
   await expect
     .poll(async () => (await hostStats(hook)).recovery.count, { timeout: 15_000 })
     .toBe(was + 1);
-  await expect
-    .poll(viewNames, { timeout: 30_000 })
-    .toEqual(expect.arrayContaining(['stage1', 'game']));
+  // S1H: the stage-1 view rests under the open stage-3 view, on the new device too
+  await expect.poll(viewNames, { timeout: 30_000 }).toContain('game');
+  expect(await viewNames()).not.toContain('stage1');
   await hook.waitFrames(10);
   const hs = await hostStats(hook);
   expect(hs.failedPasses).toEqual([]);
@@ -344,8 +344,9 @@ test('last-good persistence: an applied edit + params + the open stage-3 view co
       .poll(() =>
         h.page.evaluate(
           () =>
-            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'stage1')!
-              .renderSize.width,
+            // S1H: the reopened stage-3 view is what is drawn (the stage-1 view rests under it)
+            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'game')?.renderSize
+              .width,
         ),
       )
       .toBe(1280);
@@ -398,8 +399,9 @@ test('P402 / P403: app start begins from the scene authored values; an output re
       .poll(() =>
         h.page.evaluate(
           () =>
-            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'stage1')!
-              .renderSize.width,
+            // S1H: the reopened stage-3 view is what is drawn (the stage-1 view rests under it)
+            window.__renderRiffTest!.graph.json()!.views.find((v) => v.name === 'game')?.renderSize
+              .width,
         ),
       )
       .toBe(1280);

@@ -1452,6 +1452,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const setStage3Open = (open: boolean) => {
     if (open === ctx.stage3Open) return;
     ctx.stage3Open = open;
+    // S1H: closing, the runtime goes BEFORE the event that unmounts its canvas: stage 1 draws again
+    // from the next host frame, and no paint can show its canvas earlier (rAF runs before paint)
     syncStage3();
     // the monitors show views of the stage-3 runtime: they close with it (R401)
     if (!open) for (const m of [...ctx.monitors.keys()]) closeMonitor(m, true);

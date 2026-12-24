@@ -31,6 +31,7 @@ import {
 import { GRAPH_DEPTH } from './host-graph';
 import type { FrameCaptureRequest } from './protocol';
 import { graphRenderHost, type RenderHost } from './render-host';
+import { isResting } from './view-rest';
 
 /** The view the Frame Debugger captures (the output picture). */
 export const FRAME_CAPTURE_VIEW = 'game';
@@ -133,7 +134,7 @@ export function captureFrameRenderHost(
 ): Promise<GraphCapture> {
   const g = graphRenderHost(host);
   if (!g) return Promise.reject(new Error('frame capture: the GPU device is not ready'));
-  const view = frameCaptureView(host.views.map((v) => v.name));
+  const view = frameCaptureView(host.views.filter((v) => !isResting(v)).map((v) => v.name));
   if (!view) return Promise.reject(new Error('frame capture: nothing is rendering'));
   const p = requestGraphCapture(g, {
     view,

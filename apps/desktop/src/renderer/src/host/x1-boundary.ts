@@ -43,6 +43,7 @@ export const RENDERER_PATHS = [
   'capture/view/',
   ...[
     'render-host',
+    'view-rest',
     'app-host',
     'host-graph',
     'encode-pass',

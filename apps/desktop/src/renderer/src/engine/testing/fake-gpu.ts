@@ -116,6 +116,7 @@ export function fakeGpu() {
         }
       ),
       copyBufferToBuffer: vi.fn(),
+      copyTextureToTexture: vi.fn(),
       clearBuffer: vi.fn(),
       writeTimestamp: vi.fn(),
       resolveQuerySet: vi.fn(),
