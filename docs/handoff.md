@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-24 17:11
+最終更新: 2026-12-25 02:30
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M2e）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、未 push。VFX とポストの側に動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）と push の判断（0b）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、未 push。VFX とポストの側に動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）と push の判断（0b）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
 
 ## 状態
 
@@ -34,7 +34,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 0. **VFX パネルの試用（ユーザー、2026-12-22 途中）** アプリを `npm run dev` で起動し直す（FX-FP の後のコード）→ Hierarchy > Particles > Inspector の Effect `free-particles` > 鉛筆（Edit effect）で右の列の VFX タブが開く。粒子を出すには View > Stage 3 camera view（Cmd+Shift+C）を開き、VFX パネルのヘッダーの Throttle を上げる（2026-12-22 に追加。Stage 3 パネルの Throttle と同じ param）。試す操作の一覧は plans/completed/g3-vfx-stack-ui.md の受け入れ条件。
 0+. **`Value`、式、値の表の試用（ユーザー、2026-12-24 から）** VFX パネルの Update の `+` → `Value` に名前を付け、ほかの module の param から `local.<名前>` を式か bind で読む。パネルの下の「Particle values」で結果の数値を見る。試用の後に VX2（文字を打たずに計算）、VX4（共通関数）、G6（グラフのキャンバス）が要るかをユーザーが決める。計画: plans/active/vfx-expressions.md。
 0++. **ポストパス（G5）の試用（ユーザー、2026-12-24 から）** プロジェクトの `post/` に `<名前>.post.json` と `<名前>.glsl` を置くと、自作のポストパスが足される。実装と最終レビューの修正は `stage4` に merge 済み（`fc473068`、未 push）。Stage 3 を開いている間は、隠れた Stage 1 を描かない（S1H、`0dc1b22e`）。アプリは起動し直してから試す。試用の後に P5、P6、P8b、値のパネルをやるかをユーザーが決める。計画: plans/active/post-passes.md。
-0+++. **マテリアル（F4 の M1a〜M2e）の試用（ユーザー、2026-12-24 から）** プロジェクトの `materials/` に `<名前>.glsl` と `<名前>.material.json` を置く → Hierarchy で mesh を選ぶ → Inspector の Mesh > Material で選ぶ。実装と最終レビューの修正は `stage4` に merge 済み（204e9eae、未 push）。修正の後の `--full` は未実施。試用の後に M3（ファイルの値を編集する画面、MIDI）の計画を書く。計画と未確認の項目: plans/active/f4-materials.md。
+0+++. **マテリアル（F4 の M1a〜M3）の試用（ユーザー、2026-12-24 から）** プロジェクトの `materials/` に `<名前>.glsl` と `<名前>.material.json` を置く → Hierarchy で mesh を選ぶ → Inspector の Mesh > Material で選ぶ。ファイルの値は Project パネルで `<名前>.material.json` を選ぶと Inspector で編集でき、MIDI パネルの各 Slot からも割り当てられる（M3）。最終レビューの修正まで `stage4` に merge 済み（9d9d1c93、未 push）。アプリは起動し直してから試す。試用の後に M4（SDF への適用、テクスチャ）を設計する。計画と未確認の項目: plans/active/f4-m3-materials.md、f4-materials.md。
 0-. **free-particles の既定は Throttle 0 のまま**（ユーザー 2026-12-22、spec lidar-livecoding.md:98「既定オフ」）。見つけにくい問題は VFX パネルのヘッダーの Throttle（`vfx-stack/ThrottleRow.tsx`）で対応済み。選択した entity（1 つだけが使う effect ならその entity）のレーンを動かし、effect ファイルと undo には入らない。
 0-2. **VFX を entity ごとに変える（実装済み、試用待ち、2026-12-23）** 同じ effect を複数の entity に置き、色・位置・Throttle を entity ごとに保存できる。`free-particles` も同じ（Stage 3 では entity ごとに粒子を持ち、stage 1 の表示は Engine のまま）。計画と決定ログ: plans/completed/vfx-entity-instances.md、plans/completed/free-particles-unify.md。stage4 に merge 済み、未 push。
    - 試し方（ユーザー）: Hierarchy で Particles を複製 → Inspector の Transform で離す → Particles の `out slow` の色を変える → Throttle を上げる → View > Stage 3 camera view。

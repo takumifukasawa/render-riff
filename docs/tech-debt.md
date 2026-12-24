@@ -5,6 +5,14 @@
 
 Entries below use one heading per item (date + title).
 
+## 2026-12-25 Materials: what the M3 review left open (C7, S5, S10, S11)
+- Two drags of the same value in a row: when the save of the first arrives during the second, the meshes show the first value until the next move or the release (the field shows the right one). Cause: `reschemaParamSet` (packages/params) takes a changed default as the live value. To repay: the output has to know that a drag is running.
+- Timeline channels of a `"ui": "color"` param read x y z, not r g b, for post passes and for a material no mesh uses. Cause: `ParamDecl` / `DeclaredParam` do not carry the mark. To repay: put it there and read it in `timeline/colour-curves.ts` (`colourParamIds`).
+- Renaming a material file ends its undo history and its live values go back to the file's; `remote.json` of the iPhone remote keeps the old id (`main/project-files.ts` moves MIDI slots and tracks only). Post passes behave the same.
+- No screen creates a material (only the API or a text editor does), and a `.material.json` that does not parse has no button that opens its text.
+- With a float `foo_x` declared before `vec4 foo`, the x of `foo` is not live (both ask for the id `foo_x`).
+- Tests missing: a design-ref picture of the material screen; arrow keys and Tab in the Project panel do not change the selected material. The design-ref tolerance does not see a wrong colour swatch (M3R1); unit tests cover it.
+
 ## 2026-12-24 A material no mesh uses is not told that its missing GLSL file now exists (M3b, M3c)
 - A material file that no mesh of the open scene uses names a GLSL file that does not exist. When the app itself writes that file, `doc.changed` is not sent, so the material screen keeps the old problem until the material is selected again. An outside write is told (folder watch). A material in use is told through `material.files` when what its shader declares or what is wrong with the shader changed; the second only since M3R2 (2026-12-24): before, a GLSL error that came or went with the same declaration was not told.
 - Cause: the folder watch leaves out the app's own writes, and nothing else announces them (`api/output/doc-call.ts`).
