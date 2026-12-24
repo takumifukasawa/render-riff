@@ -128,3 +128,4 @@ S1 は render-riff だけでも価値がある（権限の宣言が無い問題�
 - 2026-12-24: S2c（`368c5e15`）: render-riff をパッケージに載せ替えた（決定 0047）。API の e2e 7 本とパッケージした .app の smoke が通過。未確認: Claude Desktop の画面からの操作、Windows。次は S3。
 - 2026-12-24: S3 の仕様をユーザーが承認した（silverbox のブランチ `ai-access`、`docs/spec/ai-access.md`、`3e144ad`。未 push、`main` にも未取り込み）。最初は数値のスライダーと白黒の切り替えだけ、共通ルックの追従はスライダーと同じく外す、「受け付ける」のオンは次回の起動へ引き継ぐ。silverbox の実装は `features-next-spec` が `main` に入ってから始める。
 - 2026-12-24: S3 の A0（パッケージ 0.1.1、画像の結果で JPEG）: `app-mcp-bridge` のブランチ `image-mime`（`1231fff`）で実装と検査が済んだ。未取り込み・未公開。`main` への push で CI が npm に承認待ちとして置くので、先にユーザーが npmjs.com の Trusted publishing を設定する。`app-mcp-bridge` に harness を導入した（`dc922af`、push 済み）。
+- 2026-12-24: S3 の A0 が完了した。`app-mcp-bridge` 0.1.1 を CI の承認待ち登録とユーザーの承認で npm に公開した（この手順の最初の利用）。silverbox は 0.1.1 から使う。render-riff は 0.1.0 のままで動作に影響しない（JPEG を返すツールが無い）。次は S3 の A1 で、`features-next-spec` が silverbox の `main` に入るのを待つ。
