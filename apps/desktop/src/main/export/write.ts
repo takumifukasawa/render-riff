@@ -4,7 +4,7 @@
  * given a folder and no problem, writes the folder (`export.run`, File > Export Web Player...).
  *
  * What is written: the project files of the manifest (F6-2: scene, timelines, effect files,
- * function GLSL, SDF maps, material files, LUT, audio) as they are; the shipped effect files and default function
+ * function GLSL, SDF maps, material files, post passes, LUT, audio) as they are; the shipped effect files and default function
  * bodies the project lacks (the player reads without a fallback); `shaders.json` (the output's
  * table, F6-3); the scripts as JS (F6-5); the player's build (F6-7: `index.html`, `assets/`,
  * `rr/api/`); and `export.json` last (it lists every other file).
@@ -32,9 +32,13 @@ import { createHash } from 'node:crypto';
 import { basename, dirname, join, posix } from 'node:path';
 import {
   FREE_PARTICLES_EFFECT_ID,
+  POST_DIR,
   WEBGPU_PLAYER_PROFILE,
+  parsePostFile,
+  postIdOfFile,
   sceneFit,
   type FitProblem,
+  type PostFile,
 } from '@render-riff/features';
 import {
   MATERIALS_DIR,
@@ -138,6 +142,7 @@ const TEXT_KINDS: readonly ExportFileKind[] = [
   'glsl',
   'sdf-map',
   'material',
+  'post',
 ];
 const MB = 1024 * 1024;
 /** Plan "容量と読み込み時間の目標". */
@@ -346,6 +351,16 @@ export async function exportWebPlayer(
     if (m.ok) materials.set(id, m.file);
     else badFiles.set(path, m.error);
   }
+  const postPasses = new Map<string, PostFile | null>();
+  for (const path of listed) {
+    if (!path.startsWith(`${POST_DIR}/`)) continue;
+    const file = path.slice(POST_DIR.length + 1);
+    const id = postIdOfFile(file);
+    if (id === null) continue;
+    const p = parsePostFile(file, await readTextOnce(path));
+    postPasses.set(id, p.ok ? p.file : null);
+    if (!p.ok) badFiles.set(path, p.error);
+  }
 
   // ---- the manifest (two passes: which files, then their hash / size / text) ------------------
   const functionFiles = await deps.functionFiles();
@@ -360,6 +375,7 @@ export async function exportWebPlayer(
       scene: { ...sceneInfo, name: info.scene, doc: scene },
       timelines,
       materials,
+      postPasses,
       projectFiles,
       builtinEffects,
       functionFiles,

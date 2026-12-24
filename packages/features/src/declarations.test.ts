@@ -68,7 +68,8 @@ describe('editable slots', () => {
       ['vfx.pointcloud.update', undefined],
       ['free-particles.acceleration', 'lane.acceleration'],
       ['field.fieldUpdate', 'fieldUpdate'],
-      ['post.unknown', undefined],
+      ['post.scanlines', 'post'], // G5P7: a pass of `post/`
+      ['post.a.b', undefined],
       ['vfxModule.a.b', undefined],
       ['toString', undefined],
     ];

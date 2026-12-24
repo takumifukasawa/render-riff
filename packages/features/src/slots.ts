@@ -77,8 +77,8 @@ float map(vec3 p) {
 
 /**
  * The slot an app editable function id edits (X1-4 mapping; the ids are `editor/functions/
- * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2), `sdf.<map file>` and
- * `material.<shader file>` (M2c) by pattern. Undefined = not a slot function.
+ * app-functions.ts`'s): fixed ids by table, `vfxModule.<module file>` (G2a-2), `sdf.<map file>`,
+ * `material.<shader file>` (M2c) and `post.<shader file>` (G5P7) by pattern. Undefined = not a slot function.
  */
 export const FUNCTION_SLOTS: Readonly<Record<string, SlotId>> = {
   'post.grade': 'grade',
@@ -92,5 +92,6 @@ export function slotOfFunctionId(id: string): SlotId | undefined {
   if (/^vfxModule\.[^./]+$/.test(id)) return 'vfx.customModule';
   if (/^sdf\.[^./]+$/.test(id)) return 'sdf.map';
   if (/^material\.[^./]+$/.test(id)) return 'surface';
+  if (/^post\.[^./]+$/.test(id)) return 'post'; // (`post.grade`, `post.fullpass`: the table above)
   return undefined;
 }
