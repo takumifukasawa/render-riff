@@ -19,6 +19,11 @@ export type MeshMaterialSource = {
   readonly revision: () => number;
   /** The material `id` (a mesh that names none asks for `default`). */
   readonly of: (id: string) => MeshMaterial;
+  /**
+   * `id` is still being read or compiled (not missing, not failed): a mesh that gets it keeps the
+   * look it had. `revision` moves when this ends.
+   */
+  readonly waiting: (id: string) => boolean;
   /** The last good pipeline of `shader` on `device`; null = none (the built-in look). */
   readonly pipeline: (shader: string, device: GPUDevice) => GPURenderPipeline | null;
 };

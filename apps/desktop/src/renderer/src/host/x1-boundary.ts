@@ -57,6 +57,7 @@ export const RENDERER_PATHS = [
     'file-slots',
     'material-files',
     'material-state',
+    'material-waiting',
     'post-passes',
     'gbuffer-probe',
     'graph-test-hook',
