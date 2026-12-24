@@ -92,6 +92,7 @@ import {
   statsMaterials,
   syncMaterials,
   watchMaterials,
+  type Materials,
   type MaterialsStats,
 } from './material-files';
 import type { MaterialsReport } from './protocol/material-report';
@@ -453,6 +454,8 @@ export interface EngineService {
   sdfMaps(): SdfMapsStats | null;
   /** M2b: the material files and their pipelines (null without the compiler API). Tests only. */
   materials(): MaterialsStats | null;
+  /** M2d: the same materials themselves (the `material.*` API tells them what it saved). */
+  materialsHandle(): Materials | null;
   /** G5P3: the passes of `post/` (null: no compiler). */
   postPasses(): PostPassesStats | null;
   /** G5P4: the same passes themselves (the `post.*` API tells them what it saved). */
@@ -1936,6 +1939,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
     materials: () => (materials ? statsMaterials(materials) : null),
+    materialsHandle: () => materials,
     postPasses: () => (postPasses ? statsPostPasses(postPasses) : null),
     postPassesHandle: () => postPasses,
   };

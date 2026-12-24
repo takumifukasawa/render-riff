@@ -17,6 +17,7 @@ import { createApiError } from '../../../../shared/api/protocol';
 import { lineColAt } from '../../../../shared/line-col';
 import type { SketchApi } from '../../../../shared/preload-api';
 import { fromCompilerDiagnostic } from '../../functions/diagnostics';
+import type { ShaderDocState } from '../../host/shader-doc-state';
 import { registerApiHandler, type ApiHandlerRegistry } from '../registry';
 import { isRecord } from './doc-params';
 import {
@@ -112,19 +113,6 @@ export async function checkShaderDoc<T, D>(
     warnings: [...now.errors.filter((e) => was.includes(e)), ...now.notes],
   };
 }
-
-/** What the output has of a document. */
-export type ShaderDocState = {
-  /**
-   * `pending`: a change of its files is not in the picture yet; `waiting`: over the limit;
-   * `unused`: nothing draws with it; `failed`: see `errors` (the last good version may still draw).
-   */
-  state: 'pending' | 'waiting' | 'unused' | 'failed' | 'ready';
-  /** Of its shader's live pipeline (null: none yet). */
-  revision: number | null;
-  errors: string[];
-  warnings: string[];
-};
 
 const POLL_MS = 16;
 const BUILD_STATUS = {
