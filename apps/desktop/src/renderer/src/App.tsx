@@ -19,6 +19,8 @@ import {
   type FunctionRoute,
 } from './editor/functions/app-functions';
 import { sdfMapFiles } from '@render-riff/scene';
+import { appSceneRegistry } from './scene/app-registry';
+import { editorMaterials } from './scene/editor-materials';
 import { getEditorScene, onEditorSceneReady } from './scene/scene-boot';
 import { subscribeEditorSceneView } from './scene/use-editor-scene';
 import {
@@ -164,12 +166,10 @@ function wireVfxModuleFunctions(
  * Once per page.
  */
 let materialsWired = false;
-function wireMaterialFunctions(
-  registry: ReturnType<typeof getFunctionRegistry>,
-  route: FunctionRoute,
-) {
+function wireMaterials(registry: ReturnType<typeof getFunctionRegistry>, route: FunctionRoute) {
   if (materialsWired) return;
   materialsWired = true;
+  appSceneRegistry.materials = editorMaterials; // M2b-3: what a mesh does not store
   const sync = () =>
     void syncMaterialFunctions(registry, latestEvent('material.files')?.files ?? [], route);
   subscribeLatest('material.files', sync);
@@ -196,7 +196,7 @@ function appRegistry() {
   });
   wireSdfMapFunctions(registry, engineRoute);
   wireVfxModuleFunctions(registry, engineRoute);
-  wireMaterialFunctions(registry, engineRoute);
+  wireMaterials(registry, engineRoute);
   return registry;
 }
 

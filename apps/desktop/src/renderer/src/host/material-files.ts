@@ -61,6 +61,7 @@ import {
   type FileSlotsDeps,
   type FileSlotsStats,
 } from './file-slots';
+import type { MaterialInfo, MaterialsReport } from './protocol/material-report';
 
 /** `MAX_MATERIAL_FILES` named ones + `default` (the scene's cap does not count it). */
 export const MAX_MATERIAL_SLOTS = MAX_MATERIAL_FILES + 1;
@@ -127,8 +128,10 @@ export type Materials = {
   /** The material ids of the last `sync` that are within the cap. */
   referenced: ReadonlySet<string>;
   overLimit: ReadonlySet<string>;
-  /** The GLSL files last told to `onShaders` (joined). */
-  shaders: string;
+  /** What was last told to `onChange` (a key of it). */
+  told: string;
+  /** The `*.material.json` ids in `materials/`. */
+  readonly folder: Set<string>;
   /** Shader files deleted while in use; true = the diagnostic is out. */
   readonly gone: Map<string, boolean>;
   /** Settles when the folder is watched: a file read after that is never stale. */
@@ -140,11 +143,8 @@ export type Materials = {
 };
 
 export type MaterialsDeps = FileSlotsDeps & {
-  /**
-   * M2c: the GLSL files the materials in use name, when they change (sorted; a missing file too):
-   * the editor lists a function for each.
-   */
-  onShaders?: (files: readonly string[]) => void;
+  /** What the editor is told (`material.files`), when any of it changed. */
+  onChange?: (now: MaterialsReport) => void;
 };
 
 export function createMaterials(d: MaterialsDeps): Materials {
@@ -178,7 +178,8 @@ export function createMaterials(d: MaterialsDeps): Materials {
     params,
     referenced: new Set(),
     overLimit: new Set(),
-    shaders: '',
+    told: '',
+    folder: new Set(),
     gone: new Map(),
     watching: Promise.resolve(),
     dirty: false,
@@ -297,11 +298,22 @@ async function listed(sketch: SketchApi): Promise<ReadonlySet<string> | null> {
   }
 }
 
+/** `files` = everything in `materials/` now. */
+function noteFolder(self: Materials, files: Iterable<string>): void {
+  self.folder.clear();
+  for (const file of files) {
+    const id = materialIdOfFile(file);
+    if (id !== null) self.folder.add(id);
+  }
+  self.dirty = true;
+}
+
 async function readMaterials(self: Materials, read: readonly MaterialEntry[]): Promise<void> {
   const { sketch } = self.d;
   const jobs = read.map((e) => ++e.job);
   await self.watching;
   const files = sketch ? await listed(sketch) : new Set<string>();
+  if (files) noteFolder(self, files);
   await Promise.all(
     read.map(async (e, i) => {
       const mine = () => e.job === jobs[i];
@@ -413,8 +425,20 @@ export function watchMaterials(self: Materials): () => void {
   let end = () => {};
   self.watching = new Promise((ready) => {
     end = sketch.watchFolder(MATERIALS_DIR, {
-      onFiles: () => ready(), // the files are read when the scene names them
+      onFiles: (files) => {
+        noteFolder(
+          self,
+          files.map((f) => f.file),
+        );
+        ready(); // the files are read when the scene names them
+      },
       onChange: (c) => {
+        const id = materialIdOfFile(c.file);
+        if (id !== null && c.kind !== 'changed') {
+          if (c.kind === 'added') self.folder.add(id);
+          else self.folder.delete(id);
+          self.dirty = true;
+        }
         if (c.kind === 'removed') removedMaterialFile(self, c.file);
         else if (c.kind === 'added') addedMaterialFile(self, c.file, c.text);
         else changedMaterialFile(self, c.file, c.text);
@@ -461,10 +485,37 @@ export function frameMaterials(self: Materials): void {
   self.dirty = false;
   refresh(self);
   syncFileSlots(self.slots, shadersInUse(self));
-  const named = [...namedShaders(self)].sort();
-  if (named.join() === self.shaders) return;
-  self.shaders = named.join();
-  self.d.onShaders?.(named);
+  tellChange(self);
+}
+
+/** `onChange`, when what it tells is not what it told last. */
+function tellChange(self: Materials): void {
+  const files = [...namedShaders(self)].sort();
+  const project = [...self.folder].sort();
+  const used = [...self.referenced].map((id) => entryOf(self, id));
+  // `revision` stands for every value and declaration
+  const key = [
+    files.join(),
+    project.join(),
+    self.revision,
+    ...used.map((e) => `${e.id} ${e.state} ${e.problem ?? ''}`),
+  ].join('\n');
+  if (key === self.told) return;
+  self.told = key;
+  self.d.onChange?.({ files, project, materials: used.map(infoOf) });
+}
+
+function infoOf(e: MaterialEntry): MaterialInfo {
+  const { shader, values, declaration } = e.now;
+  const { user, ...builtin } = values ?? {};
+  return {
+    id: e.id,
+    state: e.state === 'idle' ? 'loading' : e.state,
+    problem: e.problem,
+    shader,
+    values: { ...builtin, ...(user ? Object.fromEntries(user) : {}) },
+    ...(declaration === undefined ? {} : { declaration }),
+  };
 }
 
 /** The GLSL files the files of the materials in use name. */

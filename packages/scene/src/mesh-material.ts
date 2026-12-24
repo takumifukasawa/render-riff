@@ -12,12 +12,16 @@
  */
 import { finiteTuple, isId, isPlainObject } from './checks';
 import {
+  materialParamDefault,
   materialParamDefaults,
   materialParamProblem,
   type MaterialDeclaration,
+  type MaterialParam,
   type MaterialParamValue,
   type MaterialUserValues,
 } from './material-params';
+import { meshMaterialId } from './material-ref';
+import { sceneRegistry, type SceneRegistry } from './registry';
 import type { ComponentItem, JsonObject, MeshData } from './types';
 
 type Rgb = [number, number, number];
@@ -118,39 +122,109 @@ export function resolveMeshMaterial(
   return out;
 }
 
-const hasKey = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+/** One material as the meshes that name it get it. */
+export type MaterialAnswer = {
+  /** Its values (`resolveMaterialValues`); null = the built-in ones. */
+  readonly values: Partial<MeshMaterialValues> | null;
+  /** The params its shader declares: undefined = it has no shader, null = not known yet. */
+  readonly declaration: MaterialDeclaration | null | undefined;
+};
 
 /**
- * M1c: the value the data field `keys` (`['color']`, `['params', '<param>']`) of a component has
- * when the entity stores none: the material's, for a `mesh`; undefined for any other component or
- * an unknown param. The timeline composes over it and the editor shows it. Read it, do not write it.
+ * M2b-3: the project's materials by id, as the window that knows them answers
+ * (`SceneRegistry.materials`). This package never reads a material file.
  */
-export function unstoredDataValue(type: string, keys: readonly string[]): number | Rgb | undefined {
-  if (type !== 'mesh') return undefined;
-  const name =
-    keys.length === 1 && keys[0] === 'color'
+export type MaterialLookup = {
+  /** Changes when any answer of `of` may have changed. */
+  readonly revision: () => number;
+  readonly of: (id: string) => MaterialAnswer;
+};
+
+type Materials = Pick<SceneRegistry, 'materials'>;
+type Item = Pick<ComponentItem, 'type' | 'data'>;
+
+const answerOf = (data: JsonObject, r: Materials): MaterialAnswer | undefined =>
+  r.materials?.of(meshMaterialId(data));
+
+/** The material value the data field `keys` of a mesh is about (null: none). */
+const valueNameOf = (type: string, keys: readonly string[]): string | null =>
+  type !== 'mesh'
+    ? null
+    : keys.length === 1 && keys[0] === 'color'
       ? 'color'
       : keys.length === 2 && keys[0] === 'params' && keys[1] !== 'color'
         ? keys[1]!
         : null;
-  if (name === null || !hasKey(BUILTIN_MESH_MATERIAL, name)) return undefined;
-  return BUILTIN_MESH_MATERIAL[name as 'color' | BuiltinMeshParam];
+
+/**
+ * M2b-3: the declared param the data field `keys` (`['params', '<param>']`) of a mesh is a value
+ * of; undefined for a built-in value, another component, or while the declaration is not known.
+ */
+export function declaredMeshParam(
+  item: Item,
+  keys: readonly string[],
+  registry: Materials = sceneRegistry,
+): MaterialParam | undefined {
+  const name = valueNameOf(item.type, keys);
+  if (name === null || name === 'color' || isBuiltinMeshParam(name)) return undefined;
+  return answerOf(item.data, registry)?.declaration?.params.find((p) => p.name === name);
 }
 
 /**
- * M1c: the data a script write to `item` is checked against. A `mesh` has every material value
- * here, stored or not, so an unstored one takes a value of the material value's shape and an
+ * M1c: the value the data field `keys` (`['color']`, `['params', '<param>']`) of a component has
+ * when the entity stores none: its material's (M2b-3: file value over declared default), for a
+ * `mesh`; undefined for any other component or an unknown param. The timeline composes over it and
+ * the editor shows it. Read it, do not write it.
+ */
+export function unstoredDataValue(
+  item: Item,
+  keys: readonly string[],
+  registry: Materials = sceneRegistry,
+): MaterialParamValue | undefined {
+  const name = valueNameOf(item.type, keys);
+  if (name === null) return undefined;
+  const material = answerOf(item.data, registry);
+  if (name === 'color' || isBuiltinMeshParam(name))
+    return material?.values?.[name] ?? BUILTIN_MESH_MATERIAL[name];
+  const p = material?.declaration?.params.find((x) => x.name === name);
+  return p && (material!.values?.user?.get(name) ?? materialParamDefault(p));
+}
+
+/**
+ * M2b-3: what a curve's number becomes as a value of the data field `keys`. An `int` param is
+ * rounded to the nearest integer: the material refuses a fraction (`materialParamProblem`), so the
+ * mesh would show the material's own value between two keys, and the shader's `int()` cuts
+ * 2.999 to 2. The range is not clamped.
+ */
+export const curveDataValue = (
+  item: Item,
+  keys: readonly string[],
+  value: number,
+  registry: Materials = sceneRegistry,
+): number =>
+  item.type === 'mesh' && declaredMeshParam(item, keys, registry)?.type === 'int'
+    ? Math.round(value)
+    : value;
+
+/**
+ * M1c: the data a script write to `item` is checked against. A `mesh` has every value of its
+ * material here, stored or not, so a value is checked against the shape the material takes and an
  * absent `params` is an empty group. For the check only: never written to a scene or a patch.
  */
-export function writableData(item: Pick<ComponentItem, 'type' | 'data'>): JsonObject {
+export function writableData(item: Item, registry: Materials = sceneRegistry): JsonObject {
   const { data } = item;
   if (item.type !== 'mesh' || (data['params'] !== undefined && !isPlainObject(data['params'])))
     return data;
-  const { color, ...params } = BUILTIN_MESH_MATERIAL;
+  const { color, ...builtin } = BUILTIN_MESH_MATERIAL;
+  const declaration = answerOf(data, registry)?.declaration;
   return {
     color,
     ...data,
-    params: { ...params, ...(data['params'] as JsonObject | undefined) },
+    params: {
+      ...builtin,
+      ...(data['params'] as JsonObject | undefined),
+      ...(declaration ? Object.fromEntries(materialParamDefaults(declaration)) : {}),
+    },
   } as JsonObject;
 }
 

@@ -117,7 +117,8 @@ import {
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
-import { MESH_MATERIAL_ROWS } from './MeshRows';
+import { MESH_MATERIAL_ROWS, MeshMaterialRow, MeshParamRow, meshRowTip } from './MeshRows';
+import { meshParamOfRow } from './mesh-values';
 import { registerPostProcessSections } from './PostProcessRows';
 import { PARTICLES_LIVE_ROW, ParticlesEffectRow, ParticlesLiveRows } from './ParticlesRows';
 
@@ -199,6 +200,7 @@ export function SceneNumber(p: {
   precision: number;
   min?: number;
   max?: number;
+  unit?: string;
   label: string;
   testId: string;
 }) {
@@ -215,6 +217,7 @@ export function SceneNumber(p: {
       precision={p.precision}
       min={p.min}
       max={p.max}
+      unit={p.unit}
       label={p.label}
       testId={p.testId}
       disabled={readOnly}
@@ -269,8 +272,12 @@ export function VecRow(p: {
   testId: string;
   step: number;
   precision: number;
+  min?: number;
+  max?: number;
   /** An edit of one axis stores the whole vector (`base` holds none yet). */
   whole?: boolean;
+  /** Where a `whole` edit goes (default: `base`). */
+  target?: () => FieldTarget;
 }) {
   return (
     <Axes>
@@ -281,8 +288,11 @@ export function VecRow(p: {
             path={p.whole ? p.base : [...p.base, i]}
             value={p.values[i] ?? 0}
             encode={p.whole ? (v) => p.values.map((x, k) => (k === i ? v : x)) : undefined}
+            target={p.whole ? p.target : undefined}
             step={p.step}
             precision={p.precision}
+            min={p.min}
+            max={p.max}
             label={`${p.label} ${n}`}
             testId={`${p.testId}-${n}`}
           />
@@ -1160,7 +1170,16 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
   registerComponentSection(appSections, {
     type: 'mesh',
     title: 'Mesh',
-    rows: [enabledRow('mesh'), ...MESH_MATERIAL_ROWS],
+    rows: [
+      enabledRow('mesh'),
+      {
+        key: 'mesh-material',
+        label: 'Material',
+        keywords: ['material', 'shader', 'file'],
+        render: (ctx) => <MeshMaterialRow ctx={ctx} />,
+      },
+      ...MESH_MATERIAL_ROWS,
+    ],
   });
   // T414: the deferred lighting reads light entities (kind, sRGB colour, intensity)
   registerComponentSection(appSections, {
@@ -1776,6 +1795,8 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
       </Readout>
     );
   }
+  const param = b.actor === 'mesh' ? meshParamOfRow(key) : null;
+  if (param !== null) return <MeshParamRow ctx={ctx} name={param} />;
   const def = getComponentSections().sections.get(b.sectionType ?? b.component ?? b.actor ?? '');
   return def?.rows.find((r) => r.key === key)?.render(ctx) ?? null;
 }
@@ -1852,7 +1873,11 @@ function EntityKeyMarker(p: {
   });
   // stable per row (the marker store caches per field): rebuilt when the path or entity changes,
   // not on a value edit (adjusted during render, as ParamRow's held value)
-  const fieldKey = pathKey === null ? null : `${id}\u0001${pathKey}`;
+  // (M2b-3: or when the materials change: a param's channels are its declared type's)
+  const fieldKey =
+    pathKey === null
+      ? null
+      : `${id}\u0001${pathKey}\u0001${appSceneRegistry.materials?.revision() ?? 0}`;
   const [made, setMade] = useState<{ key: string | null; field: MarkerField | null }>({
     key: null,
     field: null,
@@ -1891,9 +1916,12 @@ export function EntityRow(p: {
   );
   // M1c: a material row has its own columns over the whole width (`OverrideBox`: the marker and
   // Keep stand before its Menu); outside it they would wrap to a second line
-  if (p.section.entity?.actor === 'mesh' && MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
+  if (
+    p.section.entity?.actor === 'mesh' &&
+    (meshParamOfRow(p.rowKey) !== null || MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
+  )
     return (
-      <Row label={p.label} rowKey={p.rowKey}>
+      <Row label={p.label} rowKey={p.rowKey} title={meshRowTip(p.ctx, p.rowKey)}>
         {renderEntityRow(p.section, p.rowKey, { ...p.ctx, marker })}
       </Row>
     );

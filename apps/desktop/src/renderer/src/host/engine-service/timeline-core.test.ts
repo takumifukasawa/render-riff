@@ -13,6 +13,8 @@ import {
   setPreviewScriptRunner,
   setTimelineEvaluatorScriptRunner,
   holdProjectScriptRunner,
+  resolveMaterialValues,
+  sceneRegistry,
   type ComponentItem,
   timelineStackDrivenFields,
   type RunnerFrame,
@@ -645,5 +647,55 @@ describe('TBR2: the {director: tick} stamp (0031 D16)', () => {
     const c = timelineCoreStamp(t.core, none, null)!;
     expect(c).not.toBe(none);
     expect(c[STAMP_SEQ_KEY]).toBe(8);
+  });
+});
+
+describe('M2b-3: the materials of the meshes', () => {
+  it('a declaration that arrives, and new file values, show while the director holds', () => {
+    const declaration = {
+      doc: null,
+      params: [
+        ...[{ name: 'tint', type: 'vec3' as const, default: [1, 0.5, 0], offset: 0, size: 3 }],
+      ].map((p) => ({ ...p, min: null, max: null, unit: null, doc: '' })),
+    };
+    let revision = 1;
+    let now: { values: ReturnType<typeof resolveMaterialValues> | null; declaration: unknown } = {
+      values: null,
+      declaration: null,
+    };
+    const tell = (values: Record<string, unknown>) => {
+      now = { values: resolveMaterialValues(values, declaration), declaration };
+      revision++;
+    };
+    sceneRegistry.materials = { revision: () => revision, of: () => now as never };
+    try {
+      const a = asset(1000, 1, 9, 9);
+      const curve = (a.tracks[0] as unknown as { clips: { curves: Record<string, unknown>[] }[] })
+        .clips[0]!.curves[0]!;
+      Object.assign(curve, { component: 'mesh', property: 'params.tint' });
+      const scene = sceneOf(director('d', { playOnAwake: false }));
+      scene.entities[0]!.components.push({ id: 'm', type: 'mesh', data: { material: 'a' } });
+      const t = setup(scene, snap(1, ok('intro', a)));
+      const tint = () =>
+        effectiveScriptRunner(t.runner, t.s.scene).entities[0]!.components.find(
+          (c) => c.id === 'm',
+        )!.data['params'];
+      t.play(true);
+      t.run();
+      // not known yet: only what the curve says
+      expect(tint()).toEqual({ tint: [0, 9] });
+      tell({});
+      t.run();
+      expect(tint()).toEqual({ tint: [1, 9, 0] });
+      tell({ tint: [2, 3, 4] });
+      t.run();
+      expect(tint()).toEqual({ tint: [2, 9, 4] });
+      expect(t.core.directors[0]!.bound!.fields[0]).toMatchObject({ size: 3 });
+      expect(t.warnings).toEqual([]);
+      t.play(false);
+      expect(tint()).toBeUndefined();
+    } finally {
+      sceneRegistry.materials = null;
+    }
   });
 });

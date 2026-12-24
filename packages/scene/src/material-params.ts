@@ -57,15 +57,13 @@ export function materialParamProblem(p: MaterialParam, value: unknown): string |
   }
 }
 
+/** The declared default of `p`. */
+export const materialParamDefault = (p: MaterialParam): MaterialParamValue =>
+  p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default;
+
 /** The declared default of every param. */
-export function materialParamDefaults(d: MaterialDeclaration): Map<string, MaterialParamValue> {
-  return new Map(
-    d.params.map((p) => [
-      p.name,
-      p.type === 'bool' ? p.default[0] !== 0 : p.size === 1 ? p.default[0]! : p.default,
-    ]),
-  );
-}
+export const materialParamDefaults = (d: MaterialDeclaration): Map<string, MaterialParamValue> =>
+  new Map(d.params.map((p) => [p.name, materialParamDefault(p)]));
 
 /**
  * Write the 16 user floats of one instance to `out` at `at`: `values` (checked against the same

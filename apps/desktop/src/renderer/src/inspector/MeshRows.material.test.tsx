@@ -1,0 +1,227 @@
+// @vitest-environment jsdom
+// M2b-3: the Mesh section of a mesh with a material file: the material's values, a row per declared
+// param, why a stored value is ignored, and the choice of the material.
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { JsonObject, MaterialParam } from '@render-riff/scene';
+import { roleDataOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
+import { clearLatestEvents, setEngineClient } from '../host/engine-client';
+import type { MaterialInfo, MaterialsReport } from '../host/protocol/material-report';
+import type { EngineClient } from '../host/transport';
+import { appSceneRegistry } from '../scene/app-registry';
+import { createMaterialAnswers, editorMaterials } from '../scene/editor-materials';
+import { createEditorScene, undoEditorScene, type EditorScene } from '../scene/scene-store';
+import { entitySectionSpecs } from './entity-sections';
+import { EntityRow, getComponentSections } from './EntityRows';
+import { fieldPathOfRow } from './keep-paths';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const param = (
+  p: Partial<MaterialParam> & Pick<MaterialParam, 'name' | 'type'>,
+): MaterialParam => ({
+  ...{ default: [0], min: null, max: null, unit: null, doc: '', offset: 0, size: 1 },
+  ...p,
+});
+const stripes: MaterialInfo = {
+  id: 'stripes',
+  state: 'ok',
+  problem: null,
+  shader: 'stripes.glsl',
+  values: { roughness: 0.3, tint: [2, 3, 4], width: 0.1, count: 3, flip: true },
+  declaration: {
+    doc: null,
+    params: [
+      param({ name: 'width', type: 'float', min: 0, max: 1, unit: 'm', doc: 'Stripe width.' }),
+      param({ name: 'tint', type: 'vec3', default: [1, 1, 1], size: 3 }),
+      param({ name: 'count', type: 'int', min: 1, max: 8 }),
+      param({ name: 'flip', type: 'bool' }),
+    ],
+  },
+};
+
+let tell: (r: MaterialsReport) => void;
+let host: HTMLDivElement;
+let root: Root;
+let store: EditorScene;
+beforeEach(() => {
+  setEngineClient({
+    on: (type: string, cb: (e: unknown) => void) => {
+      if (type === 'material.files') tell = (r) => cb({ type, ...r });
+      return () => {};
+    },
+  } as unknown as EngineClient);
+  appSceneRegistry.materials = editorMaterials;
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  clearLatestEvents(['material.files']);
+  appSceneRegistry.materials = null;
+});
+
+const entity = () => store.doc.scene.entities[0]!;
+const data = () => roleDataOf(entity());
+const section = () =>
+  entitySectionSpecs(entity(), getComponentSections(), appSceneRegistry).find(
+    (x) => x.id === 'entity-a-mesh',
+  )!;
+
+function render() {
+  const s = section();
+  act(() =>
+    root.render(
+      <>
+        {s.rows.map((r) => (
+          <EntityRow
+            key={r.key}
+            section={s}
+            rowKey={r.key}
+            label={r.label}
+            ctx={{ entity: entity(), store, readOnly: false }}
+          />
+        ))}
+      </>,
+    ),
+  );
+}
+
+function open(d: JsonObject, report: Partial<MaterialsReport> = {}) {
+  const e = testEntity({
+    id: 'm',
+    name: 'Cube',
+    parent: null,
+    transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+    role: 'mesh',
+    sub: 'cube',
+    data: d,
+    components: [],
+  });
+  store = createEditorScene('main', { version: 8, entities: [e] } as never);
+  act(() => tell({ files: [], materials: [stripes], project: ['metal', 'stripes'], ...report }));
+  render();
+}
+
+const el = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+const shown = (id: string) => Number(el(id).getAttribute('aria-valuenow'));
+const click = (id: string) => {
+  act(() => el(id).click());
+  render();
+};
+const source = (id: string) => el(`inspector-mesh-${id}-menu`).getAttribute('aria-label')!;
+
+function type(id: string, text: string) {
+  act(() => {
+    el(id).focus();
+    el(id).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  const i = host.querySelector<HTMLInputElement>('.rr-vernia input:focus')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, text);
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  act(() => void i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  render();
+}
+
+describe('the rows of a mesh with a material file', () => {
+  it('show the material values, a row per declared param after the built-in ones', () => {
+    open({ material: 'stripes' });
+    expect(shown('inspector-mesh-roughness')).toBe(0.3);
+    expect(shown('inspector-mesh-metallic')).toBe(0);
+    expect(
+      section()
+        .rows.map((r) => r.key)
+        .slice(-5, -1),
+    ).toEqual([...['mesh-param-width', 'mesh-param-tint', 'mesh-param-count', 'mesh-param-flip']]);
+    expect(shown('inspector-mesh-param-width')).toBe(0.1);
+    expect(['x', 'y', 'z'].map((a) => shown(`inspector-mesh-param-tint-${a}`))).toEqual([2, 3, 4]);
+    expect(source('param-width')).toBe('width: material value');
+    // the numbers have a key marker (Record), a bool has none
+    const marked = section().rows.filter((r) =>
+      fieldPathOfRow(section().entity, r.key, entity(), appSceneRegistry),
+    );
+    expect(marked.map((r) => r.key).filter((k) => k.startsWith('mesh-param-'))).toEqual([
+      ...['mesh-param-width', 'mesh-param-tint', 'mesh-param-count'],
+    ]);
+  });
+
+  it('an edit stores the own value (one step); Revert returns to the material value', () => {
+    open({ material: 'stripes' });
+    type('inspector-mesh-param-tint-y', '9');
+    expect(data()['params']).toEqual({ tint: [2, 9, 4] });
+    type('inspector-mesh-param-tint-x', '1');
+    expect(data()['params']).toEqual({ tint: [1, 9, 4] });
+    type('inspector-mesh-param-count', '4.6');
+    click('inspector-mesh-param-flip');
+    expect(data()['params']).toEqual({ tint: [1, 9, 4], count: 5, flip: false });
+    expect(store.doc.undo).toHaveLength(4);
+    act(() => el('inspector-mesh-param-tint-menu').click());
+    click('mesh-value-revert');
+    expect(data()['params']).toEqual({ count: 5, flip: false });
+    expect(shown('inspector-mesh-param-tint-y')).toBe(3);
+  });
+
+  it('a value the material does not take is kept and marked with the reason', () => {
+    open({ material: 'stripes', params: { width: 7, old: 2 } });
+    expect(shown('inspector-mesh-param-width')).toBe(0.1);
+    expect(source('param-width')).toMatch(/ignored: out of range \[0, 1\]/);
+    expect(source('param-old')).toMatch(/ignored: the material has no such param/);
+    expect(el('inspector-mesh-param-old').textContent).toBe('2');
+    act(() => el('inspector-mesh-param-old-menu').click());
+    click('mesh-value-revert');
+    expect(data()['params']).toEqual({ width: 7 });
+    // not known yet: nothing is judged
+    act(() =>
+      tell({ files: [], project: ['stripes'], materials: [{ ...stripes, declaration: null }] }),
+    );
+    render();
+    expect(source('param-width')).toBe('width: set on this entity');
+  });
+});
+
+describe('the Material row', () => {
+  const options = () => {
+    act(() => el('inspector-mesh-material').click());
+    return [...document.querySelectorAll('[data-testid^="inspector-mesh-material-option-"]')].map(
+      (o) => o.textContent!.trim(),
+    );
+  };
+
+  it('offers Default and the project files; a choice is one undo step stored as mesh.material', () => {
+    open({}, { project: ['default', 'metal', 'stripes'] });
+    expect(el('inspector-mesh-material').textContent).toContain('Default');
+    expect(options()).toEqual(['Default', 'metal', 'stripes']);
+    click('inspector-mesh-material-option-stripes');
+    expect(data()).toEqual({ kind: 'cube', material: 'stripes' });
+    expect(shown('inspector-mesh-roughness')).toBe(0.3);
+    options();
+    click('inspector-mesh-material-option-default');
+    expect(data()).toEqual({ kind: 'cube' });
+    expect(store.doc.undo).toHaveLength(2);
+    act(() => void undoEditorScene(store));
+    expect(data()['material']).toBe('stripes');
+  });
+
+  it('a named file that is not there is shown as missing', () => {
+    open({ material: 'gone' });
+    expect(el('inspector-mesh-material').textContent).toContain('gone (missing)');
+    expect(options()).toEqual(['Default', 'metal', 'stripes', 'gone (missing)']);
+  });
+});
+
+it('createMaterialAnswers: computed once per report; an untold material is unknown', () => {
+  let report: MaterialsReport | null = null;
+  const m = createMaterialAnswers(() => report);
+  expect(m.of('stripes')).toEqual({ values: null, declaration: null });
+  const r = m.revision();
+  report = { files: [], project: [], materials: [stripes] };
+  expect(m.revision()).toBe(r + 1);
+  expect(m.of('stripes')).toBe(m.of('stripes'));
+  expect(m.of('stripes').values?.user?.get('tint')).toEqual([2, 3, 4]);
+  expect(m.of('x').declaration).toBeNull();
+});
