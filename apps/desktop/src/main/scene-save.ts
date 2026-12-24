@@ -68,7 +68,7 @@ export function saveScene(
     const path = projectPath(root, ...target.path.split('/'));
     const run = sceneSaved(self, path).then(async () => {
       await assertRealInside(root, path); // RV01: a linked scenes/ may not lead out
-      if (target.renamed) knownAfterRename(self, file, path, target.renamed);
+      if (target.renamed) await knownAfterRename(self, file, path, target.renamed);
       return writeChecked(self, target.path, path, sceneFileText(next), mode);
     });
     self.queues.set(path, run);
@@ -157,9 +157,15 @@ async function keepCopy(path: string, text: string): Promise<string> {
 
 /**
  * A rename moved the file or changed the references in it: the app's own write, so the known text
- * follows (project-files-rename.ts makes the same text).
+ * follows (project-files-rename.ts makes the same text). The file of the open scene is not
+ * rewritten (the editor's save does it): the known text is still the one on disk then.
  */
-function knownAfterRename(self: SceneSaves, file: string, path: string, item: RenamedItem): void {
+async function knownAfterRename(
+  self: SceneSaves,
+  file: string,
+  path: string,
+  item: RenamedItem,
+): Promise<void> {
   const from = projectPath(self.root(), ...file.split('/'));
   const known = self.known.get(from);
   if (!known) return;
@@ -167,6 +173,7 @@ function knownAfterRename(self: SceneSaves, file: string, path: string, item: Re
     self.known.delete(from);
     self.known.set(path, known);
   }
+  if ((await diskText(path))?.text === known.text) return;
   const parsed = parseSceneFile(known.text);
   if (!parsed.ok) return;
   const next = sceneAfterRename(file, parsed.scene, item);

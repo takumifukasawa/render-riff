@@ -181,6 +181,18 @@ describe('a save asked during a Rename', () => {
     expect(mapsOf('scenes/b.scene.json')).toEqual(['orb.glsl']);
   });
 
+  it('SV1: of the open scene, whose file the rename leaves alone: no outside change either', async () => {
+    put('scenes/c.scene.json', serializeSceneFile(scene('sphere.glsl'))); // the one it rewrites
+    host = { ...host, sceneGuard: (fn) => fn(['b']) };
+    await loadScene(scenes, 'b', async () => null);
+    const { r, saved } = await renameWhile('sdf/sphere.glsl', 'ball.glsl', () =>
+      saveScene(scenes, 'b', scene('sphere.glsl', 'cube.glsl')),
+    );
+    expect(r).toMatchObject({ ok: true, refs: { openReferrers: ['b'] } });
+    expect(await saved).toEqual({});
+    expect(mapsOf('scenes/b.scene.json')).toEqual(['ball.glsl', 'cube.glsl']);
+  });
+
   it('of an effect whose module file is renamed: keeps the edit and the new reference', async () => {
     const effect = (more: object) => JSON.stringify({ update: [{ module: 'wind.glsl' }], ...more });
     put('vfx/wind.glsl', '//');
