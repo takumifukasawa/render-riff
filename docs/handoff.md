@@ -30,7 +30,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 - **2026-12-25 の作業（push 前レビューの修正と見た目）は `stage4` に取り込み済み、未 push**: RQ1（改名・削除と保存）、VR1（ダブルクリックで effect の値に戻す）、PL1（player の post）、SV1（シーンファイルの外部変更の確認）、RD1（描画の後始末）、MS1（終了・再読み込み・閉じる前の確認ほか）、UD1（ヘッダー 32 px、行間 2 px、タブ 22 px）、FP1（full pass の設定を Post Process Volume に保存）。内容は CHANGELOG の [Unreleased]、直さなかった指摘は tech-debt の 2026-12-25 の項目。
 - **ユーザーの目視待ち**: macOS のウィンドウのボタンが 32 px のヘッダーの中央に見えるか（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。シーンファイルを外で変えたときの帯（Reload / Keep mine）と、保存していないシェーダーがあるときの終了の確認の見え方。
 - **未 push の履歴を 2026-12-25 に書き換えた**（公開しない情報を 2 つの文書から除くため、ユーザー了承）。docs の hash は新しいものに直した。それより前の会話やレポートにある hash は、`.harness/state/private/map.txt`（git 管理外）で引く。元の先頭は手元だけの ref `refs/backup/stage4-before-redact` にあり、push しない。
-- **最後の `harness check --full` は be7854d0 で開始して pass=24 fail=1**（2026-12-25、M3 の後）。途中で RD1 が入って混ざった RD1 のテスト 4 件だけが落ち、cbedec07 で単独では通った。e2e は全部通った。その前は 7c01e186 で pass=24 fail=1（2026-12-24）で、落ちたのは e2e の `vfx-api.spec.ts` G1c の 1 本で、単独では通った。原因は未確定（tech-debt 2026-12-24）。全部通った記録は無いので、次の最終レビューかリリースの前にもう一度回す。
+- **最後の `harness check --full` は 23a86c7b で pass=24 fail=1**（2026-12-25、上の取り込みと履歴の書き換えの後）。落ちたのは e2e の 2 件（`narrow.spec.ts` の overflow guard、`scene-icons-engine.spec.ts` の SV02c。ほか 346 件と perf の 17 件は通過）。どちらも UD1 / FP1 で画面の高さとテストの順番の前提が変わったためで、製品のコードは変えずテストを直し、`inspector` → `narrow` → `scene-icons-engine` を続けて回して 15 件通った。`--full` は回し直していない。次は push かリリースの前に回す。
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中の worktree は `git worktree list`。`.harness/state/stages.json` の status は取り込み後に更新していないものが多く、`todo` のままでも済んでいる。済みかどうかは計画の表と git log で見る。
 
 

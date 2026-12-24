@@ -35,7 +35,7 @@ const apply = (p: Page, ops: SceneOp[]) =>
 type Found = {
   /** Smallest max-channel distance to the colour in the box. */
   best: number;
-  /** Centroid (render px) of the texels within TOL, null: none. */
+  /** Centroid (render px) of the texels within the tolerance, null: none. */
   at: { x: number; y: number } | null;
   /** Farthest such texel from the box centre (render px). */
   reach: number;
@@ -49,6 +49,7 @@ async function find(
   cy: number,
   r: number,
   rgb: Rgb,
+  tol = TOL,
 ): Promise<Found | null> {
   return page.evaluate(
     async ([view, cx, cy, r, rgb, tol]) => {
@@ -92,7 +93,7 @@ async function find(
       }
       return { best, at: n ? { x: sx / n, y: sy / n } : null, reach };
     },
-    [view, cx, cy, r, rgb, TOL] as const,
+    [view, cx, cy, r, rgb, tol] as const,
   );
 }
 
@@ -162,17 +163,33 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
     );
     const k = size.width / box.width;
     console.log(`[sv02c] render ${size.width}x${size.height}, css ${box.width}, k ${k}`);
-    const hit = await editor.evaluate(() => window.__renderRiffSceneTab!.icons());
-    const renderAt = (id: string) => ({
-      x: (hit[id]!.x - box.x) * k,
-      y: (hit[id]!.y - box.y) * k,
+    const iconsNow = () => editor.evaluate(() => window.__renderRiffSceneTab!.icons());
+    type Icons = Awaited<ReturnType<typeof iconsNow>>;
+    const renderAt = (icons: Icons, id: string) => ({
+      x: (icons[id]!.x - box.x) * k,
+      y: (icons[id]!.y - box.y) * k,
     });
+    let hit = await iconsNow();
     expect(hit['sv02c-a']).toBeDefined();
     expect(hit['sv02c-b']).toBeDefined();
-    const pa = renderAt('sv02c-a');
-    const pb = renderAt('sv02c-b');
     // the icon's box: 22 CSS px disc + ring (+ a margin for the AA edge)
     const r = Math.ceil(16 * k);
+    // The icon's lines are about one px wide at k = 1: centred between two rows of pixels no texel has
+    // the full colour (0.14 off instead of 0.05), and the height of the view decides which it is. So
+    // move the camera by about half a px at a time until a row is hit; the tolerance stays.
+    for (const dy of [0.004, 0.008, 0.012, 0.016]) {
+      const at = renderAt(hit, 'sv02c-b');
+      if ((await find(page, 'scene', at.x, at.y, r, ICON))!.best < TOL) break;
+      const target: Vec3 = [0, look.target[1] + dy, 0];
+      await page.evaluate((s) => window.__renderRiffStage3!.setViewCamera('scene', s), {
+        ...look,
+        target,
+      });
+      await page.waitForTimeout(400);
+      hit = await iconsNow();
+    }
+    const pa = renderAt(hit, 'sv02c-a');
+    const pb = renderAt(hit, 'sv02c-b');
 
     // --- the Scene view: A in the selection colour, centred on the editor's hit point, icon size ---
     const selA = await find(page, 'scene', pa.x, pa.y, r, SELECTION);
@@ -186,7 +203,11 @@ test('SV02c: engine-drawn icons at the editor layout, Scene view only, Gizmos to
     const selB = await find(page, 'scene', pb.x, pb.y, r, SELECTION);
     console.log(`[sv02c] B icon ${JSON.stringify(iconB)} selection ${selB?.best}`);
     expect(iconB!.best).toBeLessThan(TOL);
-    expect(Math.hypot(iconB!.at!.x - pb.x, iconB!.at!.y - pb.y)).toBeLessThan(2 * k + 1);
+    // where it is: from every texel its lines mostly cover (with TOL, one side of the drawing alone can
+    // have full-colour texels, and the centre moves there)
+    const shapeB = await find(page, 'scene', pb.x, pb.y, r, ICON, 0.3);
+    expect(Math.hypot(shapeB!.at!.x - pb.x, shapeB!.at!.y - pb.y)).toBeLessThan(2 * k + 1);
+    console.log(`[sv02c] B shape ${JSON.stringify(shapeB)} at ${JSON.stringify(pb)}`);
     expect(selB!.best).toBeGreaterThan(ABSENT);
 
     // --- the game view (Game view tab / output): no icons -----------------------------------------

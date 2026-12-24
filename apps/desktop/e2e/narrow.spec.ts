@@ -180,7 +180,7 @@ function overflow(editor: Page): Promise<Overflow> {
   }, AREAS);
 }
 
-/** Opens every closed inspector section, runs `body`, closes them again (state as found). */
+/** Opens every closed inspector section and scrolls to the top, runs `body`, closes them again (state as found). */
 async function withInspectorOpen<T>(editor: Page, body: () => Promise<T>): Promise<T> {
   const closed = editor.locator(
     '[data-slot="inspector"] [data-testid^="inspector-toggle-"][aria-expanded="false"], [data-slot="settings"] [data-testid^="inspector-toggle-"][aria-expanded="false"]',
@@ -191,6 +191,17 @@ async function withInspectorOpen<T>(editor: Page, body: () => Promise<T>): Promi
     ids.push((await t.getAttribute('data-testid'))!);
     await t.click();
   }
+  // From the top: the panels keep their scroll position, also from an earlier spec, and rows scrolled
+  // under the sticky search field would count as overlapping it.
+  await editor.evaluate(() => {
+    const panels = '[data-slot="inspector"], [data-slot="settings"]';
+    for (const panel of document.querySelectorAll(panels)) {
+      for (const el of panel.querySelectorAll('*')) if (el.scrollTop !== 0) el.scrollTop = 0;
+      // the element that scrolls may also be the panel's host
+      for (let el: Element | null = panel; el; el = el.parentElement)
+        if (el.scrollTop !== 0) el.scrollTop = 0;
+    }
+  });
   try {
     return await body();
   } finally {
