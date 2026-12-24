@@ -2,6 +2,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import {
   TIMELINE_DIRECTOR_COMPONENT,
   defaultTimelineDirectorData,
+  registerComponentType,
   type Entity,
   type Scene,
   type SceneOp,
@@ -318,6 +319,32 @@ describe('typed record (B2-1 inspector, B2-3, D5)', () => {
     expect(undoTimelineDoc(s.docs, 'main')).not.toBeNull();
     expect(posTrack(s.docs)).toBeUndefined();
     expect(canUndoTimelineDoc(s.docs, 'main')).toBe(false);
+  });
+
+  it('M1c: a colour prop of a script component keys only the changed channel and echoes', () => {
+    registerComponentType(appSceneRegistry, {
+      id: 'm1cTint',
+      label: 'Tint',
+      owner: 'project',
+      addable: true,
+      defaultData: () => ({ tint: [1, 1, 1] }),
+      props: [{ key: 'tint', kind: 'color', label: 'Tint', default: [1, 1, 1] }],
+    });
+    const s = setup();
+    const c = s.store.doc.scene.entities.find((e) => e.id === 'cube')!;
+    c.components = [
+      ...c.components,
+      { id: 'ti', type: 'm1cTint', data: { tint: [0.1, 0.2, 0.3] } },
+    ];
+    on(s);
+    const path = ['components', 'ti', 'data', 'tint'];
+    expect(setFieldValue(s.store, 'cube', path, [0.1, 0.9, 0.3], 'Set Tint', opts(s.rec))).toBe(
+      true,
+    );
+    const t = timelineDoc(s.docs, 'main')!.tracks[0] as PropertyTrack;
+    expect(t.clips[0]!.curves.map((x) => [x.channel, x.keys[0]!.value])).toEqual([[1, 0.9]]);
+    const shown = echoedEntity(c, s.rec.echoes, null, 0);
+    expect(shown.components.find((x) => x.id === 'ti')!.data).toEqual({ tint: [0.1, 0.9, 0.3] });
   });
 
   it('a whole-tuple write (Rotation) keys only the changed channel against the shown start (U4)', () => {
