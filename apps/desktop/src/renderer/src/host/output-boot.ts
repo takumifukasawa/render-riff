@@ -160,7 +160,8 @@ export function bootOutput(): void {
           materials: () => service?.materialsHandle() ?? null,
           entities: () => {
             const m = service?.scene;
-            return m ? [...m.scene.entities, ...m.runtime.entities] : [];
+            // as drawn: a script may have given a mesh another material
+            return m ? [...service!.liveScene(m).entities, ...m.runtime.entities] : [];
           },
         })
       : null;

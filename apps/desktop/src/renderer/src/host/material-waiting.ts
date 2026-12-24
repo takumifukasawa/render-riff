@@ -13,11 +13,18 @@ import type { Materials } from './material-files';
 export const compiledOnce = (self: Materials, f: MaterialFile): boolean =>
   f.shader === undefined || (self.params.get(f.shader)?.live ?? null) !== null;
 
-/** Whether material `id` is on its way. One nobody has asked for yet is. */
+/**
+ * Whether material `id` is on its way. One the scene names since the last `sync` is, until the
+ * next one had its turn (`giveUpUnasked`).
+ */
 export function isWaitingMaterial(self: Materials, id: string): boolean {
   if (self.overLimit.has(id)) return false;
   const e = self.entries.get(id);
-  if (!e) return true;
+  if (!e) {
+    const given = self.unasked.get(id);
+    if (given === undefined) self.unasked.set(id, false);
+    return given !== true;
+  }
   const f = e.live ?? e.file;
   if (!f) return e.state === 'idle' || e.state === 'loading';
   if (f.shader === undefined || compiledOnce(self, f)) return false;
@@ -26,6 +33,19 @@ export function isWaitingMaterial(self: Materials, id: string): boolean {
   // `wait`: for the device (its code may be good), or for a file that could not be read (a failure)
   if (s.state === 'wait') return s.needsDevice;
   return s.state === 'idle' || s.state === 'loading' || s.applying > 0;
+}
+
+/**
+ * At a frame boundary, after the scene was synced: a material that a mesh asked for and the scene
+ * did not name is nobody's to load. Its meshes get the built-in look instead of keeping the old one.
+ */
+export function giveUpUnasked(self: Materials): void {
+  if (self.unasked.size === 0) return;
+  for (const [id, given] of self.unasked) {
+    if (given) continue;
+    self.unasked.set(id, true);
+    self.revision++;
+  }
 }
 
 /** The scene names `self.referenced` now, `before` until now. */

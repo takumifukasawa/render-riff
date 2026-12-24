@@ -1954,6 +1954,105 @@ describe('engine service scene mirror (SC01)', () => {
     expect(post()['tonemap.mode']).toBe('aces');
   });
 
+  it('F4R: a material only a script names is read and drawn; Stop gives the authored one back', async () => {
+    const disk: Record<string, string> = {
+      'a.material.json': JSON.stringify({ version: 1, id: 'a' }),
+      'b.material.json': JSON.stringify({ version: 1, id: 'b', shader: 'b.glsl' }),
+      'b.glsl': 'bee',
+    };
+    const api = {
+      list: async () => Object.keys(disk),
+      load: async (_n: string, file: string) => disk[file],
+      save: async () => {},
+      watchFolder: (_folder: string, on: FolderWatchHandlers) => {
+        on.onFiles([]);
+        return () => {};
+      },
+    } as unknown as PreloadApi['sketch'];
+    let named = 'b';
+    const Paint = defineComponent({
+      id: 'f4rPaint',
+      props: {},
+      update: (self, ctx) => ctx.write(self.entity, rolePathOf('mesh', 'material'), named),
+    });
+    registerModule(moduleRegistry, defineModule({ name: 'f4r-paint', components: [Paint] }));
+    const mesh = testEntity({
+      id: 'm1',
+      name: 'Mesh',
+      parent: null,
+      transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      role: 'mesh',
+      sub: 'cube',
+      data: { material: 'a' },
+    } as never);
+    const s = setup({ ok: true, sketch: api });
+    try {
+      const editor = connectEditor(s.endpoint);
+      s.client.send({
+        type: 'sceneDoc.snapshot',
+        name: 'main',
+        seq: 0,
+        scene: scene({
+          ...mesh,
+          components: primaryAnd(mesh, [{ id: 'p', type: 'f4rPaint', data: {} }]),
+        }),
+        runtime: scene(),
+      });
+      await tick();
+      const frames = async (n = 8) => {
+        for (let i = 0; i < n; i++) {
+          for (const c of [...s.host.clients].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
+            if ((c.order ?? 0) < 0)
+              c.frame({
+                timestamp: 0,
+                time: 0.1,
+                dt: 1 / 60,
+                steps: 1,
+                fixedDt: 1 / 120,
+                simDt: 1 / 120,
+                index: i,
+              } as never);
+          await tick();
+        }
+      };
+      const told = () =>
+        (editor.last('material.files') as { materials: { id: string; state: string }[] }).materials;
+      const pending = async () => (await s.client.request('export.ready', {})).pending;
+      await frames();
+      expect(told()).toMatchObject([{ id: 'a', state: 'ok' }]);
+      expect(s.compile).not.toHaveBeenCalled();
+
+      s.client.send({ type: 'play.set', playing: true, restart: true });
+      await tick();
+      await frames(1);
+      // the script has written it: it is on its way, whatever was read so far
+      expect(await pending()).toEqual(['material file b.material.json']);
+      await frames();
+      expect(told()).toMatchObject([{ id: 'b', state: 'ok' }]);
+      expect(s.compile.mock.calls.map(([r]) => r.sketchPath)).toEqual(['materials/b.glsl']);
+
+      // one that has no file (a web export holds the authored ones only): said once, not waited for
+      named = 'none';
+      await frames(20);
+      expect(await pending()).toEqual([]);
+      expect(told()).toMatchObject([{ id: 'none', state: 'missing' }]);
+      expect(s.service.materialsHandle()!.source.waiting('none')).toBe(false);
+      const said = s.events.filter(
+        (e) => e.type === 'function.diagnostics' && e.id === 'materials/none.material.json',
+      );
+      expect(said).toMatchObject([
+        { diagnostics: [{ message: expect.stringMatching(/no such/) }] },
+      ]);
+
+      s.client.send({ type: 'play.set', playing: false, restart: true });
+      await tick();
+      await frames();
+      expect(told()).toMatchObject([{ id: 'a', state: 'ok' }]);
+    } finally {
+      s.service.dispose();
+    }
+  });
+
   it('RV02: a script write to the volume data reaches the post params (the effective scene)', async () => {
     const Bloom = defineComponent({
       id: 'rv02Bloom',

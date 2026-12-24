@@ -62,7 +62,6 @@ import {
 import type { Engine } from '../engine/engine';
 import {
   isSdfMapFile,
-  sceneMaterialIds,
   sdfMapFiles,
   type OverridePatch,
   type PostValue,
@@ -102,6 +101,7 @@ import {
   type Materials,
   type MaterialsStats,
 } from './material-files';
+import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
 import type { CustomModules, EffectDef } from '@render-riff/vfx';
@@ -710,8 +710,16 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const unwatchMaterials = materials && watchMaterials(materials);
   // M2b-3: timelines and script writes ask the same materials as the mesh pass
   if (materials) appSceneRegistry.materials = materials.source;
-  const usedMaterials = () =>
-    sceneMaterialIds([...ctx.sceneMirror.scene.entities, ...ctx.sceneMirror.runtime.entities]);
+  // F4R: the materials the meshes are drawn with: a script or a timeline may name one of its own
+  const drawnMaterials = createDrawnMaterials();
+  const usedMaterials = () => {
+    scanMaterials();
+    return drawnMaterials.ids.keys();
+  };
+  const scanMaterials = () => {
+    if (materials && scanDrawnMaterials(drawnMaterials, scripts.view(ctx.sceneMirror)))
+      syncMaterials(materials, drawnMaterials.ids.keys());
+  };
   let slotsScanned = -1;
   // a host client (runs before every graph frame), not a graph pass: no view lists it
   addClientRenderHost(d.host, {
@@ -732,8 +740,8 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       if (ctx.sceneMirror.revision !== slotsScanned) {
         slotsScanned = ctx.sceneMirror.revision;
         syncSdfMaps(sdfMaps, sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]));
-        syncMaterials(materials, usedMaterials());
       }
+      scanMaterials();
       frameMaterials(materials);
     },
   });

@@ -56,6 +56,7 @@ export const RENDERER_PATHS = [
     'sdf-maps',
     'file-slots',
     'material-files',
+    'material-drawn',
     'material-state',
     'material-waiting',
     'post-passes',

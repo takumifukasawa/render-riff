@@ -1,6 +1,6 @@
 /**
  * M2b (plan f4-materials.md D1-D3): the material files of the output window. Every material the
- * scene uses (`sceneMaterialIds`) is read from `materials/<id>.material.json`; the GLSL files they
+ * scene uses (material-drawn.ts) is read from `materials/<id>.material.json`; the GLSL files they
  * name are file-backed slots (file-slots.ts; function id and fragment id `material.<name>`, template
  * `fragmentMaterial`), one pipeline per GLSL file however many materials share it. The mesh pass
  * reads the result through `materialSource`.
@@ -67,6 +67,7 @@ import {
   addLeavingShaders,
   compiledOnce,
   followWaitingMaterials,
+  giveUpUnasked,
   isWaitingMaterial,
   noteLeavingMaterials,
 } from './material-waiting';
@@ -144,6 +145,8 @@ export type Materials = {
   readonly leaving: Set<string>;
   /** The materials in use that were on their way at the last frame. */
   readonly waited: Set<string>;
+  /** Asked for by a mesh, but in no `sync` yet; true = the scene has had its turn: not waited for. */
+  readonly unasked: Map<string, boolean>;
   /** What was last told to `onChange` (a key of it). */
   told: string;
   /** The `*.material.json` ids in `materials/`. */
@@ -200,6 +203,7 @@ export function createMaterials(d: MaterialsDeps): Materials {
     overLimit: new Set(),
     leaving: new Set(),
     waited: new Set(),
+    unasked: new Map(),
     told: '',
     folder: new Set(),
     folderChanges: 0,
@@ -250,6 +254,7 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
   }
   const before = self.referenced;
   self.referenced = referenced;
+  self.unasked.clear();
   noteOverLimit(self, over);
   const read: MaterialEntry[] = [];
   for (const id of referenced) {
@@ -505,6 +510,7 @@ export const applyMaterial = (
 
 /** Frame boundary: pipelines swap in, and what the meshes are drawn with is brought up to date. */
 export function frameMaterials(self: Materials): void {
+  giveUpUnasked(self);
   reportGoneShaders(self);
   swapFileSlots(self.slots);
   for (const s of self.slots.slots.values()) {

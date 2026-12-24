@@ -89,7 +89,7 @@ const MATERIAL_SHADERS: ShaderDocFamily<MaterialFile, MaterialDeclaration> = {
 export type MaterialDocsDeps = ShaderDocsDeps & {
   /** The running materials (null: no engine yet). */
   materials: () => Materials | null;
-  /** The entities of the open scene, both layers. */
+  /** The entities of the open scene as drawn (scripts and timelines applied), both layers. */
   entities: () => readonly Entity[];
 };
 
