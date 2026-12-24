@@ -37,6 +37,8 @@ import {
   applyControlSlots,
   reschemaParamSet,
   holdParam,
+  releaseParam,
+  writeHeldParam,
   hasParam,
 } from './index';
 
@@ -427,6 +429,35 @@ describe('reschemaParamSet (G1a: a rebuilt VFX lane keeps its ParamSet)', () => 
     expect(heard).toEqual(['b=3']);
     expect(p.holds.has('gone')).toBe(false);
     expect(hasParam(p, 'gone')).toBe(false);
+  });
+
+  it('M3a: a held param keeps the value the timeline shows; the new default is its base', () => {
+    const p = createParamSet(v1);
+    holdParam(p, 'b');
+    writeHeldParam(p, 'b', 9);
+    const heard: string[] = [];
+    subscribeParams(p, (c) => heard.push(`${c.id}=${String(c.value)}`));
+    expect(reschemaParamSet(p, v2)).toEqual({ carried: ['a'], reset: ['b'] });
+    expect(getParam(p, 'b')).toBe(9);
+    expect(heard).toEqual([]);
+    releaseParam(p, 'b');
+    expect(getParam(p, 'b')).toBe(3);
+  });
+
+  it('M3a: a narrower range takes the held value and its base in', () => {
+    const p = createParamSet(v1);
+    setParamAny(p, 'a', 8);
+    holdParam(p, 'a');
+    writeHeldParam(p, 'a', 9);
+    reschemaParamSet(
+      p,
+      defineParams('vfx.l', [
+        { id: 'a', label: 'a', type: 'float', default: 1, min: 0, max: 5, midi: true },
+      ]),
+    );
+    expect(getParam(p, 'a')).toBe(5);
+    releaseParam(p, 'a');
+    expect(getParam(p, 'a')).toBe(5);
   });
 
   it('a binding by global id follows the set after the reschema', () => {

@@ -431,6 +431,7 @@ describe('post passes (G5P3)', () => {
     expect(t.value('post.a.amount')).toBe(4);
     t.write('a.post.json', json('a', { values: { amount: 1 } })); // edited while held: the base
     await t.settle();
+    expect(t.value('post.a.amount')).toBe(4); // M3a: also in the frame before the next evaluation
     frame();
     expect(t.value('post.a.amount')).toBe(4);
     releaseTimelineParams(port);
