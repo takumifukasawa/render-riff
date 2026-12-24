@@ -5,7 +5,7 @@
  * CC mapping. The MIDI input is on the output side (T411): this shows
  * its `midi.state` and sends `midi.learn` / `midi.resetMapping`.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MidiTargetChange } from '../../../shared/project-midi';
 import { getEngineClient, useEngineEvent } from '../host/engine-client';
 import {
@@ -16,7 +16,9 @@ import {
 } from '../midi/keymap';
 import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/keymap-prefs';
 import {
+  isVfxModuleTarget,
   midiCandidates,
+  midiTargetDeaf,
   midiTargetMissing,
   midiTargetText,
   targetLeafId,
@@ -90,12 +92,22 @@ function MidiTargetControl({ slot }: { slot: number }) {
   const m = useMidiTargets();
   const scene = useEditorScene();
   const names = useMemo(() => laneNames(scene?.scene), [scene?.scene]);
-  const declared = useDeclaredParams(false);
   const btn = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Rect | null>(null);
   const target = m.shown[slot] ?? null;
+  // only a VFX module's param can lose its range: such a row asks, and again on every effect edit
+  const watch = isVfxModuleTarget(target);
+  const declared = useDeclaredParams(watch);
+  const { refresh } = declared;
+  useEffect(
+    () => (watch ? getEngineClient().on('vfx.changed', refresh) : undefined),
+    [watch, refresh],
+  );
   const custom = m.custom[slot] ?? false;
   const missing = midiTargetMissing(m.targets[slot] ?? null, custom, scene);
+  const deaf = missing ? null : midiTargetDeaf(target, declared.params?.list ?? null);
+  const nothing = missing ?? deaf;
+  const where = missing ? 'Not in scene' : 'No MIDI';
   const text = midiTargetText(target, names);
   const change = (c: MidiTargetChange) => void setMidiTarget(getMidiTargetsStore(), slot, c);
   const picker = useMemo(
@@ -129,14 +141,14 @@ function MidiTargetControl({ slot }: { slot: number }) {
         className="rr-midi-target"
         data-testid={`midi-target-${slot}`}
         data-target={target ?? ''}
-        data-missing={missing !== null || undefined}
+        data-missing={nothing !== null || undefined}
         aria-haspopup="listbox"
         aria-expanded={anchor !== null}
-        aria-label={`Slot ${slot + 1} drives ${text}${missing ? ' (not in this scene)' : ''}`}
-        tip={missing ? `Drives nothing: ${missing}` : (target ?? 'Drives nothing: pick a param')}
+        aria-label={`Slot ${slot + 1} drives ${text}${missing ? ' (not in this scene)' : deaf ? ' (MIDI cannot drive it)' : ''}`}
+        tip={nothing ? `Drives nothing: ${nothing}` : (target ?? 'Drives nothing: pick a param')}
         onClick={() => (anchor ? close(false) : open())}
       >
-        {missing ? `Not in scene: ${text}` : text}
+        {nothing ? `${where}: ${text}` : text}
       </Button>
       <DropdownMenu
         variant="ghost"

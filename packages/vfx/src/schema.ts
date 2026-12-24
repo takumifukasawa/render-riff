@@ -45,6 +45,7 @@ import { VALUE_MODULE, isValueStage, parseValueRange, valueBlock } from './block
 import {
   customModuleBlock,
   isCustomModuleRef,
+  blockName,
   stackWriters,
   type CustomModules,
 } from './custom-module';
@@ -383,7 +384,9 @@ function resolveModule(
     return (errors.push(`${where}.module: unknown module ${JSON.stringify(m['module'])}`), null);
   if (block.stage !== stage)
     return (
-      errors.push(`${where}: ${block.id} is a ${block.stage} module, it cannot be in ${stage}`),
+      errors.push(
+        `${where}: ${blockName(block)} is a ${block.stage} module, it cannot be in ${stage}`,
+      ),
       null
     );
   const enabled = m['enabled'] ?? true;
@@ -396,7 +399,7 @@ function resolveModule(
         block.positionSource && V1_SPAWN_EMITTER_PARAMS.includes(k)
           ? ' (schema v2 moved it to the emitter module SpawnRate)'
           : '';
-      errors.push(`${where}.params.${k}: ${block.id} has no param "${k}"${hint}`);
+      errors.push(`${where}.params.${k}: ${blockName(block)} has no param "${k}"${hint}`);
     }
   const raw: Record<string, ParamLiteral> = {};
   const values: Record<string, number> = {};
@@ -433,10 +436,10 @@ function resolveModule(
   for (const a of [...block.reads, ...block.writes]) {
     const [ns, name] = a.split('.') as [string, string];
     if (ns === 'particle' && !(PARTICLE_MEMBERS as readonly string[]).includes(name))
-      errors.push(`${where}: ${block.id} declares unknown attribute ${a}`);
+      errors.push(`${where}: ${blockName(block)} declares unknown attribute ${a}`);
     if (a === 'particle.user' && !PARTICLE_USER_IN_KERNEL)
       errors.push(
-        `${where}: ${block.id} uses particle.user, but the kernel Particle has no user member yet (G2a)`,
+        `${where}: ${blockName(block)} uses particle.user, but the kernel Particle has no user member yet (G2a)`,
       );
   }
   return { id, block, stage, values, raw, slots, bindings, enabled: enabled !== false };
@@ -478,33 +481,35 @@ function bindParam(
 
 /**
  * local.*: every read needs an earlier writer in the same stack (the latest one wins). Only
- * enabled modules count (G3-0): a disabled module neither writes nor is checked.
+ * enabled modules count (G3-0): a disabled module neither writes nor is checked. A writer that may be
+ * an entry that does not resolve is no error of the reader: that entry has its own.
  */
 function resolveLocals(
   stacks: Record<VfxStage, ResolvedModule[]>,
+  /** Per module: the entries before it in its stage, those that do not resolve included. */
+  earlierOf: ReadonlyMap<ResolvedModule, readonly StackWriter[]>,
   errors: string[],
 ): Map<string, LocalSource> {
   const locals = new Map<string, LocalSource>();
   for (const stage of ['initialize', 'update'] as const) {
-    const earlier: StackWriter[] = [];
     for (const m of stacks[stage]) {
+      const earlier = earlierOf.get(m) ?? [];
       for (const p of m.enabled ? m.block.inputs : []) {
         const w = lastLocalWriter(earlier, p.name);
         if (w.kind !== 'found') {
-          if (p.fallback === undefined)
+          if (w.kind === 'missing' && p.fallback === undefined)
             errors.push(
-              `${stage}.${m.id}: ${m.block.id} reads local.${p.name}, but ${missingLocalReason(stage, w.kind === 'missing' ? w.disabled : [])}`,
+              `${stage}.${m.id}: ${blockName(m.block)} reads local.${p.name}, but ${missingLocalReason(stage, w.disabled)}`,
             );
           continue;
         }
         const { type, name, field } = w.output;
         if (type !== p.type)
           errors.push(
-            `${stage}.${m.id}: local.${p.name} is ${type} (written by ${stage}.${w.module}), ${m.block.id} reads ${p.type}`,
+            `${stage}.${m.id}: local.${p.name} is ${type} (written by ${stage}.${w.module}), ${blockName(m.block)} reads ${p.type}`,
           );
         locals.set(`${m.id}.${p.name}`, { module: w.module, port: field ?? name });
       }
-      earlier.push({ id: m.id, enabled: m.enabled, outputs: m.block.outputs });
     }
   }
   return locals;
@@ -529,7 +534,7 @@ function stackErrors(
   const init = stacks.initialize;
   if (!init[0]?.block.positionSource) {
     const sources = [...blocks.values()].filter((b) => b.positionSource).map((b) => b.id);
-    const got = init[0] ? `, got initialize.${init[0].id} (${init[0].block.id})` : '';
+    const got = init[0] ? `, got initialize.${init[0].id} (${blockName(init[0].block)})` : '';
     errors.push(
       `initialize: the first module must be a spawn position source (${sources.join(' | ')})${got}`,
     );
@@ -548,7 +553,7 @@ function stackErrors(
     for (const m of init)
       if (m.block.rejects && m.enabled)
         errors.push(
-          `initialize.${m.id}: ${m.block.id} rejects samples, which a slot-seeded source (${init[0]!.block.id}) cannot take`,
+          `initialize.${m.id}: ${blockName(m.block)} rejects samples, which a slot-seeded source (${blockName(init[0]!.block)}) cannot take`,
         );
   if (stacks.render.length === 1)
     errors.push(
@@ -581,18 +586,21 @@ export function validateEffect(
 
   const ctx = { blocks, modules, seen: new Set<string>(), slot: { next: 0 } };
   const stacks = {} as Record<VfxStage, ResolvedModule[]>;
+  const earlierOf = new Map<ResolvedModule, readonly StackWriter[]>();
   for (const stage of VFX_STAGES) {
     const list = input[stage] as unknown[];
     const writers = stackWriters(list, stage, modules, blocks);
     stacks[stage] = list.flatMap((m, i) => {
-      const r = resolveModule(m, stage, i, { ...ctx, earlier: writers.slice(0, i) }, errors);
+      const earlier = writers.slice(0, i);
+      const r = resolveModule(m, stage, i, { ...ctx, earlier }, errors);
+      if (r) earlierOf.set(r, earlier);
       return r ? [r] : [];
     });
   }
   if (ctx.slot.next > VFX_PARAM_SLOTS)
     errors.push(`params: ${ctx.slot.next} param slots used, at most ${VFX_PARAM_SLOTS}`);
   errors.push(...stackErrors(stacks, blocks));
-  const locals = resolveLocals(stacks, errors);
+  const locals = resolveLocals(stacks, earlierOf, errors);
   if (errors.length > 0) return { ok: false, errors };
 
   const paramValues = new Float32Array(VFX_PARAM_SLOTS);

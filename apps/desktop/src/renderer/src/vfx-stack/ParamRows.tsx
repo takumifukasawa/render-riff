@@ -54,6 +54,7 @@ import {
   editVfxExpr,
   endVfxDrag,
   paramKey,
+  vfxEditPending,
   vfxStackOps,
   type VfxStackState,
   type VfxStackStore,
@@ -143,6 +144,8 @@ function RangeRow(p: {
   const dragged = useRef<ValueRange | null>(null);
   /** Bumped per edit: only the newest one's answer changes the field. */
   const seq = useRef(0);
+  /** Range edits not answered yet: the file's range is about to change. */
+  const onWay = useRef(0);
   const reset = () => {
     seq.current++;
     dragged.current = null;
@@ -152,9 +155,11 @@ function RangeRow(p: {
   const send = (next: ValueRange | null) => {
     if (!st.doc) return;
     const n = ++seq.current;
+    onWay.current++;
     setDraft(next);
     setRefused(null);
     void applyVfxEdit(s, vfxStackOps(s).setRange(st.doc, row.stage, row.id, next)).then((ok) => {
+      onWay.current--;
       if (n !== seq.current) return;
       if (ok) setDraft(null);
       else setRefused(effectErrorText(s.state.notice ?? 'not applied'));
@@ -220,7 +225,8 @@ function RangeRow(p: {
               onDragEnd={() => {
                 const to = dragged.current;
                 dragged.current = null;
-                if (to && range && (to[0] !== range[0] || to[1] !== range[1])) send(to);
+                const asFile = range !== null && to?.[0] === range[0] && to[1] === range[1];
+                if (to && (!asFile || onWay.current > 0 || vfxEditPending(s, []))) send(to);
                 else reset();
               }}
               onDragCancel={reset}

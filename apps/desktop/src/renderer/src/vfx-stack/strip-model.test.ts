@@ -111,6 +111,18 @@ describe('errorStrip', () => {
     // the notice repeats the first error: not shown twice
     expect(m.notice).toBeNull();
   });
+  it('warnings of an applied edit show instead of OK, behind every error and notice', () => {
+    const ok = { errors: [], notice: null, get: { ...GET, problems: [] }, doc: DOC };
+    const warnings = ['MIDI slot 0: a', 'entity e: b'];
+    expect(errorStrip({ ...ok, warnings }, 0)).toMatchObject({
+      entries: [],
+      notice: null,
+      warnings: 'MIDI slot 0: a\nentity e: b',
+    });
+    expect(errorStrip({ ...ok, warnings: [] }, 0).warnings).toBeNull();
+    expect(errorStrip({ ...ok, warnings, notice: 'x' }, 0).warnings).toBeNull();
+    expect(errorStrip({ ...ok, warnings, errors: ['x'] }, 0).warnings).toBeNull();
+  });
   it('a failed rebuild: buildFailed (the strip offers Undo)', () => {
     const m = errorStrip(
       {

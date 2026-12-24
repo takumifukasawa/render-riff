@@ -10,10 +10,13 @@
  * - Link: down = the `unlinked` empty state (copy dropped, queued edits fail, the apply in flight
  *   fails when its request rejects); up = refetch.
  * - Applies: one at a time, in order. The ops are made when the job is sent, for the document as it
- *   is after the jobs before it (`remakeStackEdit`), not when it is queued. A queued (not yet sent) apply of the same field (`held.key`)
- *   is replaced by the newer one. While an apply waits, the field shows the entered value (`held`,
+ *   is after the jobs before it (`remakeStackEdit`), not when it is queued. The last job still
+ *   queued is replaced by a newer apply of the same effect and field (`held.key`); one with another
+ *   job behind it is not, so that an edit never overtakes an undo. While an apply waits, the field shows the entered value (`held`,
  *   the idea of inspector/held-value.ts); it goes back to the file value when the apply fails, or
  *   once the copy is refetched after it succeeded.
+ * - A job of an effect that is not shown any more changes nothing the panel shows of the other one:
+ *   its failure is a notice with the effect's name and a Console line (`io.warn`).
  * - Number drag (float / int `value` params): `vfx.preview` on every move (codegen params: the
  *   field only), no apply; release = one `vfx.apply`, or `vfx.previewEnd {restore: true}` when the
  *   value equals the file's; Esc = `previewEnd {restore: true}`. An apply that fails also restores;
@@ -37,6 +40,7 @@ import {
   STACK_STAGES,
   buildStackModel,
   createStackOps,
+  effectErrorText,
   remakeStackEdit,
   type ParamRowModel,
   type StackDoc,
@@ -89,6 +93,8 @@ export type VfxStackState = {
   notice: string | null;
   /** The last failed apply's / step's errors (`locateVfxError` places them). */
   errors: string[];
+  /** What the last step disconnected outside the file (`warnings` of its answer): no error. */
+  warnings: string[];
   /** What the output refused last, so that nothing changed (`notice` / `errors` say why). */
   refused: 'apply' | 'undo' | 'redo' | null;
   /** The last `vfx.check` of an expression being typed. */
@@ -101,6 +107,8 @@ export type VfxStackIo = {
   call: (req: VfxCallRequest) => Promise<VfxCallReply>;
   /** False = refused (the link is down). */
   send: (cmd: EngineCommand) => boolean;
+  /** A line in the Console. */
+  warn?: (message: string) => void;
 };
 
 /** A field that shows `value` until its edit finished. */
@@ -135,6 +143,8 @@ type Drag = {
   /** Not codegen: moves are previewed on the output's live params. */
   live: boolean;
   previewed: boolean;
+  /** `dragVfx` was called: the values are the user's. */
+  moved: boolean;
 };
 
 export type VfxStackStore = {
@@ -149,11 +159,15 @@ export type VfxStackStore = {
   linked: boolean;
   /** Bumped when the link or the effect changes: answers of an older epoch are dropped. */
   epoch: number;
+  /** Bumped when the link changes: a job of an older link says nothing (its end is the link's). */
+  links: number;
   blocks: { modules: StackModuleInfo[]; binds: { name: string; doc: string }[] } | null;
   refreshing: Promise<void> | null;
   refreshAgain: boolean;
   queue: Job[];
   running: boolean;
+  /** The job in flight. */
+  current: Job | null;
   drag: Drag | null;
   exprTimer: ReturnType<typeof setTimeout> | null;
   exprSeq: number;
@@ -176,6 +190,7 @@ export function createVfxStackStore(io: VfxStackIo, client = newClientId()): Vfx
       busy: false,
       notice: null,
       errors: [],
+      warnings: [],
       refused: null,
       exprCheck: null,
       requests: 0,
@@ -187,11 +202,13 @@ export function createVfxStackStore(io: VfxStackIo, client = newClientId()): Vfx
     shown: false,
     linked: false,
     epoch: 0,
+    links: 0,
     blocks: null,
     refreshing: null,
     refreshAgain: false,
     queue: [],
     running: false,
+    current: null,
     drag: null,
     exprTimer: null,
     exprSeq: 0,
@@ -340,6 +357,7 @@ function failQueued(s: VfxStackStore): void {
 /** The output link went up (refetch) or down (the empty state; pending edits fail). */
 export function setLinkedVfxStack(s: VfxStackStore, up: boolean): void {
   s.epoch++;
+  s.links++;
   s.linked = up;
   s.blocks = null;
   stopExpr(s);
@@ -366,6 +384,7 @@ export function setLinkedVfxStack(s: VfxStackStore, up: boolean): void {
     status: s.state.name === null ? 'idle' : 'loading',
     notice: null,
     errors: [],
+    warnings: [],
     refused: null,
   });
   void refreshVfxStack(s);
@@ -419,6 +438,7 @@ export function openVfxEffect(s: VfxStackStore, name: string | null): void {
     held: {},
     notice: null,
     errors: [],
+    warnings: [],
     refused: null,
     exprCheck: null,
   });
@@ -467,7 +487,17 @@ function releaseHeld(s: VfxStackStore, job: Job): void {
   );
 }
 
-/** Both jobs set the same field(s): the newer one replaces the queued one. */
+/**
+ * A job in flight or waiting sets one of the fields `keys` of the shown effect, or is an undo / redo
+ * (which may): what the file holds now is not what the field will have.
+ */
+export const vfxEditPending = (s: VfxStackStore, keys: readonly string[]): boolean =>
+  [...(s.current ? [s.current] : []), ...s.queue].some(
+    (j) =>
+      j.name === s.state.name && (j.kind !== 'apply' || j.held.some((h) => keys.includes(h.key))),
+  );
+
+/** Both jobs set the same field(s). */
 const sameFields = (a: Pick<Job, 'held'>, b: Pick<Job, 'held'>): boolean =>
   a.held.length > 0 &&
   a.held.length === b.held.length &&
@@ -475,8 +505,9 @@ const sameFields = (a: Pick<Job, 'held'>, b: Pick<Job, 'held'>): boolean =>
 
 function enqueue(s: VfxStackStore, job: Omit<Job, 'resolves' | 'epoch'>): Promise<boolean> {
   return new Promise((resolve) => {
-    const same = s.queue.find((j) => j.kind === 'apply' && sameFields(j, job));
-    if (same) {
+    // only the last one: a job behind it (an undo, another edit) must stay before the new value
+    const same = s.queue.at(-1);
+    if (same?.kind === 'apply' && same.name === job.name && sameFields(same, job)) {
       same.edit = job.edit;
       same.held = job.held;
       same.epoch = s.epoch;
@@ -504,19 +535,42 @@ async function editToSend(s: VfxStackStore, job: Job): Promise<StackEdit | null>
   return remakeStackEdit(edit, createStackOps([...(s.blocks?.modules ?? []), ...custom]), doc);
 }
 
+type Failure = Pick<VfxStackState, 'errors' | 'refused'> & { notice: string };
+
+/**
+ * Say why `job` failed. Of the shown effect: the strip and its rows. Of another one: a notice with
+ * its name, and a Console line, since the shown effect's own errors come before a notice.
+ */
+function failJob(s: VfxStackStore, job: Job, why: Failure): void {
+  if (s.state.name === job.name) {
+    setState(s, { ...why, warnings: [] });
+    return;
+  }
+  const what = job.kind === 'apply' ? 'edit' : job.kind;
+  const how = why.refused === null ? 'failed' : 'not applied';
+  const text = `${job.name}: ${what} ${how}: ${effectErrorText(why.notice)}`;
+  s.io.warn?.(text);
+  setState(s, {
+    notice: text,
+    warnings: [],
+    // without errors of its own, `refused` would claim this notice for the shown effect
+    ...(s.state.errors.length === 0 ? { refused: null } : {}),
+  });
+}
+
 async function runJob(s: VfxStackStore, job: Job): Promise<boolean> {
-  const epoch = s.epoch;
+  const { links } = s;
   let reply: VfxCallReply;
   try {
     if (job.kind === 'apply') {
       const edit = await editToSend(s, job);
-      if (epoch !== s.epoch && !s.linked) return false;
+      if (links !== s.links && !s.linked) return false;
       if (!edit) {
         // a value typed for a module that went away meanwhile; a second Delete or move has just
         // nothing left to do
-        if (job.held.length > 0 && epoch === s.epoch) {
-          const why = 'the module is no longer in the effect';
-          setState(s, { notice: why, errors: [], refused: 'apply' });
+        if (job.held.length > 0 && links === s.links) {
+          const notice = 'the module is no longer in the effect';
+          failJob(s, job, { notice, errors: [], refused: 'apply' });
         }
         return false;
       }
@@ -526,34 +580,35 @@ async function runJob(s: VfxStackStore, job: Job): Promise<boolean> {
       });
     } else reply = await request(s, { method: job.kind, params: { name: job.name } });
   } catch (e) {
-    if (epoch === s.epoch) setState(s, { notice: errorText(e), errors: [], refused: null });
+    if (links === s.links) failJob(s, job, { notice: errorText(e), errors: [], refused: null });
     return false;
   }
-  if (epoch !== s.epoch) {
-    // shown again since (another effect and back): the copy may be from before this edit
-    if (s.state.name === job.name) await refreshVfxStack(s);
+  // the copy may be from before this edit; the next job is made for what the file holds now
+  const refresh = () => (s.state.name === job.name ? refreshVfxStack(s) : undefined);
+  if (links !== s.links) {
+    await refresh();
     return false;
   }
   if (!reply.ok) {
     const { message } = reply.error;
-    setState(s, { notice: message, errors: [message], refused: job.kind });
-    await refreshVfxStack(s);
+    failJob(s, job, { notice: message, errors: [message], refused: job.kind });
+    await refresh();
     return false;
   }
   const result = reply.result as VfxStepApiResult;
   if (result.status === 'failed') {
-    setState(s, {
+    failJob(s, job, {
       notice: result.errors[0] ?? `${job.kind} failed`,
       errors: result.errors,
       // `build`: the file holds the edit; `validate`: nothing was applied
       refused: result.stage === 'validate' ? job.kind : null,
     });
-    // the next job is made for what the file holds now
-    await refreshVfxStack(s);
+    await refresh();
     return false;
   }
-  setState(s, { notice: null, errors: [], refused: null });
-  await refreshVfxStack(s);
+  if (s.state.name === job.name)
+    setState(s, { notice: null, errors: [], warnings: result.warnings, refused: null });
+  await refresh();
   return true;
 }
 
@@ -562,12 +617,15 @@ async function pump(s: VfxStackStore): Promise<void> {
   s.running = true;
   try {
     for (let job = s.queue.shift(); job; job = s.queue.shift()) {
+      s.current = job;
       const ok = await runJob(s, job);
+      s.current = null;
       releaseHeld(s, job);
       for (const r of job.resolves) r(ok);
     }
   } finally {
     s.running = false;
+    s.current = null;
     setState(s, { busy: false });
   }
 }
@@ -657,7 +715,7 @@ export function beginVfxDrag(
     parts.push({ key: paramKey(stage, id, name), param: name, from: row.value, value: row.value });
   }
   if (s.drag) cancelVfxDrag(s);
-  s.drag = { stage, id, parts, what, live, previewed: false };
+  s.drag = { stage, id, parts, what, live, previewed: false, moved: false };
   return true;
 }
 
@@ -668,6 +726,7 @@ export function dragVfx(s: VfxStackStore, value: number | readonly number[]): vo
   const values = typeof value === 'number' ? [value] : value;
   if (!d || values.length !== d.parts.length || !values.every(Number.isFinite) || name === null)
     return;
+  d.moved = true;
   d.parts.forEach((p, i) => (p.value = values[i]!));
   setHeld(s, d.parts);
   if (!d.live) return;
@@ -710,7 +769,8 @@ function endPreview(s: VfxStackStore, d: Drag, name: string | null, restore: boo
 }
 
 /**
- * Pointer up: one apply when a value differs from the file's (the output drops the kept preview
+ * Pointer up: one apply when a value differs from the file's, or an edit on its way is about to
+ * change the file's (the output drops the kept preview
  * values when the change finishes); else restore the previewed lanes. Resolves true when applied.
  */
 export async function endVfxDrag(s: VfxStackStore): Promise<boolean> {
@@ -718,7 +778,16 @@ export async function endVfxDrag(s: VfxStackStore): Promise<boolean> {
   if (!d) return false;
   s.drag = null;
   const name = s.state.name;
-  if (d.parts.every((p) => p.value === p.from) || !s.state.doc) {
+  const asFile =
+    d.parts.every((p) => p.value === p.from) &&
+    !(
+      d.moved &&
+      vfxEditPending(
+        s,
+        d.parts.map((p) => p.key),
+      )
+    );
+  if (asFile || !s.state.doc) {
     endPreview(s, d, name, true);
     releaseParts(s, d);
     return false;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyDoc, createDocHistory, type DocOp } from '@render-riff/timeline';
+import { applyDoc, createDocHistory, undoDoc, type DocOp } from '@render-riff/timeline';
 import type { EngineCommand, VfxCallReply, VfxCallRequest } from '../host/protocol';
 import type { VfxGetResult } from '../../../shared/api/methods-vfx';
 import type { StackDoc, StackModuleInfo } from './model';
@@ -16,6 +16,7 @@ import {
   paramKey,
   setLinkedVfxStack,
   shownParamValue,
+  undoVfxStack,
   vfxStackOps,
   VFX_EXPR_DEBOUNCE_MS,
   type VfxStackDeps,
@@ -344,6 +345,157 @@ describe('VX3b2: edits made when they are sent; refusals', () => {
     };
     return { s, docs, history, settle };
   }
+  /** Two effects with the same module ids, each with its history; `refuse` = the next applies. */
+  function twoEffects() {
+    const h = { fx: createDocHistory({ doc: doc() }), other: createDocHistory({ doc: doc() }) };
+    const held: (() => void)[] = [];
+    const log: string[] = [];
+    const ctl = { refuse: false, warnings: [] as string[] };
+    const console: string[] = [];
+    const call = async (req: VfxCallRequest): Promise<VfxCallReply> => {
+      if (req.method === 'blocks')
+        return { ok: true, result: { modules: MODULES, binds: [] } } as VfxCallReply;
+      const name = (req.params as { name: 'fx' | 'other' }).name;
+      if (req.method === 'get')
+        return { ok: true, result: { ...getResult(h[name].doc as StackDoc), name } };
+      await new Promise<void>((go) => held.push(go));
+      if (ctl.refuse) return { ok: false, error: { code: 'invalid', message: `${name} refused` } };
+      if (req.method === 'undo') {
+        undoDoc(h[name]);
+        log.push(`undo ${name}`);
+      } else if (req.method === 'apply') {
+        expect(applyDoc(h[name], req.params.ops as DocOp[], req.params.label ?? '').ok).toBe(true);
+        log.push(`${name} ${req.params.label}`);
+      } else throw new Error(req.method);
+      const { warnings } = ctl;
+      return {
+        ok: true,
+        result: { status: 'applied', revision: 1, lanes: [], errors: [], warnings, opCount: 1 },
+      };
+    };
+    const s = createVfxStackStore({ call, send: () => true, warn: (m) => console.push(m) });
+    s.shown = true;
+    setLinkedVfxStack(s, true);
+    openVfxEffect(s, 'fx');
+    const settle = async () => {
+      for (let i = 0; i < 40; i++) {
+        held.splice(0).forEach((go) => go());
+        await flush();
+      }
+    };
+    const k = (name: 'fx' | 'other') => (h[name].doc as StackDoc).update[0]!.params!['k'];
+    return { s, log, ctl, console, settle, k };
+  }
+  const drag = (s: VfxStackStore, ...values: number[]) => {
+    beginVfxDrag(s, 'update', 'drag', 'k');
+    for (const v of values) dragVfx(s, v);
+    return endVfxDrag(s);
+  };
+
+  it('C1: an edit does not replace a waiting one of another effect with the same ids', async () => {
+    const t = twoEffects();
+    await flush();
+    void set(t.s, 'steps', 1);
+    void set(t.s, 'k', 2);
+    openVfxEffect(t.s, 'other');
+    await flush();
+    const last = set(t.s, 'k', 9);
+    await t.settle();
+    expect(await last).toBe(true);
+    expect([t.k('fx'), t.k('other')]).toEqual([2, 9]);
+  });
+
+  it('C2: an edit made after an undo is applied after it; a run of one field is still one apply', async () => {
+    const t = twoEffects();
+    await flush();
+    void set(t.s, 'steps', 1);
+    void set(t.s, 'k', 2);
+    void undoVfxStack(t.s);
+    void set(t.s, 'k', 3);
+    void set(t.s, 'k', 4);
+    await t.settle();
+    expect(t.log).toEqual(['fx Set drag.steps', 'fx Set drag.k', 'undo fx', 'fx Set drag.k']);
+    expect(t.k('fx')).toBe(4);
+  });
+
+  it("C3: a drag back to the file's value is sent while an edit of the field is on its way", async () => {
+    for (const before of [0, 1]) {
+      const t = twoEffects();
+      await flush();
+      // in flight, or waiting behind another field's edit
+      if (before) void set(t.s, 'steps', 1);
+      void drag(t.s, 2);
+      await flush();
+      void drag(t.s, 1, 0.5);
+      await t.settle();
+      expect(t.k('fx')).toBe(0.5);
+      expect(shownParamValue(t.s, 'update', 'drag', 'k')).toBe(0.5);
+      expect(t.s.state.held).toEqual({});
+    }
+  });
+
+  it('C3: a press without a move sends nothing; nor does another field on its way', async () => {
+    const t = twoEffects();
+    await flush();
+    void set(t.s, 'k', 2);
+    void drag(t.s);
+    await t.settle();
+    expect(t.k('fx')).toBe(2);
+    void set(t.s, 'steps', 3);
+    void drag(t.s, 7, 2);
+    await t.settle();
+    expect(t.log).toEqual(['fx Set drag.k', 'fx Set drag.steps']);
+  });
+
+  it('C4: a failed edit of an effect no longer shown is said with its name, not as an error here', async () => {
+    const t = twoEffects();
+    await flush();
+    void set(t.s, 'steps', 1);
+    const lost = set(t.s, 'k', 2);
+    openVfxEffect(t.s, 'other');
+    await flush();
+    t.ctl.refuse = true;
+    await t.settle();
+    expect(await lost).toBe(false);
+    const text = 'fx: edit not applied: fx refused';
+    expect(t.s.state).toMatchObject({ name: 'other', notice: text, errors: [], refused: null });
+    expect(t.console.at(-1)).toBe(text);
+    // the next edit of the shown effect is judged on its own
+    t.ctl.refuse = false;
+    void set(t.s, 'k', 3);
+    await t.settle();
+    expect(t.s.state.notice).toBeNull();
+  });
+
+  it('C4: the errors of the shown effect stay when an edit of another one ends', async () => {
+    for (const refuse of [true, false]) {
+      const t = twoEffects();
+      await flush();
+      void set(t.s, 'k', 2);
+      await flush();
+      openVfxEffect(t.s, 'other');
+      await flush();
+      const own = { errors: ['update.drag.k: no'], refused: 'apply' as const };
+      t.s.state = { ...t.s.state, ...own, notice: own.errors[0]! };
+      t.ctl.refuse = refuse;
+      await t.settle();
+      expect(t.s.state).toMatchObject(own);
+    }
+  });
+
+  it('S1 / S2: the warnings of an applied step stay until the next one', async () => {
+    const t = twoEffects();
+    await flush();
+    t.ctl.warnings = ['MIDI slot 0: gone'];
+    void set(t.s, 'k', 2);
+    await t.settle();
+    expect(t.s.state).toMatchObject({ warnings: t.ctl.warnings, notice: null, errors: [] });
+    t.ctl.warnings = [];
+    void set(t.s, 'k', 3);
+    await t.settle();
+    expect(t.s.state.warnings).toEqual([]);
+  });
+
   const bare = (): StackDoc => ({ ...doc(), update: [{ id: 'drag', module: 'Drag' }] });
   const set = (s: VfxStackStore, param: string, value: number) =>
     applyVfxEdit(s, vfxStackOps(s).setParam(s.state.doc!, 'update', 'drag', param, value), {

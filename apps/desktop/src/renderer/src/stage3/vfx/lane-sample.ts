@@ -5,6 +5,7 @@
  * (a hidden panel, a dropped link, a one-shot agent) leaves no cost behind.
  */
 import {
+  laneDefVfxLayer,
   laneIdsVfxLayer,
   laneProbeVfxLayer,
   laneRunningVfxLayer,
@@ -134,6 +135,7 @@ function readLane(layer: AppVfxLayer, lane: string, p: OpenProbe): VfxSampleResu
   const base = {
     entity: lane,
     lane,
+    effect: laneDefVfxLayer(layer, lane).id,
     running: laneRunningVfxLayer(layer, lane),
     revision: rebuildStateVfxLayer(layer, lane).revision,
     frame: null,

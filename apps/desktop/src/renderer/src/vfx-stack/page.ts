@@ -4,6 +4,7 @@
  * the panel (G3-4a) and the `vfx.*` commands (G3-5).
  */
 import { PANEL_IDS } from '../../../shared/panels';
+import { appendConsoleLog, getConsoleLog } from '../console/console-log';
 import { getEngineClient, latestEvent, subscribeLatest } from '../host/engine-client';
 import { getEditorScene } from '../scene/scene-boot';
 import { getAppSelection, getSelection } from '../selection/selection';
@@ -33,6 +34,8 @@ export function pageVfxStack(): VfxStackStore {
   return getVfxStack({
     call: (req) => getEngineClient().request('vfx.call', req),
     send: (cmd) => getEngineClient().send(cmd),
+    warn: (message) =>
+      appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message }),
   });
 }
 

@@ -59,6 +59,11 @@ export type ErrorStripModel = {
   buildFailed: boolean;
   /** A message that is not one of the entries (a refused op, a lost request). */
   notice: string | null;
+  /**
+   * What the last step disconnected outside the file (a MIDI slot, an entity's own value), in place
+   * of "OK"; null while there is an error or a notice to show.
+   */
+  warnings: string | null;
   /** VX3b2: what was not done (the shown text is the reason; null: the text is no refusal). */
   refused: string | null;
 };
@@ -77,6 +82,7 @@ export function errorStrip(
     get: VfxGetResult | null;
     doc: StackDoc | null;
     refused?: keyof typeof REFUSED | null;
+    warnings?: readonly string[];
   },
   chosen: number,
 ): ErrorStripModel {
@@ -86,12 +92,16 @@ export function errorStrip(
   const index = n === 0 ? 0 : ((chosen % n) + n) % n;
   // the reason shown is the refusal's own, not another problem of the file
   const isReason = n === 0 || st.errors.includes(texts[index]!);
+  const notice = st.notice !== null && !texts.includes(st.notice) ? st.notice : null;
+  const buildFailed = st.get?.build?.status === 'failed';
+  const quiet = n === 0 && notice === null && !buildFailed;
   return {
     entries,
     index,
     refused: st.refused && isReason ? REFUSED[st.refused] : null,
-    buildFailed: st.get?.build?.status === 'failed',
-    notice: st.notice !== null && !texts.includes(st.notice) ? st.notice : null,
+    buildFailed,
+    notice,
+    warnings: quiet && st.warnings?.length ? st.warnings.join('\n') : null,
   };
 }
 

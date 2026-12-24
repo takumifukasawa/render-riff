@@ -26,11 +26,16 @@ import {
   effectFileName,
   effectIdOfFile,
   effectTemplate,
+  midiLostByEdit,
+  overridesLostByEdit,
   readOldFreeRender,
+  resolveEffect,
+  validateEffect,
   vfxBlocksInfo,
   type CustomModules,
   type EffectDef,
   type VfxBinding,
+  type VfxEffectEntity,
   type VfxModuleInfo,
   type VfxStage,
 } from '@render-riff/vfx';
@@ -77,9 +82,14 @@ export type VfxDocsDeps = {
   loadModules?: EffectModulesLoader;
   /** The lane (entity) ids that run effect `effectId` in the scene now. */
   lanesOf: (effectId: string) => string[];
+  /**
+   * The scene entities whose component names the effect, with the values saved there (also without
+   * a running lane). Absent: only the running lanes are looked at.
+   */
+  entitiesOf?: (effectId: string) => readonly VfxEffectEntity[];
   /** VX3b: the value table of an entity's lane (`vfx.sample`, lane-sample.ts). Reads only. */
   sample?: (req: LaneSampleRequest) => Promise<VfxSampleResult>;
-  /** The timeline / MIDI bindings of params (for dangling-binding warnings). */
+  /** The timeline / MIDI bindings of params (for the warnings of an edit). */
   bindings: () => VfxBinding[];
   log: (level: 'info' | 'warn', msg: string) => void;
 };
@@ -290,7 +300,7 @@ export type VfxApplyResult = {
   revision: number | null;
   lanes: VfxLaneRebuild[];
   errors: string[];
-  /** Timeline / MIDI bindings that name a param the effect no longer has. */
+  /** What the edit disconnects outside the effect file (`editWarnings`). */
   warnings: string[];
   opCount: number;
 };
@@ -332,6 +342,35 @@ export function editableVfxDoc(self: VfxDocs, name: string): DocHistory {
 }
 
 /**
+ * What an edit of `name` to `def` disconnects outside the file: timeline / MIDI bindings that name a
+ * param it does not have, MIDI slots on a param that lost its range (`bindings`), and the values
+ * entities saved that no longer fit (`overrides`). The last two only when this edit causes it.
+ * Call it before the history moves.
+ */
+function editWarnings(
+  self: VfxDocs,
+  name: string,
+  def: EffectDef,
+  modules: CustomModules,
+): { bindings: string[]; overrides: string[] } {
+  const { deps } = self;
+  const d = docOf(self, name);
+  const was = d.history ? validateEffect(shownVfxDoc(d.history), undefined, d.modules) : null;
+  const before = was?.ok ? was.effect : null;
+  const after = resolveEffect(def, modules);
+  const entities = deps.entitiesOf?.(name) ?? [];
+  const lanes = [...new Set([...deps.lanesOf(name), ...entities.map((e) => e.id)])];
+  const bindings = deps.bindings();
+  return {
+    bindings: [
+      ...danglingVfxBindings(lanes, def, bindings, modules),
+      ...midiLostByEdit(lanes, before, after, bindings),
+    ],
+    overrides: overridesLostByEdit(entities, before, after),
+  };
+}
+
+/**
  * Dry run (`vfx.check`): the ops on a copy of the document, checked as an apply checks them. Never
  * writes, never touches a lane.
  */
@@ -354,10 +393,11 @@ export async function checkVfxOps(
   }
   const r = await checkWithModules(self, name, pre.doc);
   if (!r.ok) return { ok: false, errors: r.errors, warnings: [], effect: pre.doc };
+  const w = editWarnings(self, name, r.def, r.modules);
   return {
     ok: true,
     errors: [],
-    warnings: danglingVfxBindings(self.deps.lanesOf(name), r.def, self.deps.bindings(), r.modules),
+    warnings: [...w.bindings, ...w.overrides],
     effect: pre.doc,
   };
 }
@@ -431,18 +471,22 @@ async function writeAndRebuild(
     );
     throw e;
   }
+  const lost = editWarnings(self, name, def, modules);
   commit();
   const d = docOf(self, name);
   d.modules = modules;
   d.problems = []; // G-R1 F4: the file now holds a valid document
-  const warnings = danglingVfxBindings(self.deps.lanesOf(name), def, self.deps.bindings(), modules);
-  for (const w of warnings) self.deps.log('warn', `[vfx] ${w}`);
+  // a dropped override gets its Console line from the lane it belongs to (`warnDroppedOverrides`)
+  for (const w of lost.bindings) self.deps.log('warn', `[vfx] ${w}`);
   const done = settle(await self.deps.rebuild(name, def, modules));
   if (done.status === 'failed')
     self.deps.log('warn', `[vfx] ${name}: ${done.errors.join('; ')} (the lanes keep running)`);
   d.build = buildOf(done);
   changed(self, name);
-  return { result: { ...done, warnings }, build: d.build };
+  return {
+    result: { ...done, warnings: [...lost.bindings, ...lost.overrides] },
+    build: d.build,
+  };
 }
 
 /** The answer of an edit whose result does not validate (nothing applied). */

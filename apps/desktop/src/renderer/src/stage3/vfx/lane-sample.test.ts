@@ -7,6 +7,7 @@ import { createLaneSampler, sampleLane } from './lane-sample';
 import type { AppVfxLayer } from './vfx-layer';
 
 type FakeLane = {
+  effect: string;
   alive: number;
   running: boolean;
   stride: number | null;
@@ -19,6 +20,7 @@ const lanesOf = (l: unknown) => (l as FakeLayer).lanes;
 
 vi.mock('@render-riff/vfx', async (importActual) => ({
   ...(await importActual<typeof import('@render-riff/vfx')>()),
+  laneDefVfxLayer: (l: unknown, id: string) => ({ id: lanesOf(l).get(id)!.effect }),
   laneIdsVfxLayer: (l: unknown) => [...lanesOf(l).keys()],
   laneProbeVfxLayer: (l: unknown, id: string) => lanesOf(l).get(id)!.result,
   laneRunningVfxLayer: (l: unknown, id: string) => lanesOf(l).get(id)!.running,
@@ -35,6 +37,7 @@ vi.mock('@render-riff/vfx', async (importActual) => ({
 }));
 
 const lane = (o: Partial<FakeLane> = {}): FakeLane => ({
+  effect: 'fx',
   alive: 3200,
   running: true,
   stride: null,
