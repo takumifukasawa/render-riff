@@ -743,6 +743,20 @@ const BLUE = `Surface surface(Surface s) {
 }
 `;
 
+/** F4R: an `int` and a `bool` param; red when one of them does not arrive. */
+const STEPS = `/* rr-material
+{"doc": "Steps.",
+ "params": {
+   "steps": {"type": "int", "default": 0, "doc": "Quarters of green.", "min": 0, "max": 4},
+   "flip": {"type": "bool", "default": false, "doc": "Blue instead of red."}}}
+*/
+Surface surface(Surface s, int steps, bool flip) {
+    s.albedo = flip ? vec3(0.0, float(steps) * 0.25, 1.0) : vec3(1.0, 0.0, 0.0);
+    s.emissive = s.albedo * 0.3;
+    return s;
+}
+`;
+
 type Rgb = [number, number, number];
 /** The mean colour (0..1) of 5 x 5 pixels of a PNG around each `(u, v)`. */
 async function coloursAt(
@@ -863,9 +877,11 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
     write(`${id}.material.json`, JSON.stringify({ version: 1, id, ...rest }));
   write('tint.glsl', TINT);
   write('blue.glsl', BLUE);
+  write('steps.glsl', STEPS);
   material('green', { shader: 'tint.glsl', values: { tint: [0, 1, 0], glow: 0.3 } });
   material('blue', { shader: 'blue.glsl' });
   material('default', { values: { color: [1, 0.4, 0], emissive: [0.3, 0.05, 0] } });
+  material('steps', { shader: 'steps.glsl', values: { steps: 1, flip: true } });
   material('unused', { shader: 'blue.glsl' });
   const {
     app,
@@ -878,18 +894,28 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
     await page.waitForFunction(() => window.__renderRiffStage3 !== undefined, null, {
       timeout: 30_000,
     });
+    await expect
+      .poll(() => page.evaluate(() => window.__renderRiffStage3!.gameCamera() !== null))
+      .toBe(true);
     const cam = (await page.evaluate(() => window.__renderRiffStage3!.gameCamera()))!;
-    const place = (x: number) =>
-      [0, 1, 2].map((k) => cam[12 + k]! - 3 * cam[8 + k]! + x * cam[k]!) as [
+    const place = (x: number, y = 0) =>
+      [0, 1, 2].map((k) => cam[12 + k]! - 3 * cam[8 + k]! + x * cam[k]! + y * cam[4 + k]!) as [
         number,
         number,
         number,
       ];
-    const cubes = [
+    const meshes = [
       { id: 'green', x: -0.9, data: { material: 'green' } },
       { id: 'magenta', x: -0.3, data: { material: 'green', params: { tint: [1, 0, 1] } } },
       { id: 'blue', x: 0.3, data: { material: 'blue' } },
       { id: 'orange', x: 0.9, data: {} },
+      {
+        id: 'ball',
+        x: 0,
+        y: 0.45,
+        sub: 'sphere',
+        data: { material: 'steps', params: { steps: 3 } },
+      },
     ];
     // nothing that moves in front of them
     const { scene } = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
@@ -899,21 +925,21 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
         ...moving.map((e) => ({ op: 'remove', id: e.id })),
         {
           op: 'add',
-          entities: cubes.map((c) =>
+          entities: meshes.map((c) =>
             testEntity({
               id: c.id,
               name: c.id,
               parent: null,
-              transform: { t: place(c.x), r: rot(), s: [0.35, 0.35, 0.35] },
+              transform: { t: place(c.x, c.y), r: rot(), s: [0.35, 0.35, 0.35] },
               role: 'mesh',
-              sub: 'cube',
+              sub: c.sub ?? 'cube',
               data: c.data,
               components: [],
             }),
           ),
         },
       ],
-      label: 'cubes',
+      label: 'meshes',
     });
     const at = await page.evaluate(
       (ws) =>
@@ -921,7 +947,7 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
           const p = window.__renderRiffStage3!.project(w, 'game')!;
           return { u: p.u, v: p.v };
         }),
-      cubes.map((c) => place(c.x)),
+      meshes.map((c) => place(c.x, c.y)),
     );
     const inApp = () => appColours(page, at);
     /** The strongest and the weakest channel. */
@@ -931,11 +957,11 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
       .poll(async () => (await inApp()).map((c, i) => (i === 1 ? hue(c)[1] : hue(c)[0])), {
         timeout: 30_000,
       })
-      .toEqual(['g', 'g', 'b', 'r']);
+      .toEqual(['g', 'g', 'b', 'r', 'b']);
 
     const report = await client.result<Report>('export.run', { dir: site });
     expect(report.ok, JSON.stringify(report.problems)).toBe(true);
-    const app4 = await inApp();
+    const appSeen = await inApp();
     const manifest = JSON.parse(readFileSync(join(site, 'export.json'), 'utf8')) as ExportJson;
     expect(
       manifest.files.filter((f) => f.path.startsWith('materials/')).map((f) => f.path),
@@ -944,14 +970,16 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
       'materials/blue.material.json',
       'materials/default.material.json',
       'materials/green.material.json',
+      'materials/steps.glsl',
+      'materials/steps.material.json',
       'materials/tint.glsl',
     ]);
 
     // the GLSL arrives late: the start screen waits for it
     const seen = await playerColours(browser, site, at, { late: '**/materials/tint.glsl' });
-    const text = `app ${JSON.stringify(app4)} player ${JSON.stringify(seen)}`;
+    const text = `app ${JSON.stringify(appSeen)} player ${JSON.stringify(seen)}`;
     console.log(`[m2e] ${text}`);
-    expectNear(seen, app4, text);
+    expectNear(seen, appSeen, text);
   } finally {
     await browser.close();
     client.socket.destroy();

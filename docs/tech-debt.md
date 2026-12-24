@@ -44,7 +44,7 @@ Entries below use one heading per item (date + title).
 
 ## 2026-11-29 Deferred lighting first cut (T414)
 - Velocity is camera motion only: scene meshes and VFX lanes keep no previous world matrix / position, so moving objects read zero object motion (fine until motion blur / TAA use it). Fix: previous instance matrices in `mesh-instances.ts` (+64 B per instance) and the lanes' previous positions.
-- `surface()` has no params: `rrParam(i)` reads 0 and `resolution` / `time` are the game view's (one Frame buffer for both views). Fix: a `surface.user0..3` ParamSet like `grade.user*`, a Frame buffer per view.
+- `surface()` reads 0 from `rrParam(i)`, `rrMidi(i)` and `rrAudio(i)`, and `resolution` / `time` are the game view's (one Frame buffer for both views); its params are the material file's (F4). Fix: pass the MIDI / audio inputs to the mesh pass, a Frame buffer per view.
 - The ambient is a procedural sky-gradient cube (`createCubeMipAmbient`), not the scene's environment; diffuse + specular are not energy-compensated (decision 0011 addendum). Fix: an environment source (HDRI / capture) and SH + split-sum behind the same `AmbientProvider`.
 - One loop over every light per lit pixel (no tiles / clusters) and no range on `light` components (point lights fall off with inverse square only). Fix when lights grow (decision 0011 #19).
 - The M2 cube (`m2-cube`) stays forward-shaded and does not write the unlit id; correct only because it draws before every G-buffer writer.

@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { sceneMaterialIds, type Entity } from '@render-riff/scene';
 import { testEntity } from '@render-riff/scene/src/test-builders';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
-import { MATERIAL_EXAMPLE } from '../../../../shared/api/methods-material';
+import { DEFAULT_SURFACE_GLSL } from '@render-riff/features';
+import { MATERIAL_API_METHODS, MATERIAL_EXAMPLE } from '../../../../shared/api/methods-material';
 import {
   changedMaterialFile,
   createMaterials,
@@ -382,4 +383,13 @@ Surface surface(Surface s, float w, float x) { return s; }
     const fresh = await t.raw('create', { name: 'b', values: { color: [0, 0, 1.5] } });
     expect(fresh.error!.message).toContain(reason);
   });
+});
+
+it('F4R: material.create names everything the New Shader text says surface() can read', () => {
+  const text = MATERIAL_API_METHODS.find((m) => m.name === 'material.create')!.summary;
+  const comment = DEFAULT_SURFACE_GLSL.slice(0, DEFAULT_SURFACE_GLSL.indexOf('\nSurface surface'));
+  const also = /Also visible: ([\s\S]*?) Params of its own/.exec(comment)![1]!;
+  const names = also.match(/\b(?:v[A-Z]\w*|\w*[tT]ime|resolution|rr[A-Z]\w*)/g)!;
+  expect(names).toHaveLength(11);
+  for (const name of names) expect(text).toMatch(new RegExp(`\\b${name}\\b`));
 });
