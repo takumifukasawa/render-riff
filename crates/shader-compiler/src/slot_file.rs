@@ -129,7 +129,11 @@ pub(crate) fn parse<D>(
     }
     let get = |k: &str| items.iter().find(|(key, _, _)| key == k).map(|(_, _, v)| v);
     let doc = parse_doc(get("doc"), &mut errs);
-    let params = pack_params(file, parse_params(get("params"), &mut errs), &mut errs);
+    let params = pack_params(
+        file,
+        parse_params(get("params"), true, &mut errs),
+        &mut errs,
+    );
     let extra = extra(items, &mut errs);
     if errs.is_empty() {
         Ok(Some(Parsed { doc, params, extra }))

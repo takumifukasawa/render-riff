@@ -171,6 +171,22 @@ impl ValueType {
     }
 }
 
+/// How an editor shows a param (`"ui"`); the shader and the packing do not depend on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParamUi {
+    /// A `vec3` that is a colour, linear RGB as the shader receives it.
+    Color,
+}
+
+impl ParamUi {
+    /// The declaration's `ui`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ParamUi::Color => "color",
+        }
+    }
+}
+
 /// One declared param.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModuleParam {
@@ -182,6 +198,8 @@ pub struct ModuleParam {
     pub max: Option<f64>,
     pub unit: Option<String>,
     pub doc: String,
+    /// Always `None` in an `rr-module` file.
+    pub ui: Option<ParamUi>,
 }
 
 /// The parsed declaration comment.
@@ -367,10 +385,42 @@ fn parse_user(v: &Json, errs: &mut Vec<FileError>) -> Vec<(String, String)> {
     out
 }
 
+/// Keys of a param in every kind of file.
+const PARAM_KEYS: [&str; 6] = ["type", "default", "doc", "unit", "min", "max"];
+
+/// The `ui` value `v` of a param of type `ty` (`None`: the type is wrong, reported elsewhere).
+fn parse_ui(
+    name: &str,
+    ty: Option<ValueType>,
+    v: &Json,
+    errs: &mut Vec<FileError>,
+) -> Option<ParamUi> {
+    if !matches!(&v.kind, JsonKind::String(s) if s == ParamUi::Color.name()) {
+        errs.push(ferr(
+            format!("param `{name}`: `ui` must be \"color\" (on a vec3: linear RGB)"),
+            v.span.clone(),
+        ));
+        return None;
+    }
+    if let Some(ty) = ty.filter(|t| *t != ValueType::Vec3) {
+        errs.push(ferr(
+            format!(
+                "param `{name}`: `ui`: \"color\" is only for type vec3 (linear RGB), not {}",
+                ty.name()
+            ),
+            v.span.clone(),
+        ));
+        return None;
+    }
+    Some(ParamUi::Color)
+}
+
+/// `ui_key`: the file takes `ui` ([`ParamUi`]).
 fn parse_param(
     name: &str,
     kr: &Range<usize>,
     v: &Json,
+    ui_key: bool,
     errs: &mut Vec<FileError>,
 ) -> Option<ModuleParam> {
     if !is_ident(name) {
@@ -390,8 +440,13 @@ fn parse_param(
     let get = |k: &str| items.iter().find(|(key, _, _)| key == k).map(|(_, _, v)| v);
     let n0 = errs.len();
     for (key, r, _) in items {
-        if !["type", "default", "doc", "unit", "min", "max"].contains(&key.as_str()) {
-            errs.push(ferr(format!("param `{name}`: unknown key `{key}` (expected type, default, doc, unit, min, max)"), r.clone()));
+        let known = PARAM_KEYS.contains(&key.as_str()) || (ui_key && key == "ui");
+        if !known {
+            let expected = PARAM_KEYS.join(", ") + if ui_key { ", ui" } else { "" };
+            errs.push(ferr(
+                format!("param `{name}`: unknown key `{key}` (expected {expected})"),
+                r.clone(),
+            ));
         }
     }
     let ty = match get("type").map(|t| (&t.kind, t)) {
@@ -497,6 +552,9 @@ fn parse_param(
             })
         }
     };
+    let ui = get("ui")
+        .filter(|_| ui_key)
+        .and_then(|u| parse_ui(name, ty, u, errs));
     let ty = ty.filter(|_| errs.len() == n0)?;
     Some(ModuleParam {
         name: name.to_string(),
@@ -506,6 +564,7 @@ fn parse_param(
         max,
         unit,
         doc,
+        ui,
     })
 }
 
@@ -526,8 +585,10 @@ pub(crate) fn parse_doc(v: Option<&Json>, errs: &mut Vec<FileError>) -> Option<S
 }
 
 /// The optional `params` of a declaration in order, each with the range of its name.
+/// `ui_key`: they may have `ui` ([`ParamUi`]).
 pub(crate) fn parse_params(
     v: Option<&Json>,
+    ui_key: bool,
     errs: &mut Vec<FileError>,
 ) -> Vec<(ModuleParam, Range<usize>)> {
     let Some(v) = v else {
@@ -541,7 +602,7 @@ pub(crate) fn parse_params(
         return Vec::new();
     };
     ps.iter()
-        .filter_map(|(name, kr, v)| Some((parse_param(name, kr, v, errs)?, kr.clone())))
+        .filter_map(|(name, kr, v)| Some((parse_param(name, kr, v, ui_key, errs)?, kr.clone())))
         .collect()
 }
 
@@ -596,7 +657,7 @@ fn parse_declaration(src: &str) -> Result<Declaration, Vec<FileError>> {
     };
     d.reads = attrs("reads", &mut errs);
     d.writes = attrs("writes", &mut errs);
-    d.params = parse_params(get("params"), &mut errs)
+    d.params = parse_params(get("params"), false, &mut errs)
         .into_iter()
         .map(|(p, _)| p)
         .collect();

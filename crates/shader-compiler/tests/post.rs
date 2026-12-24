@@ -2,6 +2,7 @@
 
 use shader_compiler::fragment_template::{compile_fragment, FragmentKind};
 use shader_compiler::post::*;
+use shader_compiler::vfx_module::ParamUi;
 use shader_compiler::{validate_wgsl, Stage};
 
 const ID: &str = "post.test";
@@ -268,4 +269,20 @@ fn the_prelude_is_the_grade_slots() {
         head(&compile_post(ID, PLAIN).compile.assembled_glsl),
         head(&compile_fragment(FragmentKind::Grade, "").assembled_glsl)
     );
+}
+
+#[test]
+fn a_vec3_may_be_marked_as_a_color() {
+    let marked = SCANLINES.replace("[1, 1, 1],", "[1, 1, 1], \"ui\": \"color\",");
+    let (wgsl, d) = ok(&marked);
+    let ui: Vec<_> = d.params.iter().map(|p| p.param.ui).collect();
+    assert_eq!(ui, [None, None, Some(ParamUi::Color)]);
+    assert_eq!(wgsl, ok(SCANLINES).0);
+
+    let (line, m) = error(&SCANLINES.replace("0.35,", "0.35, \"ui\": \"color\","));
+    assert_eq!(line, 5, "{m}");
+    assert!(m.contains("only for type vec3"), "{m}");
+    let (line, m) = error(&marked.replace("\"color\"", "\"hex\""));
+    assert_eq!(line, 6, "{m}");
+    assert!(m.contains("`ui` must be \"color\""), "{m}");
 }

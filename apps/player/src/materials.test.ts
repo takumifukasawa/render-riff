@@ -51,6 +51,20 @@ describe('the declaration in the shader table', () => {
     ]);
   });
 
+  it('M3e1: "ui": "color" is in the table, reaches the player and changes nothing it draws', async () => {
+    const marked = { ...request, code: TINT.replace('[1, 0, 0],', '[1, 0, 0], "ui": "color",') };
+    /** The player's answer from a shaders.json written and read back. */
+    const played = async (req: CompileRequest) => {
+      const table = JSON.parse(JSON.stringify(await exportedTable([req]))) as ShaderTable;
+      return (await createTableCompiler(table, () => {}).compile(req)).result!;
+    };
+    const plain = await played(request);
+    const res = await played(marked);
+    expect(res.material?.params.map((p) => p.ui)).toEqual([undefined, 'color']);
+    expect(plain.material?.params.some((p) => 'ui' in p)).toBe(false);
+    expect(res.wgsl).toBe(plain.wgsl);
+  });
+
   it('an older export without it still answers', async () => {
     const table = withoutDeclaration(await exportedTable([request]));
     const res = await createTableCompiler(table, () => {}).compile(request);
@@ -115,6 +129,19 @@ describe('the exported material files', () => {
     expect(look!.declaration?.params).toHaveLength(2);
     expect(p.problems).toEqual([]);
     expect(p.missing).toEqual([]);
+  });
+
+  it('M3e1: are drawn the same when the GLSL marks a param as a colour', async () => {
+    const code = TINT.replace('[1, 0, 0],', '[1, 0, 0], "ui": "color",');
+    const table = await exportedTable([{ ...request, code }]);
+    const p = player({ ...red, 'materials/tint.glsl': code }, table);
+    const [look] = await p.drawn(['red']);
+    expect([...look!.values!.user!]).toEqual([
+      ['glow', 0.5],
+      ['tint', [0, 1, 0]],
+    ]);
+    expect(look!.declaration?.params[1]).toMatchObject({ name: 'tint', ui: 'color' });
+    expect(p.problems).toEqual([]);
   });
 
   it('a default the export does not have is the built-in look without a problem', async () => {

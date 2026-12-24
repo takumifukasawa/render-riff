@@ -39,7 +39,8 @@ export const DEFAULT_SURFACE_GLSL = `// surface(): the look of the meshes whose 
 // s.albedo = color (linear), s.roughness, s.metallic, s.emissive (linear, may be > 1: glows
 // through bloom); s.normal = the world normal (unit). Also visible: vWorldPos, vObjectPos
 // (-0.5..0.5), vNormal, vColor, time, deltaTime, timelineTime, timelineDeltaTime, resolution
-// (rrMidi(i) and rrAudio(i) compile but read 0 here). Params of its own: an rr-material comment at the top of the file.
+// (rrMidi(i) and rrAudio(i) compile but read 0 here). Params of its own: an rr-material comment at the top of the file
+// ("ui": "color" on a vec3 param: editors show it as a colour; the value is linear RGB).
 // No texture() / derivatives in a slot.
 Surface surface(Surface s) {
     return s;

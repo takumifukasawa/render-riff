@@ -50,7 +50,7 @@ export const POST_EXAMPLE = `/* rr-post
  "params": {
    "density":  {"type": "float", "default": 240, "min": 1, "max": 2000, "unit": "lines", "doc": "Lines per screen height."},
    "strength": {"type": "float", "default": 0.35, "min": 0, "max": 1, "doc": "0 = off, 1 = full."},
-   "tint":     {"type": "vec3", "default": [1, 1, 1], "doc": "Linear RGB of the bright lines."}}}
+   "tint":     {"type": "vec3", "default": [1, 1, 1], "ui": "color", "doc": "Linear RGB of the bright lines."}}}
 */
 vec3 post(vec3 color, vec2 uv, float density, float strength, vec3 tint) {
     float wave = 0.5 + 0.5 * sin(uv.y * density * 6.2831853);
@@ -65,7 +65,7 @@ const BLOCKS = {
     color: 'the input at this pixel, linear RGB of the insertion point',
     uv: '0..1 over the picture, y down',
     declaration:
-      '/* rr-post {"doc", "params": {<name>: {type, default, doc, unit?, min?, max?}}, "reads"?: ["prev"]} */ at the top; optional (none = no params). doc is required for every param.',
+      '/* rr-post {"doc", "params": {<name>: {type, default, doc, unit?, min?, max?, ui?}}, "reads"?: ["prev"]} */ at the top; optional (none = no params). doc is required for every param. "ui": "color", only on a vec3: editors show it as a colour; the value stays linear RGB.',
     result:
       'mix(input, post(...), mix), alpha of the input. Each channel is cut to 0..65000: a negative one or NaN is 0, so to keep signed values in prev store them with an offset (v * 0.5 + 0.5). mix is a setting of the pass, do not declare it.',
     uniforms: [

@@ -265,6 +265,8 @@ export interface VfxModuleParam {
  * floats (`MeshMaterial.user`, tightly packed; `int` / `bool` are stored as floats, `bool` 0 / 1).
  */
 export interface MaterialParam extends VfxModuleParam {
+  /** On a `vec3`: an editor shows the value as a colour (linear RGB). Absent without the mark. */
+  ui?: 'color';
   offset: number;
   size: number;
 }

@@ -323,6 +323,29 @@ vec3 post(vec3 color, vec2 uv, float density, vec3 tint) {
     expect(l.postReserved).toEqual(['mix', 'enabled', 'priority', 'point']);
   });
 
+  it('M3e1: "ui": "color" is in the declaration of a material and a post file, only when written', () => {
+    const material = (ui: string) => `/* rr-material
+{"params": {"ink": {"type": "vec3", "default": [1, 0, 0], "doc": "Ink."${ui}}}}
+*/
+Surface surface(Surface s, vec3 ink) { s.albedo = ink; return s; }
+`;
+    const marked = sc.parseMaterial(material(', "ui": "color"')).declaration!.params[0]!;
+    const plain = sc.parseMaterial(material('')).declaration!.params[0]!;
+    expect(plain).not.toHaveProperty('ui');
+    expect(marked).toEqual({ ...plain, ui: 'color' });
+
+    const post = (type: string, value: string) => `/* rr-post
+{"params": {"ink": {"type": "${type}", "default": ${value}, "doc": "Ink.",
+  "ui": "color"}}}
+*/
+vec3 post(vec3 color, vec2 uv, ${type} ink) { return color * ink; }
+`;
+    expect(sc.parsePost(post('vec3', '[1, 1, 1]')).declaration!.params[0]!.ui).toBe('color');
+    expect(sc.parsePost(post('float', '1')).diagnostics).toMatchObject([
+      { stage: 'template', line: 3, message: expect.stringContaining('only for type vec3') },
+    ]);
+  });
+
   it('rejects std140 float / vec2 arrays in a user uniform block with the fragment line', () => {
     const src =
       'layout(std140, set = 1, binding = 0) uniform U {\n    float w[4];\n};\nvoid main() { outColor = vec4(w[1]); }\n';

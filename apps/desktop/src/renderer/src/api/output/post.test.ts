@@ -157,6 +157,10 @@ describe('post.create (G5P4)', () => {
     const made = await t.call('create', { name: 'lines', point: 'final', glsl: POST_EXAMPLE });
     expect(made).toMatchObject({ name: 'lines', status: 'applied', errors: [], warnings: [] });
     expect(t.disk.get('lines.glsl')).toBe(POST_EXAMPLE);
+    // M3e1: the colour mark, on the param that has it only
+    const { params } = (await t.call('get', { name: 'lines' })) as { params: { ui?: string }[] };
+    expect(params.map((p) => p.ui)).toEqual([undefined, undefined, 'color']);
+    expect(params.map((p) => 'ui' in p)).toEqual([false, false, true]);
     expect(t.json('lines')).toEqual({
       version: 1,
       id: 'lines',

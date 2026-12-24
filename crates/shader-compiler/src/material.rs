@@ -13,9 +13,10 @@
 //! }
 //! ```
 //!
-//! - The declaration is optional (none = no params). Keys: `doc`, `params`; a param has the same
-//!   keys as in an `rr-module` declaration ([`crate::vfx_module`]). [`MATERIAL_RESERVED`] names
-//!   are the built-in values every material has: they arrive in `s`.
+//! - The declaration is optional (none = no params). Keys: `doc`, `params`; a param has the
+//!   keys of an `rr-module` declaration ([`crate::vfx_module`]) and `ui`: `"color"` on a `vec3` =
+//!   an editor shows the value as a colour; it is linear RGB, as the shader receives it.
+//!   [`MATERIAL_RESERVED`] names are the built-in values every material has: they arrive in `s`.
 //! - `surface()` takes the `Surface`, then every declared param by value, in declaration order and
 //!   under its declared name.
 //! - Everything else visible to the file is the `surface` slot's prelude

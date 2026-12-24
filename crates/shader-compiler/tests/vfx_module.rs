@@ -171,6 +171,19 @@ void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime,
 }
 
 #[test]
+fn the_color_mark_of_material_and_post_params_is_an_unknown_key() {
+    let src = r#"/* rr-module
+{"reads": [], "writes": [],
+ "params": {"s": {"type": "vec3", "default": [0, 0, 0], "doc": "S.",
+   "ui": "color"}}}
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, vec3 s) {}
+"#;
+    let needle = "unknown key `ui` (expected type, default, doc, unit, min, max)";
+    assert_eq!(line_of(&compile_vfx_module("x", src), needle), 4);
+}
+
+#[test]
 fn undeclared_writes_are_located_at_the_store() {
     let src = r#"/* rr-module
 {"reads": ["particle.velocity"], "writes": ["particle.velocity"]}
