@@ -1,6 +1,13 @@
-import { app, ipcMain, type BrowserWindow } from 'electron';
+import { app, ipcMain, type BrowserWindow, type WebContents } from 'electron';
 import { CHANNELS } from '../shared/channels';
 import { assertSketchLoad, assertSketchName, assertSketchSave } from '../shared/ipc-validation';
+import {
+  assertWatchedFolder,
+  createFolderWatch,
+  disposeFolderWatch,
+  listFolderWatch,
+  type FolderWatch,
+} from './folder-watch';
 import { guardedHandle } from './ipc-guard';
 import { projectRoot } from './project';
 import { readProjectFunctionFiles } from './project-function-files';
@@ -18,9 +25,19 @@ import {
   WatchLimits,
   createWatchLimits,
   checkWatchLimits,
+  addFolderWatchLimits,
   addWatchLimits,
+  removeFolderWatchLimits,
   isWatchedSketchFile,
 } from './sketch-watch-limits';
+
+/** What one window watches. */
+type WindowWatches = {
+  readonly limits: WatchLimits;
+  /** `<name>/<file>` -> the end of its watch. */
+  readonly files: Map<string, () => void>;
+  readonly folders: Map<string, FolderWatch>;
+};
 
 /** Register sketch IPC once at startup; call `watchFor` per window. */
 export function registerSketchIpc(): {
@@ -31,18 +48,37 @@ export function registerSketchIpc(): {
   const files = createSketchFiles(projectRoot());
   // Non-default files (the editable functions of T309) are watched from their first load, per
   // sending window; the default file is watched by `watchFor` (window creation).
-  const watched = new WeakMap<object, WatchLimits>();
+  const watched = new WeakMap<object, WindowWatches>();
+  const live = new Set<WindowWatches>();
+  /** Counts the folder changes sent, over all watches (the preload orders them by it). */
+  let folderSeq = 0;
+  const watchesOf = (sender: WebContents): WindowWatches => {
+    let w = watched.get(sender);
+    if (w) return w;
+    const made: WindowWatches = {
+      limits: createWatchLimits(),
+      files: new Map(),
+      folders: new Map(),
+    };
+    w = made;
+    watched.set(sender, made);
+    live.add(made);
+    sender.once('destroyed', () => {
+      for (const dispose of made.files.values()) dispose();
+      for (const f of made.folders.values()) disposeFolderWatch(f);
+      live.delete(made);
+    });
+    return w;
+  };
   guardedHandle(
     ipcMain,
     CHANNELS.sketchLoad,
     async (e, name: unknown, file: unknown, fallback: unknown) => {
       assertSketchLoad(name, file, fallback);
       const watching = isWatchedSketchFile(file as string | undefined);
-      const seen = watching ? (watched.get(e.sender) ?? createWatchLimits()) : undefined;
-      if (seen) {
-        watched.set(e.sender, seen);
-        checkWatchLimits(seen, name as string, file as string); // reject before touching the disk
-      }
+      const seen = watching ? watchesOf(e.sender) : undefined;
+      // reject before touching the disk
+      if (seen) checkWatchLimits(seen.limits, name as string, file as string);
       const text = await loadSketchFiles(
         files,
         name as string,
@@ -50,7 +86,7 @@ export function registerSketchIpc(): {
         fallback as string | undefined,
       );
       if (seen) {
-        if (addWatchLimits(seen, name as string, file as string)) {
+        if (addWatchLimits(seen.limits, name as string, file as string)) {
           const dispose = await watchSketchFiles(
             files,
             name as string,
@@ -59,12 +95,52 @@ export function registerSketchIpc(): {
             },
             file as string,
           );
-          e.sender.once('destroyed', dispose);
+          const key = `${name as string}/${file as string}`;
+          // the window closed, or watches the whole folder now
+          if (e.sender.isDestroyed() || !seen.limits.pairs.has(key)) dispose();
+          else seen.files.set(key, dispose);
         }
       }
       return text;
     },
   );
+  // G5P3a: one watch per folder and window; asked again (a second listener, a reloaded page) it
+  // answers with the files of now. `seq` = the last change the answer includes.
+  guardedHandle(ipcMain, CHANNELS.sketchWatchFolder, async (e, folder: unknown) => {
+    assertWatchedFolder(folder);
+    const { sender } = e;
+    const w = watchesOf(sender);
+    let f = w.folders.get(folder);
+    if (!f) {
+      for (const key of addFolderWatchLimits(w.limits, folder)) {
+        w.files.get(key)?.();
+        w.files.delete(key);
+      }
+      f = createFolderWatch(files, folder, (change) => {
+        const seq = ++folderSeq;
+        if (!sender.isDestroyed()) sender.send(CHANNELS.sketchFolderChange, { seq, change });
+      });
+      w.folders.set(folder, f);
+    }
+    try {
+      return await listFolderWatch(f, (list) => ({ seq: folderSeq, files: list }));
+    } catch (err) {
+      if (!f.listed) endFolder(w, folder, f);
+      throw err;
+    }
+  });
+  const endFolder = (w: WindowWatches, folder: string, f: FolderWatch) => {
+    disposeFolderWatch(f);
+    if (w.folders.get(folder) !== f) return;
+    w.folders.delete(folder);
+    removeFolderWatchLimits(w.limits, folder);
+  };
+  guardedHandle(ipcMain, CHANNELS.sketchUnwatchFolder, (e, folder: unknown) => {
+    assertWatchedFolder(folder);
+    const w = watched.get(e.sender);
+    const f = w?.folders.get(folder);
+    if (w && f) endFolder(w, folder, f);
+  });
   // G1c: the files of a sketch folder (`vfx.list` reads the effect files of `vfx/`)
   guardedHandle(ipcMain, CHANNELS.sketchList, (_e, name: unknown) => {
     assertSketchName(name);
@@ -90,7 +166,10 @@ export function registerSketchIpc(): {
     (_e, look: unknown) => writeProjectLook(projectRoot(), look),
     ['editor'],
   );
-  app.on('will-quit', () => disposeSketchFiles(files));
+  app.on('will-quit', () => {
+    for (const w of live) for (const f of w.folders.values()) disposeFolderWatch(f);
+    disposeSketchFiles(files);
+  });
   return {
     load: (name) => loadSketchFiles(files, name),
     /** One shared OS watcher; every live window gets the change; removed on window close. */

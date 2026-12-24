@@ -16,7 +16,7 @@ export const MAX_CUBE_BYTES = 4 * 1024 * 1024;
  * sketch folders is read through the grade LUT field; the error is not ENOENT, so no fallback is
  * written over the link).
  */
-async function readCapped(root: string, path: string, file: string): Promise<string> {
+export async function readCapped(root: string, path: string, file: string): Promise<string> {
   const lut = file.endsWith('.cube');
   const limit = lut ? MAX_CUBE_BYTES : MAX_CODE_BYTES;
   if (lut) {
@@ -84,6 +84,13 @@ export type SketchFiles = {
   readonly writeQueue: Map<string, Promise<void>>;
   /** G3-8: own writes started per file (a check compares it before and after its read). */
   readonly writes: Map<string, number>;
+  /** G5P3a: told of every own write once it is on disk (folder-watch.ts). */
+  readonly written: Set<(name: string, file: string, text: string) => void>;
+  /**
+   * G5P3a: told when an OS watch was opened or closed. On macOS all of them share one event stream
+   * that is started again each time, and what happens meanwhile is lost (folder-watch.ts looks again).
+   */
+  readonly rewatched: Set<() => void>;
   tmpSeq: number;
   readonly root: string;
   readonly debounceMs: number;
@@ -95,6 +102,8 @@ export function createSketchFiles(root: string, debounceMs = 100): SketchFiles {
     watchers: new Map<string, WatchEntry>(),
     writeQueue: new Map<string, Promise<void>>(),
     writes: new Map<string, number>(),
+    written: new Set(),
+    rewatched: new Set(),
     tmpSeq: 0,
     root,
     debounceMs,
@@ -144,8 +153,7 @@ export async function loadSketchFiles(
     if (name === 'default' && file === SKETCH_FILE) text = DEFAULT_ACCELERATION;
     else if (fallback !== undefined) text = fallback;
     else throw e;
-    await writeAtomicSketchFiles(self, name, file, text);
-    self.lastKnown.set(key, text); // an own write
+    await saveSketchFiles(self, name, text, file); // an own write
     return text;
   }
   const entry = self.watchers.get(key);
@@ -193,6 +201,7 @@ export function saveSketchFiles(
       await writeAtomicSketchFiles(self, name, file, text);
       // Only after the rename: the watcher echo of this write is then recognised.
       self.lastKnown.set(key, text);
+      for (const f of self.written) f(name, file, text);
     });
   self.writeQueue.set(key, run);
   void run.then(
@@ -265,6 +274,7 @@ export async function watchSketchFiles(
       }),
     };
     self.watchers.set(key, created);
+    for (const f of self.rewatched) f();
     if (self.lastKnown.has(key)) scheduleCheckSketchFiles(self, created, name, file);
     entry = created;
   }
@@ -312,6 +322,7 @@ function unwatchSketchFiles(self: SketchFiles, key: string): void {
   clearTimeout(entry.timer);
   entry.watcher.close();
   self.watchers.delete(key);
+  for (const f of self.rewatched) f();
 }
 
 export function disposeSketchFiles(self: SketchFiles): void {

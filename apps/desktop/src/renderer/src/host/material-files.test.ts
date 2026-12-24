@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MaterialDeclaration } from '@render-riff/scene';
 import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
 import type { CompileRequest, CompileResponse } from '../../../shared/compiler-protocol';
-import type { SketchApi } from '../../../shared/preload-api';
+import type { FolderWatchHandlers, SketchApi } from '../../../shared/preload-api';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import {
   applyMaterial,
@@ -14,6 +14,7 @@ import {
   pendingMaterials,
   statsMaterials,
   syncMaterials,
+  watchMaterials,
 } from './material-files';
 
 const DECLARED = /params: (\w+)=([\d.]+)/;
@@ -93,6 +94,7 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
   const applied = new Map(Object.entries(o.restored ?? {}));
   const user = new Set<string>();
   let clock = 0;
+  let watching: FolderWatchHandlers | undefined;
   let restored!: () => void;
   const ready = new Promise<void>((r) => (restored = r));
   if (!o.restored) restored();
@@ -107,6 +109,11 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     functionFiles: async () => ({}),
     save: async () => {},
     onExternalChange: () => () => {},
+    watchFolder: (folder, on) => {
+      expect(folder).toBe('materials');
+      watching = on;
+      return () => (watching = undefined);
+    },
   };
   const m = createMaterials({
     device: () => gpu.device,
@@ -151,6 +158,15 @@ function setup(files: Record<string, string>, o: { restored?: Record<string, str
     change: (file: string, text: string) => {
       disk.set(file, text);
       return changedMaterialFile(m, file, text);
+    },
+    watching: () => watching,
+    add: (file: string, text: string) => {
+      disk.set(file, text);
+      watching!.onChange({ folder: 'materials', file, kind: 'added', text });
+    },
+    remove: (file: string) => {
+      disk.delete(file);
+      watching!.onChange({ folder: 'materials', file, kind: 'removed' });
     },
     messages: (id: string) => (diags.get(id) ?? []).map((x) => x.message),
   };
@@ -437,5 +453,149 @@ describe('material files (M2b)', () => {
       ['materials/a.material.json', 'cannot load: sketch: too many watched files (max 64)'],
     ]);
     expect(t.of('b').values).toEqual({ metallic: 1 });
+  });
+});
+
+const GONE = 'the file is gone: its last version is used until it comes back';
+
+describe('the watch of materials/ (G5P3a)', () => {
+  const watched = async (files: Record<string, string>, ids: string[]) => {
+    const t = setup(files);
+    watchMaterials(t.m);
+    t.watching()!.onFiles([]);
+    syncMaterials(t.m, ids);
+    await t.settle();
+    return t;
+  };
+
+  it('reads no file before the folder is watched (an edit in between would be lost)', async () => {
+    const t = setup({ 'a.material.json': json('a') });
+    const end = watchMaterials(t.m);
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.loads).toEqual([]);
+    expect(pendingMaterials(t.m, ['a'])).toEqual(['a.material.json']);
+    t.watching()!.onFiles([]);
+    await t.settle();
+    expect(t.loads).toEqual(['a.material.json']);
+    end();
+    expect(t.watching()).toBeUndefined();
+  });
+
+  it('a folder that cannot be watched is still read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = setup({ 'a.material.json': json('a', { values: { metallic: 1 } }) });
+    watchMaterials(t.m);
+    t.watching()!.onError!('too many');
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.of('a').values).toEqual({ metallic: 1 });
+    expect(warn).toHaveBeenCalledWith('[material] materials/ is not watched: too many');
+    warn.mockRestore();
+  });
+
+  it('a missing material, its missing shader and a missing default are picked up when created', async () => {
+    const t = await watched({}, ['a', 'default']);
+    expect(t.messages('materials/a.material.json')).toHaveLength(1);
+    t.add('unused.material.json', json('unused'));
+    t.add('a.material.json', json('a', { shader: 's.glsl' }));
+    await t.settle();
+    expect(t.messages('materials/a.material.json')).toEqual([]);
+    expect(t.messages('material.s')).toEqual(['cannot load materials/s.glsl: no such file']);
+    t.add('s.glsl', STRIPES);
+    t.add('default.material.json', json('default', { values: { roughness: 0.9 } }));
+    await t.settle();
+    expect(t.of('a').values?.user?.get('width')).toBe(0.5);
+    expect(t.messages('material.s')).toEqual([]);
+    expect(t.of('default').values).toEqual({ roughness: 0.9 });
+    expect(statsMaterials(t.m).materials.map((m) => m.id)).toEqual(['a', 'default']);
+  });
+
+  it('a deleted material keeps its last version with one diagnostic, until it comes back', async () => {
+    const t = await watched({ 'a.material.json': json('a', { values: { metallic: 1 } }) }, ['a']);
+    t.remove('a.material.json');
+    await t.settle();
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.of('a').values).toEqual({ metallic: 1 });
+    expect(t.log).toEqual([['materials/a.material.json', GONE]]);
+    // used anew: read again, still gone, the same words
+    syncMaterials(t.m, []);
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.log).toHaveLength(1);
+    t.add('a.material.json', json('a', { values: { metallic: 0.5 } }));
+    await t.settle();
+    expect(t.of('a').values).toEqual({ metallic: 0.5 });
+    expect(t.messages('materials/a.material.json')).toEqual([]);
+  });
+
+  it('default: silent while the built-in look is drawn, reported when its last version is', async () => {
+    const t = await watched({ 'default.material.json': '{' }, ['default']);
+    t.remove('default.material.json');
+    await t.settle();
+    expect(t.messages('materials/default.material.json')).toEqual([]);
+    expect(t.of('default').values).toBeNull();
+    t.add('default.material.json', json('default', { values: { metallic: 1 } }));
+    await t.settle();
+    t.remove('default.material.json');
+    await t.settle();
+    expect(t.of('default').values).toEqual({ metallic: 1 });
+    expect(t.messages('materials/default.material.json')).toEqual([GONE]);
+  });
+
+  it('a deleted shader keeps its pipeline with one diagnostic; the same file back clears it', async () => {
+    const t = await watched(
+      { 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES },
+      ['a'],
+    );
+    const pipeline = t.m.source.pipeline('s.glsl', t.gpu.device!);
+    t.remove('s.glsl');
+    await t.settle();
+    expect(t.m.source.pipeline('s.glsl', t.gpu.device!)).toBe(pipeline);
+    expect(t.of('a').values?.user?.get('width')).toBe(0.5);
+    expect(t.log).toEqual([['material.s', GONE]]);
+    t.add('s.glsl', STRIPES);
+    await t.settle();
+    expect(t.messages('material.s')).toEqual([]);
+    expect(statsMaterials(t.m).builds).toBe(1);
+    // deleted again: said again; an apply from the editor then owns the text
+    t.remove('s.glsl');
+    await t.settle();
+    expect(t.log).toHaveLength(2);
+    void applyMaterial(t.m, 'material.s', STRIPES);
+    await t.settle();
+    expect(t.messages('material.s')).toEqual([]);
+  });
+
+  it('deleted while its edit compiles: the diagnostic stays after the result', async () => {
+    const t = await watched(
+      { 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES },
+      ['a'],
+    );
+    t.change('s.glsl', '// params: width=0.7');
+    t.remove('s.glsl');
+    await t.settle();
+    expect(t.of('a').values?.user?.get('width')).toBe(0.7);
+    expect(t.messages('material.s')).toEqual([GONE]);
+  });
+
+  it('a renamed shader: the diagnostic of the old name goes when the material names the new one', async () => {
+    const t = await watched(
+      { 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES },
+      ['a'],
+    );
+    t.remove('s.glsl');
+    t.add('t.glsl', STRIPES);
+    await t.settle();
+    expect(t.messages('material.s')).toEqual([GONE]);
+    t.change('a.material.json', json('a', { shader: 't.glsl' }));
+    await t.settle();
+    expect(t.of('a').shader).toBe('t.glsl');
+    expect(t.messages('material.s')).toEqual([]);
+    // named again while it is gone: reported as a missing file
+    t.change('a.material.json', json('a', { shader: 's.glsl' }));
+    await t.settle();
+    expect(t.messages('material.s')).toEqual(['cannot load materials/s.glsl: no such file']);
   });
 });

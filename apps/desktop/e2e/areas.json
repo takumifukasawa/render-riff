@@ -307,6 +307,7 @@
         "packages/render-graph/src/standard/{lighting,lights,ambient,brdf,sdf,shadow,shadow-fit}.ts",
         "apps/desktop/src/renderer/src/stage3/scene/{lighting-params,scene-lights,sdf-objects,sdf-params,shadow-params}.ts",
         "apps/desktop/src/renderer/src/host/{sdf-maps,file-slots,material-files}.ts",
+        "apps/desktop/src/main/folder-watch.ts",
         "apps/desktop/src/renderer/src/host/gbuffer-probe.ts"
       ],
       "specs": [
@@ -533,6 +534,7 @@
         "apps/desktop/src/renderer/src/projects/**",
         "apps/desktop/src/main/project*.ts",
         "apps/desktop/src/main/sketch-*.ts",
+        "apps/desktop/src/main/folder-watch.ts",
         "apps/desktop/src/main/folder-browse.ts",
         "apps/desktop/src/main/last-good*.ts",
         "apps/desktop/src/main/api/project-handlers.ts",

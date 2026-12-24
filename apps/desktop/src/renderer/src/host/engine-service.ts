@@ -63,7 +63,6 @@ import { createUserFragment } from '@render-riff/render-graph/standard';
 import { buildSurfacePipeline } from '../stage3/scene/mesh-pass';
 import {
   isSdfMapFile,
-  MATERIALS_DIR,
   sceneMaterialIds,
   sdfMapFiles,
   type OverridePatch,
@@ -87,7 +86,6 @@ import {
 import type { FileSlotsDeps } from './file-slots';
 import {
   applyMaterial,
-  changedMaterialFile,
   createMaterials,
   disposeMaterials,
   frameMaterials,
@@ -95,6 +93,7 @@ import {
   pendingMaterials,
   statsMaterials,
   syncMaterials,
+  watchMaterials,
   type MaterialsStats,
 } from './material-files';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
@@ -657,11 +656,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
       })
     : null;
-  const unwatchMaterials =
-    materials &&
-    d.sketch?.onExternalChange((c) => {
-      if (c.name === MATERIALS_DIR && c.file) changedMaterialFile(materials, c.file, c.text);
-    });
+  const unwatchMaterials = materials && watchMaterials(materials);
   const usedMaterials = () =>
     sceneMaterialIds([...ctx.sceneMirror.scene.entities, ...ctx.sceneMirror.runtime.entities]);
   let slotsScanned = -1;
