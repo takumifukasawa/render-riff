@@ -17,6 +17,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { ColorField as VerniaColorField, type DragEnd } from 'vernia-ui';
 import { addEscapeClaim } from './escape-claims';
+import { stopImeKey } from './ime-key';
 
 /** `#rgb` / `#rrggbb` (with or without `#`) as lower-case `#rrggbb`; anything else = null. */
 export function parseHexColor(text: string): string | null {
@@ -77,6 +78,7 @@ export function ColorField(p: ColorFieldProps) {
     <span
       ref={ref}
       className="rr-color-field"
+      onKeyDownCapture={stopImeKey}
       onKeyDown={(e) => {
         // the swatch keeps focus after a click, outside the popover: hand its Escape to the popover
         if (e.key !== 'Escape' || e.defaultPrevented) return;

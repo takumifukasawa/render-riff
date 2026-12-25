@@ -245,6 +245,38 @@ describe('dispatchKey', () => {
     expect(runs).toEqual([]);
   });
 
+  it('SH2: Ctrl+P / Ctrl+O go to the palette, and on macOS to the code editor, while focused', () => {
+    // only `closest` is asked of the focused element
+    const at = (sel: string | null) =>
+      ({ closest: (s: string) => (s === sel ? {} : null) }) as unknown as Element;
+    const palette = at('[data-slot="palette"]');
+    const code = at('.cm-editor');
+    const elsewhere = at(null);
+    for (const [k, id] of [
+      ['p', 'play.toggle'],
+      ['o', 'project.open'],
+    ] as const) {
+      const run = (m: string, plat: Platform, focus: Element, repeat = false) => {
+        const e = { ...ev(k, m), repeat };
+        const ran = dispatchKey(recorder().reg, entries('editor'), e, plat, focus);
+        expect(e.preventDefault).toHaveBeenCalledTimes(ran === null ? 0 : 1);
+        return ran;
+      };
+      for (const plat of PLATFORMS) {
+        expect(run('C', plat, palette)).toBeNull();
+        expect(run('C', plat, palette, true)).toBeNull(); // held: the palette repeats, not consumed
+        expect(run('M', plat, palette)).toBe(id);
+        expect(run('C', plat, elsewhere)).toBe(id);
+        expect(run('M', plat, code)).toBe(id);
+      }
+      expect(run('C', 'mac', code)).toBeNull();
+      expect(run('C', 'other', code)).toBe(id);
+    }
+    // the other rows do not change: Ctrl+Shift+P is a panic key everywhere
+    const e = ev('P', 'CS', 'KeyP');
+    expect(dispatchKey(recorder().reg, entries('editor'), e, 'mac', code)).toBe('panic.bypass');
+  });
+
   it('attachKeymap listens in the capture phase and detaches', () => {
     const add = vi.fn();
     const remove = vi.fn();

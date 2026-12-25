@@ -184,6 +184,11 @@ describe('FolderPicker (UI04)', () => {
     expect(q('[role="dialog"] h2').textContent).toBe('New Project');
     await click(q('[data-testid="folder-picker-new-folder"]'));
     const name = q<HTMLInputElement>('[data-testid="folder-picker-new-name"]');
+    // SH2: Enter / Escape of an IME conversion neither create the folder nor close the field
+    await type(name, 'にほん');
+    for (const k of ['Enter', 'Escape']) await key(name, k, { isComposing: true });
+    expect(create).not.toHaveBeenCalled();
+    expect(name.isConnected).toBe(true);
     await type(name, 'dup');
     await key(name, 'Enter');
     await flush();

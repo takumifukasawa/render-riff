@@ -7,6 +7,9 @@
  * scroller by itself. So the keeper records, while the host is shown, the last focused element in
  * it and each scrolled element's offset, and puts both back when the host is shown again.
  *
+ * SH2: a scroller marked `data-follow-end` (a log that stands at its newest line) goes to its end
+ * instead: its content may have grown while the host was hidden.
+ *
  * Focus is given back only when nothing else has it (the document body) and the user did not move
  * it away since: a focus outside the host clears the record, and so does a blur to the body while
  * the host and the element stay in the document (a click on empty space). A blur caused by the move
@@ -21,6 +24,9 @@ export type ViewKeeper = {
   focused: HTMLElement | null;
   dispose: () => void;
 };
+
+/** On a scroll container while it follows its end. */
+export const FOLLOW_END = 'data-follow-end';
 
 const shownNow = (el: HTMLElement): boolean => el.isConnected && el.getClientRects().length > 0;
 
@@ -82,9 +88,11 @@ export function restoreViewKeeper(self: ViewKeeper): void {
       self.scroll.delete(el);
       continue;
     }
+    if (el.hasAttribute(FOLLOW_END)) continue;
     if (el.scrollTop !== o.top) el.scrollTop = o.top;
     if (el.scrollLeft !== o.left) el.scrollLeft = o.left;
   }
+  for (const el of host.querySelectorAll(`[${FOLLOW_END}]`)) el.scrollTop = el.scrollHeight;
   const f = self.focused;
   const nobody = document.activeElement === null || document.activeElement === document.body;
   if (f && nobody && f.isConnected && host.contains(f)) f.focus({ preventScroll: true });

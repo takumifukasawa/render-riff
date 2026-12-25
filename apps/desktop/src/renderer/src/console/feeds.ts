@@ -166,7 +166,8 @@ export function createReseedWatch(): ReseedWatch {
  * R416: a warn line when particles were re-seeded since the last tick (the free particles'
  * readback hits, a VFX lane's `reseeded` counter grew), rate-limited to one per
  * RESEED_CONSOLE_MS. Re-seeds inside the window are folded into the next line's names only if
- * they recur after it. A lane counter that went down (the lane was recreated) is a new baseline.
+ * they recur after it. A counter that went down (the output page was reloaded, the lane was
+ * recreated) is a new baseline.
  */
 export function reseedEntry(
   w: ReseedWatch,
@@ -176,7 +177,7 @@ export function reseedEntry(
 ): ConsoleEntry | null {
   const grew: string[] = [];
   if (free > w.free) grew.push('free particles');
-  w.free = Math.max(w.free, free);
+  w.free = free;
   for (const l of lanes) {
     if (l.reseeded === null) continue;
     if (l.reseeded > (w.lanes.get(l.id) ?? 0)) grew.push(l.id);

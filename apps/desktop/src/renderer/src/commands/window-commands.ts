@@ -34,6 +34,17 @@ type KeyEventLike = Parameters<typeof matchChord>[1] & {
 };
 
 /**
+ * SH2: whether a `ctrlForText` row leaves this key to the focused element: Ctrl without Cmd, in the
+ * command palette (Ctrl+N / Ctrl+P move its row), or on macOS in the code editor (CodeMirror's
+ * emacs-style keys). On Windows and Linux Ctrl is `Mod`, so there the code editor does not keep it.
+ */
+function ctrlKeyIsForPage(e: KeyEventLike, platform: Platform, focus: Element | null): boolean {
+  if (!e.ctrlKey || e.metaKey || !focus) return false;
+  if (focus.closest('[data-slot="palette"]')) return true;
+  return platform === 'mac' && focus.closest('.cm-editor') !== null;
+}
+
+/**
  * Runs the first enabled command whose chord matches; then preventDefault + stopPropagation (the
  * key is consumed: CodeMirror and the page do not see it). `when: 'editorFocus'` rows are skipped
  * (CodeMirror binds them). Returns the command id that ran, or null.
@@ -47,9 +58,11 @@ export function dispatchKey(
   entries: readonly { entry: KeymapEntry; chord: Chord }[],
   e: KeyEventLike,
   platform: Platform,
+  focus: Element | null = typeof document === 'undefined' ? null : document.activeElement,
 ): string | null {
   for (const { entry, chord } of entries) {
     if (entry.when || !matchChord(chord, e, platform)) continue;
+    if (entry.ctrlForText && ctrlKeyIsForPage(e, platform, focus)) continue;
     if (e.repeat) {
       if (!isEnabledCommand(reg, entry.command, entry.args)) continue;
       e.preventDefault();

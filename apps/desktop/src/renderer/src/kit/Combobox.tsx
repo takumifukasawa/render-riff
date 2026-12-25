@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { comboboxKeyAction, comboboxMatches, type ComboboxOption } from './combobox-model';
 import { rectOf, useOutsidePress, usePopupPosition } from './use-popup';
 import type { Rect } from './position';
+import { stopImeKey } from './ime-key';
 
 export type ComboboxProps = {
   /** The committed value (the field shows it until the user types). */
@@ -69,6 +70,7 @@ export const Combobox = forwardRef<HTMLInputElement | null, ComboboxProps>(
     useOutsidePress([input, list], () => open && close(), open);
 
     const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+      if (stopImeKey(e)) return;
       const a = comboboxKeyAction(listOpen, e.key, active, shown.length);
       if (!a) return;
       // Escape with the list closed puts the value back and is left to the container (a popover

@@ -236,6 +236,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Fixed
 
+- Keys (SH2): Ctrl+P moves the selection up in the command palette, and on macOS Ctrl+P / Ctrl+O are the code editor's own keys (line up, split line) while it has the focus; before, they toggled Play and opened a project.
+- Japanese and other IME input (SH2): Enter that confirms a conversion and Escape that cancels it no longer finish a rename, create a folder, commit a field or close a dialog.
+- Console (SH2): a Console that follows the newest line still does after its tab was hidden.
+- Console (SH2): after the output window reloads, the warning about re-seeded free particles comes again with the first new one.
 - Editing a post pass or VFX file while a timeline drives one of its params (M3a): the picture no longer shows the file's value for a frame.
 - Mesh materials (M2F): a mesh whose `material` changes to one that is not loaded yet (chosen in the Inspector or with `scene.apply`, or a renamed `materials/<id>.material.json`) keeps the look it had until the new file is read and its shader compiled; before, it was drawn with the built-in look for some frames. A material that is missing or does not compile still shows the built-in look.
 - `materials/` (M2F): a `.glsl` / `.json` file whose name is not allowed gets a diagnostic that says the rule, as in `post/`; New Shader in `materials/` writes a `surface()` text instead of an SDF map.

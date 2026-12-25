@@ -191,6 +191,11 @@ describe('console feed entries (U04)', () => {
     expect(reseedEntry(w, 10, lanes({ trails: 8 }), 200 + RESEED_CONSOLE_MS + 10)?.message).toMatch(
       /: free particles —/,
     );
+    // SH2: the output page reloaded (the engine counts from 0 again): its first re-seed is new
+    const w1 = createReseedWatch();
+    reseedEntry(w1, 5, [], 0);
+    expect(reseedEntry(w1, 0, [], RESEED_CONSOLE_MS * 3)).toBeNull();
+    expect(reseedEntry(w1, 1, [], RESEED_CONSOLE_MS * 4)?.message).toMatch(/free particles/);
     // a lane recreated (counter back to 0) is not a re-seed; its next growth is
     const w2 = createReseedWatch();
     reseedEntry(w2, 0, lanes({ voxels: 4 }), 0);

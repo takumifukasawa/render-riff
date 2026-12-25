@@ -339,6 +339,7 @@ describe('SC03 attach (Game view element)', () => {
     const e = { key: 'j', metaKey: false, ctrlKey: false, altKey: false, target: null };
     expect(keymapKeyOf(e, true)).toBe('j');
     expect(keymapKeyOf({ ...e, isComposing: true }, true)).toBeNull();
+    expect(keymapKeyOf({ ...e, keyCode: 229 }, true)).toBeNull();
   });
 
   it('RC02 CC5: the summary follows the keymap', () => {

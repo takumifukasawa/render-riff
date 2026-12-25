@@ -53,6 +53,31 @@ test('Cmd/Ctrl+K opens the palette from the code editor; Escape closes it and re
   await expect(editor.locator('.cm-content')).toBeFocused();
 });
 
+test('SH2: Ctrl+N / Ctrl+P move the row in the palette; on macOS Ctrl+P moves the cursor in the code', async ({
+  hook,
+}) => {
+  const { editor } = hook;
+  const playState = () => editor.evaluate(() => window.__renderRiffPlay!.state());
+  const active = () => input(editor).getAttribute('aria-activedescendant');
+  const before = await playState();
+  await focusCode(editor);
+  await openPalette(editor);
+  await editor.keyboard.press('Control+n');
+  await expect.poll(active).toBe('palette-row-1');
+  await editor.keyboard.press('Control+p');
+  await expect.poll(active).toBe('palette-row-0');
+  await editor.keyboard.press('Escape');
+  await expect(editor.locator('.cm-content')).toBeFocused();
+  if (process.platform === 'darwin') {
+    await editor.keyboard.press('Meta+ArrowDown'); // the end of the text
+    const line = () => editor.locator('.cm-activeLine').evaluate((el) => el.nextSibling === null);
+    await expect.poll(line).toBe(true);
+    await editor.keyboard.press('Control+p');
+    await expect.poll(line).toBe(false);
+  }
+  expect(await playState()).toEqual(before);
+});
+
 test('a command runs by name with its argument and the focus is back in the editor', async ({
   hook,
 }) => {

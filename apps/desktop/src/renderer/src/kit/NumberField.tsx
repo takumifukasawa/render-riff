@@ -14,6 +14,7 @@ import { NumberField as VnNumberField, stepSize, tidy, type DragEnd } from 'vern
 import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { addEscapeClaim } from './escape-claims';
 import { Tooltip } from './Tooltip';
+import { stopImeKey } from './ime-key';
 
 export type NumberFieldProps = {
   value: number;
@@ -107,7 +108,10 @@ export function NumberField(p: NumberFieldProps) {
         resetting.current = false;
         touched();
       }}
-      onKeyDownCapture={(e) => (resetting.current = e.key === 'Backspace' || e.key === 'Delete')}
+      onKeyDownCapture={(e) => {
+        if (stopImeKey(e)) return;
+        resetting.current = e.key === 'Backspace' || e.key === 'Delete';
+      }}
       onKeyDown={() => {
         resetting.current = false;
         touched();
