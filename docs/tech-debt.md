@@ -5,6 +5,10 @@
 
 Entries below use one heading per item (date + title).
 
+## 2026-12-25 Scene editing: two open product decisions (SC1)
+- Open: Keep after Stop on a value that a timeline drives keeps nothing and says nothing (`apps/desktop/src/renderer/src/inspector/EntityRows.tsx` `KeepButton`, `apps/desktop/src/renderer/src/play/play-boot.ts`): only the scripts' values are passed on. To decide: disable Keep on such a row with the reason, or write the held value.
+- Undecided: an entity dropped under a moved, rotated or scaled parent keeps its local transform, so it jumps in the world (`apps/desktop/src/renderer/src/scene/scene-tree.ts` `moveOp`). To decide: keep the local transform (now), or keep the world pose (a `set transform` in the same undo step).
+
 ## 2026-12-25 Pre-push review, documents: what is left open (read in the code, not reproduced)
 Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, RQ1, MS1), except the first one here.
 - No `requestSingleInstanceLock()`: two running apps can open the same project (Windows: a second double-click; macOS: `open -n`). Since SV1 / MS1 the second save of a scene or effect file is asked about or refused; `ui-layout.json`, last-good and the project state in userData are still written by both.

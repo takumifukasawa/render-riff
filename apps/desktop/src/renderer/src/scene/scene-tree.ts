@@ -21,6 +21,7 @@ import {
   type SceneRegistry,
 } from '@render-riff/scene';
 import { appSceneRegistry } from './app-registry';
+import { copyEntity } from './entity-refs';
 
 export {
   DEFAULT_CUBE_COLOR,
@@ -169,7 +170,9 @@ export const sdfEntity = (id: string, name: string, parent: string | null): Enti
 
 /**
  * The `add` op that duplicates `id` with its subtree: every entity gets a fresh id (`newId`),
- * parents inside the copy are remapped, the copy's root keeps the original's parent and is named
+ * parents and entity references (SC1, entity-refs.ts: Follow / Orbit targets, script `ref` props, a
+ * camera's Live, Timeline Director bindings) inside the copy are remapped, those to entities outside
+ * it stay, the copy's root keeps the original's parent and is named
  * uniquely among its siblings ("Cube" -> "Cube 1"). The copy is inserted right after the original
  * in the entity list, so it is the original's next sibling. Returns the op and the copy's root id.
  */
@@ -177,6 +180,7 @@ export function duplicateOp(
   scene: Scene,
   id: string,
   newId: (taken: (id: string) => boolean) => string,
+  registry: SceneRegistry = appSceneRegistry,
 ): { op: Extract<SceneOp, { op: 'add' }>; root: string } | null {
   const from = scene.entities.findIndex((e) => e.id === id);
   if (from < 0) return null;
@@ -196,9 +200,7 @@ export function duplicateOp(
   const copies: Entity[] = [];
   // the root first, then the rest in list order (their sibling order is kept)
   for (const e of [original, ...scene.entities.filter((x) => inside.has(x.id) && x.id !== id)]) {
-    const c = structuredClone(e);
-    c.id = map.get(e.id)!;
-    c.parent = e.id === id ? e.parent : map.get(e.parent!)!;
+    const c = copyEntity(e, map, registry);
     if (e.id === id) c.name = uniqueName(nameBase(e.name), siblingNames);
     copies.push(c);
   }

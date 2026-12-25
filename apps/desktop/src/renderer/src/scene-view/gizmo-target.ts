@@ -49,9 +49,12 @@ const meshShape = (e: Entity): string | null =>
 /**
  * The box an entity is drawn in, as unit cube (-0.5..0.5) x matrix: a mesh = its world matrix
  * (as the mesh pass draws it; a plane = a thin box around it); an SDF object (R412) = its proxy box, world x scale(2 x half
- * extents) (as the SDF pass marches it; not drawn when `enabled: false` = no box). Else null.
+ * extents) (as the SDF pass marches it). Switched off (`enabled: false`) = not drawn = null (SC1: a
+ * mesh too, so a click goes through it). Else null.
  */
 export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
+  const data = primaryData(e);
+  if (!data || !componentEnabled(data)) return null;
   const shape = meshShape(e);
   if (shape === 'plane') {
     const thin: Mat4 = new Float32Array(world);
@@ -60,7 +63,7 @@ export function boundsOf(e: Entity, world: Mat4): Mat4 | null {
   }
   if (shape) return world;
   const sdf = primaryData(e, 'sdf');
-  if (!sdf || !componentEnabled(sdf)) return null;
+  if (!sdf) return null;
   const out: Mat4 = new Float32Array(world);
   for (let c = 0; c < 3; c++)
     for (let r = 0; r < 4; r++) out[c * 4 + r] = world[c * 4 + r]! * 2 * sdf.size[c]!;

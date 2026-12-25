@@ -279,6 +279,51 @@ describe('pilot (G401)', () => {
     vi.useRealTimers();
   });
 
+  it('SC1: a new fov (the inspector, undo) moves the lens of the view; the same fov sends nothing', () => {
+    const { store, sent, pilot } = setup();
+    startPilot(pilot, 'vc');
+    const n = sent.length;
+    const fov = rolePathOf(
+      store.doc.scene.entities.find((e) => e.id === 'vc')!,
+      'fov',
+    );
+    setEntityValue(store, 'vc', fov, 90);
+    scenePilot(pilot);
+    expect(sent.slice(n)).toMatchObject([{ kind: 'look', eye: [0, 1, 4], fovYDeg: 90 }]);
+    scenePilot(pilot);
+    expect(sent.length).toBe(n + 1);
+    undoEditorScene(store);
+    scenePilot(pilot);
+    expect(sent.slice(n + 1)).toMatchObject([{ kind: 'look', fovYDeg: 50 }]);
+    vi.useRealTimers();
+  });
+
+  it.each([[[-1, 1, 1]], [[1, -1, 1]], [[1, 1, -1]]] as [V3][])(
+    'SC1: under a parent mirrored by scale %j, Pilot and Align to View point where the view does',
+    (s) => {
+      const { store, pilot } = setup();
+      setEntityValue(store, 'p', ['transform', 's'], s);
+      const look = () => actorLook(sceneWorlds(store.doc.scene, store.doc.runtime).get('child')!)!;
+      const cam = camAt([1, 2, 3], [-2, 1, -1]);
+      const want = actorLook(lookAtCameraToWorld([1, 2, 3], [-2, 1, -1]))!;
+      const same = () => {
+        for (const key of ['eye', 'forward', 'up'] as const)
+          look()[key].forEach((v, i) => expect(v).toBeCloseTo(want[key][i]!, 5));
+      };
+      startPilot(pilot, 'child');
+      navPilot(pilot, 'press');
+      framePilot(pilot, cam);
+      navPilot(pilot, 'release');
+      framePilot(pilot, cam);
+      same();
+      stopPilot(pilot);
+      undoEditorScene(store);
+      expect(alignToView(store, appSceneRegistry, 'child', cam)).toBe(true);
+      same();
+      vi.useRealTimers();
+    },
+  );
+
   it('Align to View: the actor takes the Scene view camera pose (scale kept), one undo step', () => {
     const { store } = setup();
     const undo0 = store.doc.undo.length;

@@ -6,12 +6,19 @@ import {
   applySceneOp,
   buildIndex,
   DEFAULT_ENTITY_IDS,
+  defineComponent,
   entitiesProblem,
+  Entity,
+  prop,
+  registerComponentType,
+  toComponentTypeDef,
   traverse,
-  type Entity,
+  unregisterComponentType,
+  type JsonObject,
   type Scene,
 } from '@render-riff/scene';
 import { quatToEulerDeg, eulerDegToQuat } from '@render-riff/scene';
+import { appSceneRegistry } from './app-registry';
 import {
   cubeEntity,
   duplicateOp,
@@ -198,6 +205,60 @@ describe('duplicateOp', () => {
     const d = duplicateOp(s3, 'n0', fresh)!;
     expect(d.op.entities.map((x) => x.id)).toEqual(['n2', 'n3']);
     expect(duplicateOp(s3, 'nope', fresh)).toBeNull();
+  });
+
+  // SC1: a copied rig works on its own; `out` is outside the copied subtree
+  const withData = (x: Entity, type: string, data: JsonObject): Entity => ({
+    ...x,
+    components: [...x.components, { id: type, type, data }],
+  });
+  /** `rig` > `tgt`, `h` (holder of one more component), and `out`. */
+  const rig = (type: string, data: JsonObject) =>
+    scene(e('rig'), e('tgt', 'rig'), withData(e('h', 'rig'), type, data), e('out'));
+  const copiedData = (s0: Scene, id = 'rig') => {
+    k = 0;
+    const before = structuredClone(s0);
+    const d = duplicateOp(s0, id, fresh)!;
+    expect(s0).toEqual(before); // the original keeps its own references
+    return d.op.entities.at(-1)!.components.at(-1)!.data;
+  };
+
+  it.each([
+    ['follow', 'target'],
+    ['orbit', 'target'],
+    ['camera', 'live'],
+    ['output', 'camera'],
+  ])('%s.%s: into the copied subtree = the copy, outside = unchanged, null stays', (type, key) => {
+    // the copy is n0 (rig) > n1 (tgt), n2 (h)
+    expect(copiedData(rig(type, { [key]: 'tgt' }))).toEqual({ [key]: 'n1' });
+    expect(copiedData(rig(type, { [key]: 'h' }))).toEqual({ [key]: 'n2' });
+    expect(copiedData(rig(type, { [key]: 'out' }))).toEqual({ [key]: 'out' });
+    expect(copiedData(rig(type, { [key]: null }))).toEqual({ [key]: null });
+    // only the holder is copied: its target is outside the copy
+    expect(copiedData(rig(type, { [key]: 'tgt' }), 'h')).toEqual({ [key]: 'tgt' });
+  });
+
+  it('ref props by the registered schema; an id in another prop or an unknown type stays', () => {
+    const def = defineComponent({
+      id: 'sc1Script',
+      props: { aim: prop.ref(Entity), other: prop.ref(Entity), note: prop.string() },
+    });
+    registerComponentType(appSceneRegistry, toComponentTypeDef(def, { owner: 'project' }));
+    try {
+      const data = { aim: 'tgt', other: 'out', note: 'tgt', stray: 'tgt' };
+      expect(copiedData(rig('sc1Script', data))).toEqual({ ...data, aim: 'n1' });
+      expect(copiedData(rig('sc1Unknown', { target: 'tgt' }))).toEqual({ target: 'tgt' });
+    } finally {
+      unregisterComponentType(appSceneRegistry, 'sc1Script');
+    }
+  });
+
+  it('Timeline Director bindings: the entity ids, not the binding names or the timeline', () => {
+    const data = { timeline: 'tgt', bindings: { tgt: 'tgt', Lamp: 'out' }, wrap: 'hold' };
+    expect(copiedData(rig('timelineDirector', data))).toEqual({
+      ...data,
+      bindings: { tgt: 'n1', Lamp: 'out' },
+    });
   });
 });
 

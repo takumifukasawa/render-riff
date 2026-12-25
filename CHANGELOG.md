@@ -6,6 +6,11 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Duplicate (SC1): references inside the copied subtree point to the copy: Follow / Orbit targets, script `ref` props, a camera's Live and the Timeline Director's bindings. Before, the copy kept pointing to the original's entities. References to entities outside the subtree stay.
+- Scene view, fix (SC1): a click goes through a mesh that is switched off; it was selected although it is not drawn. Its selection box is gone too.
+- Scene view, fix (SC1): the rotate rings, Pilot and Align to View turn a child of a mirrored parent (a negative scale) the right way.
+- Pilot, fix (SC1): a new FOV of the piloted camera shows in the Scene view at once; before, only after the camera moved.
+- Rename, fix (SC1): F2 in the Scene view brings the Hierarchy forward and opens the collapsed parents of the entity, so the name field is there; before, it opened later, when the parent was expanded.
 - Renaming an effect file `vfx/<id>.vfx.json` in the Project panel (DA1): the `id` in the file and every scene that names the effect follow; before, the scenes kept the old name and the file no longer loaded. Refused with the reason: a name that does not load, the free particles' `freeParticles.vfx.json`, and a rename while a MIDI slot or a timeline track names a param by the effect (`vfx.<effect>.*`) where no entity has that id: set it to `vfx.<entity id>.*` first.
 - Scene files (DA1): a scene file made by a newer RenderRiff is left as it is: the editor shows a substitute scene with an error and does not save. Before, it was replaced after a `.bad` copy. An older file whose copy `<name>.scene.json.v<n>` cannot be made is not saved over either.
 - Creating a timeline, material, post or effect file on a disk without hard links, such as exFAT (DA1): works now; an existing file is still never replaced.

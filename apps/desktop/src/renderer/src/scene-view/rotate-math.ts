@@ -305,7 +305,23 @@ export function quatNormalize(q: readonly number[]): Quat {
   return [q[0]! / l, q[1]! / l, q[2]! / l, q[3]! / l];
 }
 
-/** The rotation of a world matrix (columns normalised: scale removed), w >= 0. */
+/**
+ * SC1: the matrix mirrors (an odd number of negative scales: negative determinant). It is not a
+ * rotation then, so `quatFromMatrix` must get it with one or three columns negated (`negateColumns`).
+ */
+export function isMirrored(m: M4): boolean {
+  const col = (k: number): V3 => [m[k * 4]!, m[k * 4 + 1]!, m[k * 4 + 2]!];
+  return dot(cross(col(0), col(1)), col(2)) < 0;
+}
+
+/** A copy of `m` with the first `n` of its axis columns (x, y, z) negated. */
+export function negateColumns(m: M4, n: 1 | 3): Float64Array {
+  const out = Float64Array.from(m);
+  for (let i = 0; i < n * 4; i++) out[i] = -out[i]!;
+  return out;
+}
+
+/** The rotation of a world matrix (columns normalised: scale removed; not mirrored), w >= 0. */
 export function quatFromMatrix(m: M4): Quat {
   const col = (k: number): V3 => normalize([m[k * 4]!, m[k * 4 + 1]!, m[k * 4 + 2]!]) ?? [0, 0, 0];
   const [m00, m10, m20] = col(0);
@@ -332,7 +348,8 @@ export function quatFromMatrix(m: M4): Quat {
 
 /**
  * The local rotation after rotating the entity by `delta` in world space: a root = delta x r; a
- * child = P^-1 x delta x P x r (P = the parent's world rotation).
+ * child = P^-1 x delta x P x r (P = the parent's world rotation). SC1: a mirrored parent is -P with P
+ * a rotation; the two signs cancel.
  */
 export function rotateLocal(
   parentWorld: M4 | null,
@@ -340,6 +357,6 @@ export function rotateLocal(
   delta: Quat,
 ): Quat {
   if (!parentWorld) return quatNormalize(quatMul(delta, startLocal));
-  const p = quatFromMatrix(parentWorld);
+  const p = quatFromMatrix(isMirrored(parentWorld) ? negateColumns(parentWorld, 3) : parentWorld);
   return quatNormalize(quatMul(quatConj(p), quatMul(delta, quatMul(p, startLocal))));
 }
