@@ -6,6 +6,9 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Renaming a `.material.json` or `.post.json` in the Project panel (M4R): its undo and redo steps go on under the new name, values moved live and not saved stay, and the controls and presets of `remote.json` that name `material.<old>.*` / `post.<old>.*` get the new ids. A `remote.json` that cannot be read is left as it is, and the rename says so.
+- New Material (M4R): in the Project panel's menu for `materials/`, and as the last item of a mesh's Material select, where the new file goes to every selected mesh in one undo step.
+- A `.material.json` that does not parse has a button in the Inspector that opens its text in the system's editor; a selected `.post.json` shows its state and problems with the same button (M4R).
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.

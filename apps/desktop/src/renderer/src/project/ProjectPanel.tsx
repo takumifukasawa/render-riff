@@ -105,6 +105,11 @@ import {
   materialIdOfPath,
   selectMaterial,
 } from '../selection/material-selection';
+import {
+  dropDeletedPostFile,
+  followRenamedPostFile,
+  selectPostFile,
+} from '../selection/post-file-selection';
 import { getAppSelection, getSelection } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { ASSET_TYPES, AssetIcon, FOLDER_COLOR, assetTypeInfo } from './asset-types';
@@ -269,6 +274,7 @@ function itemTitle(item: ProjectItem): string {
     return `${item.name}: double-click to make it the capture playback clip (plays it)`;
   if (item.materialId !== undefined)
     return `${item.path}: click to edit its values in the Inspector`;
+  if (item.postId !== undefined) return `${item.path}: click to see its state in the Inspector`;
   if (item.kind === 'sdf')
     return `${item.path}${item.reason ? `: ${item.reason}` : ''}; drag it into the scene, the Hierarchy or an SDF map field`;
   const where = item.folder === RECORDINGS_FOLDER ? item.name : item.path;
@@ -473,6 +479,7 @@ export function ProjectPanel({
         execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
       },
       showMaterial: (id) => selectMaterial(getAppSelection(), id),
+      showPost: (id) => selectPostFile(getAppSelection(), id),
       applyLut: (path) => applyLut(sceneView, path),
       openScene,
       play: capture ? (file) => capture.play({ file, loop: true }) : null,
@@ -674,6 +681,7 @@ export function ProjectPanel({
           appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message }),
         );
         followRenamedMaterial(getAppSelection(), to);
+        followRenamedPostFile(getAppSelection(), to);
         // the open scene follows in memory: one undo step, saved by the autosave (flushed now)
         const open = store ? renameFileRefs(store, to) : { ok: true as const, count: 0 };
         if (open.ok && open.count > 0) await flushEditorScene();
@@ -740,6 +748,7 @@ export function ProjectPanel({
         if (!r.ok) return setOpError(r.reason);
         markGoneFunctions(path, null);
         dropDeletedMaterial(getAppSelection(), path);
+        dropDeletedPostFile(getAppSelection(), path);
         setSelected(null);
         setOpStatus(`Moved ${path} to the trash`);
         await refresh();
@@ -935,6 +944,7 @@ export function ProjectPanel({
         select(item, false);
         // M3c: the Inspector shows it (the focus passing over the file does not choose it)
         if (item.materialId !== undefined) selectMaterial(getAppSelection(), item.materialId);
+        if (item.postId !== undefined) selectPostFile(getAppSelection(), item.postId);
       },
       onDoubleClick: () => {
         select(item, false);

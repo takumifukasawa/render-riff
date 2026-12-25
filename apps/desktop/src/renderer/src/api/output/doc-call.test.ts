@@ -100,7 +100,12 @@ function setup(files: Record<string, string>, used?: string) {
     entities: () => entities,
     waitMs: 300,
   });
-  const end = serveDocCalls({ endpoint, events: client(), sketch, docs: { material: docs } });
+  const end = serveDocCalls({
+    endpoint,
+    events: client(),
+    sketch,
+    docs: { material: docs, post: null },
+  });
   const editor = client();
   const heard: string[] = [];
   editor.on('doc.changed', (e) => void heard.push(`${e.api} ${e.name}`));
@@ -176,7 +181,7 @@ describe('doc.call / doc.changed (M3b)', () => {
       ok: false,
       error: { code: 'invalid', data: { path: ['ops'] } },
     });
-    const src = { material: t.docs };
+    const src = { material: t.docs, post: null };
     expect(await runDocCall(src, 'material', 'toString', {})).toMatchObject({
       ok: false,
       error: { code: 'invalid', data: { path: ['method'] } },
@@ -185,7 +190,7 @@ describe('doc.call / doc.changed (M3b)', () => {
       ok: false,
       error: { code: 'invalid', data: { path: ['api'] } },
     });
-    expect(await runDocCall({ material: null }, 'material', 'list', {})).toMatchObject({
+    expect(await runDocCall({ material: null, post: null }, 'material', 'list', {})).toMatchObject({
       ok: false,
       error: { code: 'noOutput' },
     });
@@ -278,7 +283,7 @@ describe('doc.call / doc.changed (M3b)', () => {
     async (when) => {
       const t = setup({ 'a.material.json': file('a', { values: { roughness: 0.5 } }) });
       const run = (method: string, params: unknown) =>
-        t.drawing(() => runDocCall({ material: t.docs }, 'material', method, params));
+        t.drawing(() => runDocCall({ material: t.docs, post: null }, 'material', method, params));
       const edit = (name: string, v: number) =>
         run('apply', { name, ops: [setOp(['values', 'roughness'], v)], label: `to ${v}` });
       await edit('a', 0.6);

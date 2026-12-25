@@ -80,6 +80,8 @@ export interface SceneTestHook {
   redo?(): boolean;
   /** EDITOR only: save now (resolves when written). */
   flush?(): Promise<void>;
+  /** EDITOR only (M4R): select these entities (the Hierarchy selects one at a time). */
+  select?(ids: readonly string[]): void;
   /** EDITOR only (PB03): open `scenes/<name>.scene.json` like a Project panel double-click. */
   open?(relPath: string): Promise<{ ok: true; name: string } | { ok: false; reason: string }>;
 }

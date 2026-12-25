@@ -333,6 +333,13 @@ describe('itemAction (the one activation seam: double-click / Enter, PB04)', () 
     ).filter((i) => i.materialId !== undefined);
     expect(wash).toMatchObject({ path: 'materials/wash.material.json', inert: false });
     expect(itemAction(wash!)).toEqual({ kind: 'select-material', id: 'wash' });
+    const [post] = visibleItems(
+      [file('post/glow.post.json')], // M4R
+      { folder: '', query: 'glow', filter: 'all' },
+      ctx(),
+      [],
+    );
+    expect(itemAction(post!)).toEqual({ kind: 'select-post', id: 'glow' });
     expect(itemAction(item('scenes/main.scene.json'))).toBeNull(); // already open
     expect(itemAction(item('scenes/other.scene.json'))).toEqual({
       kind: 'open-scene',

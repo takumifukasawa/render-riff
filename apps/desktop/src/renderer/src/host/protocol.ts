@@ -53,6 +53,7 @@ import type {
   MaterialGetResult,
   MaterialListResult,
 } from '../../../shared/api/methods-material';
+import type { PostGetResult } from '../../../shared/api/methods-post';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
 import type { ApplySample } from '../live/apply-metrics';
@@ -165,6 +166,10 @@ export type DocCallApis = {
     undo: { params: { name: string }; result: DocStepResult };
     redo: { params: { name: string }; result: DocStepResult };
     check: { params: { name: string; ops?: DocOp[]; glsl?: string }; result: DocCheckResult };
+  };
+  /** M4R: what the editor asks about a post pass file (it edits none). */
+  post: {
+    get: { params: { name: string }; result: PostGetResult };
   };
 };
 export type DocApi = keyof DocCallApis;

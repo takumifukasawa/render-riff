@@ -13,6 +13,8 @@ import type { ScriptOverridesEvent, ScriptsStateEvent, ScriptValuesEvent } from 
 import { scriptFieldsOf, timelineFieldsOf } from '../scripts/script-overrides';
 import { shownEntityOf } from '../scene-view/shown-doc';
 import { MaterialInspector } from '../material-editor/MaterialInspector';
+import { PostFileInspector } from '../post-editor/PostFileInspector';
+import { selectedPostId } from '../selection/post-file-selection';
 import { selectedMaterialId } from '../selection/material-selection';
 import { useSelection, type Selection, type SelectionItem } from '../selection/selection';
 import {
@@ -394,7 +396,10 @@ export function SectionPanel(p: {
 
 /** M3c: a selected material file has a screen of its own; else the sections of the selection. */
 export function Inspector(p: InspectorProps) {
-  const material = selectedMaterialId(useSelection(p.selection));
+  const selection = useSelection(p.selection);
+  const material = selectedMaterialId(selection);
+  const post = selectedPostId(selection);
+  if (post !== null) return <PostFileInspector key={post} id={post} />; // M4R
   return material === null ? <SelectionInspector {...p} /> : <MaterialInspector id={material} />;
 }
 

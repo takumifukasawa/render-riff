@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { isOpenableScript } from '../shared/scripts';
-import { openScriptFile, resolveScriptFile } from './script-open';
+import { openScriptFile, resolveDocFile, resolveScriptFile } from './script-open';
 
 let root: string;
 beforeEach(() => {
@@ -38,6 +38,28 @@ describe('resolveScriptFile (SB06)', () => {
   it('refuses a symlink that points out of scripts/', async () => {
     symlinkSync(join(root, 'secret.ts'), join(root, 'scripts', 'link.ts'));
     expect(await resolveScriptFile(root, 'scripts/link.ts')).toBeNull();
+  });
+});
+
+describe('resolveDocFile (M4R)', () => {
+  it('accepts a material or post pass file directly in its folder, nothing else', async () => {
+    for (const d of ['materials/sub', 'post']) mkdirSync(join(root, d), { recursive: true });
+    const good = ['materials/a.material.json', 'post/b.post.json'];
+    const bad = ['materials/a.glsl', 'materials/sub/a.material.json', 'post/a.material.json'];
+    for (const f of [...good, ...bad]) writeFileSync(join(root, f), '{');
+    symlinkSync(join(root, 'secret.ts'), join(root, 'materials/link.material.json'));
+    for (const f of good) expect(await resolveDocFile(root, f)).toBe(join(root, f));
+    for (const f of [
+      ...bad,
+      'materials/link.material.json',
+      'materials/none.material.json',
+      'materials/../post/b.post.json',
+      'secret.ts',
+    ])
+      expect(await resolveDocFile(root, f), f).toBeNull();
+    const opened: string[] = [];
+    expect(await openScriptFile(root, good[1]!, (p) => void opened.push(p))).toEqual({ ok: true });
+    expect(opened).toEqual([join(root, good[1]!)]);
   });
 });
 

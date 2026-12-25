@@ -43,8 +43,8 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 
 ## 2026-12-25 Materials: what the M3 review left open (C7, S5, S10, S11)
 - Timeline channel letters (MT1): when only the `"ui"` mark of a post shader's param changes, the panel shows the old letters until it asks `params.declared` again (a param comes or goes, the `+ Track` menu opens): no event tells the editor. A material that was never loaded has no declared params, so its tracks read x y z.
-- Renaming a material file ends its undo history and its live values go back to the file's; `remote.json` of the iPhone remote keeps the old id (`main/project-files.ts` moves MIDI slots and tracks only). Post passes behave the same.
-- No screen creates a material (only the API or a text editor does), and a `.material.json` that does not parse has no button that opens its text.
+- The Hierarchy selects one row at a time, so New Material (and every other edit of several selected entities) reaches more than one mesh only when something else selected them (M4R; the e2e selects through the test hook).
+- The Inspector of a post pass file shows its state and problems only (M4R): no screen edits a pass's values or creates a pass.
 - The design-ref tolerance does not see a wrong colour swatch (M3R1); unit tests cover it.
 
 ## 2026-12-24 A material no mesh uses is not told that its missing GLSL file now exists (M3b, M3c)

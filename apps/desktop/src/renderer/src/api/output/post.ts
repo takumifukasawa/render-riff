@@ -241,7 +241,7 @@ export async function postCreate(docs: PostDocs, params: unknown): Promise<PostC
 }
 
 /** The `post.*` methods by short name. */
-const POST_METHODS: Readonly<
+export const POST_METHODS: Readonly<
   Record<string, (docs: PostDocs, params: unknown) => Promise<unknown>>
 > = {
   list: (docs) => postList(docs),

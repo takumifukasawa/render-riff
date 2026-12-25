@@ -17,6 +17,7 @@ function deps(over: Partial<ActivateDeps> = {}) {
     openFolder: (p) => void log.push(`folder ${p}`),
     showFunction: (id) => void log.push(`show ${id}`),
     showMaterial: (id) => void log.push(`material ${id}`),
+    showPost: (id) => void log.push(`post ${id}`),
     applyLut: (p) => (log.push(`lut ${p}`), null),
     openScene: async (p) => (log.push(`open ${p}`), { ok: true, name: p }),
     play: async (f) => void log.push(`play ${f}`),

@@ -310,6 +310,7 @@
       ],
       "specs": [
         "material-editor.spec.ts",
+        "material-files.spec.ts",
         "material-api.spec.ts",
         "material-params.spec.ts",
         "materials.spec.ts"

@@ -179,7 +179,12 @@ export function bootOutput(): void {
       item,
     ),
   );
-  serveDocCalls({ endpoint, events: local, sketch, docs: { material: materialDocs } });
+  serveDocCalls({
+    endpoint,
+    events: local,
+    sketch,
+    docs: { material: materialDocs, post: postDocs },
+  });
   bootOutputApi(
     {
       engine: () => engine.status,
