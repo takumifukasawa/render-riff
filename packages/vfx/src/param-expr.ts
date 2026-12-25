@@ -118,7 +118,13 @@ interface Rewritten {
   errors: { column: number; message: string }[];
 }
 
-function rewrite(expr: string): Rewritten {
+const COMMENT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g;
+
+/** VS1: the expression becomes one line, so its comments go first (as spaces: columns stay). */
+const blankComments = (expr: string): string => expr.replace(COMMENT, (c) => ' '.repeat(c.length));
+
+function rewrite(written: string): Rewritten {
+  const expr = blankComments(written);
   const reads = new Set<ParticleMember>();
   const locals = new Map<string, number>();
   const shifts: Rewritten['shifts'] = [];
@@ -201,7 +207,7 @@ export function exprModuleSource(
   return (
     `/* rr-module\n{"reads": [${reads}], "writes": ["local.rr_out"]}\n*/\n` +
     `void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime, ${args}out float rr_out) {\n` +
-    `${HEAD_END}${r.text.replace(/\n/g, ' ')}\n);\n}\n`
+    `${HEAD_END}${r.text.replace(/[\r\n]/g, ' ')}\n);\n}\n`
   );
 }
 

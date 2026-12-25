@@ -263,10 +263,42 @@ function editOf(h: DocHistory, ops: readonly DocOp[]) {
   };
 }
 
-/** Read every effect file of the project (`vfx/*.vfx.json`) not read yet. Returns the names. */
-export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
+/** The names of the project's effect files now. */
+async function effectNamesOnDisk(self: VfxDocs): Promise<string[]> {
   const files = await self.deps.sketch.list(VFX_EFFECTS_DIR);
-  const names = files.map(effectIdOfFile).filter((n): n is string => n !== null);
+  return files.map(effectIdOfFile).filter((n): n is string => n !== null);
+}
+
+/** VS1: a built-in's file is read by the built-in's name, so its letter case may differ. */
+const hasFile = (names: readonly string[], name: string): boolean =>
+  names.includes(name) ||
+  (PROJECT_SEEDED_EFFECT_IDS.includes(name) &&
+    names.some((n) => n.toLowerCase() === name.toLowerCase()));
+
+/**
+ * VS1: drop each document whose file is gone (deleted or renamed). Its lanes keep running. Asked
+ * again inside the effect's queue: an edit under way may have created the file since `names`.
+ */
+async function dropDeletedDocs(self: VfxDocs, names: readonly string[]): Promise<void> {
+  await Promise.all(
+    [...self.files.keys()]
+      .filter((n) => !hasFile(names, n))
+      .map((n) =>
+        serial(self, n, async () => {
+          if (!self.files.has(n) || hasFile(await effectNamesOnDisk(self), n)) return;
+          await takeOutside(self, n, null);
+        }),
+      ),
+  );
+}
+
+/**
+ * Read every effect file of the project (`vfx/*.vfx.json`) not read yet, and drop the documents
+ * whose file is gone. Returns the names.
+ */
+export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
+  const names = await effectNamesOnDisk(self);
+  await dropDeletedDocs(self, names);
   await Promise.all(names.filter((n) => !self.files.has(n)).map((n) => readVfxDoc(self, n)));
   return names;
 }

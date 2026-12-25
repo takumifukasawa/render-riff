@@ -677,6 +677,38 @@ describe('MS1: an effect is saved with a compare', () => {
     expect(docNow(docs).capacity).toBe(1234);
   });
 
+  it('VS1: an effect whose file was deleted or renamed leaves the list; its name is free again', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    const text = disk.get('mine.vfx.json')!;
+    disk.delete('mine.vfx.json');
+    const changes: VfxDocChange[] = [];
+    subscribeVfxDocs(docs, (c) => changes.push(c));
+    expect(await loadVfxDocs(docs)).toEqual(['broken']);
+    expect([...docs.files.keys()]).toEqual(['broken']);
+    expect(changes.map((c) => c.name)).toEqual(['mine']);
+    await createVfxDoc(docs, 'mine');
+    expect(docs.files.get('mine')!.history!.undo).toEqual([]);
+    // renamed outside: only the new name stays
+    disk.delete('mine.vfx.json');
+    disk.set('other.vfx.json', text.replace('"mine"', '"other"'));
+    await loadVfxDocs(docs);
+    expect([...docs.files.keys()].sort()).toEqual(['broken', 'other']);
+  });
+
+  it('VS1: a list read before an effect was created does not drop it', async () => {
+    const { docs } = setup();
+    await loadVfxDocs(docs);
+    await Promise.all([createVfxDoc(docs, 'fresh'), loadVfxDocs(docs), loadVfxDocs(docs)]);
+    const list = docs.deps.sketch.list;
+    const old = await list('vfx');
+    await createVfxDoc(docs, 'later');
+    let calls = 0;
+    docs.deps.sketch.list = async (dir) => (calls++ === 0 ? old : list(dir));
+    await loadVfxDocs(docs);
+    expect([...docs.files.keys()].sort()).toEqual(['broken', 'fresh', 'later', 'mine']);
+  });
+
   it('quick edits and undos in a row never refuse each other', async () => {
     const { docs, disk } = setup();
     await loadVfxDocs(docs);

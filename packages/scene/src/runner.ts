@@ -255,6 +255,8 @@ export type ScriptRunner = {
   /** Scene order (entity, then component list). */
   instances: Map<string, Instance>;
   failedSystems: Set<SystemDef>;
+  /** VS1: the entity whose component is being torn down (its writes to a deleted entity do nothing). */
+  destroying: string | null;
   rng: number;
   readonly random: () => number;
   /** The last frame's context (teardown hooks on Stop / Restart see it). */
@@ -327,6 +329,7 @@ export function createScriptRunner(o: ScriptRunnerOptions = {}): ScriptRunner {
     holdProject: false,
     instances: new Map(),
     failedSystems: new Set(),
+    destroying: null,
     rng: seed,
     random: () => nextRandom(r),
     lastCtx: null,
@@ -490,7 +493,10 @@ function writeScriptRunner(
   if (r.owner === null) throw new Error('ctx.write: only inside a hook or a system');
   const id = idOf(target);
   const e = typeof id === 'string' ? r.byId.get(id) : undefined;
-  if (!e) throw new Error(`ctx.write: no entity ${String(id)} in the scene`);
+  if (!e) {
+    if (id === r.destroying) return; // its cleanup resets an entity that was deleted: nothing to do
+    throw new Error(`ctx.write: no entity ${String(id)} in the scene`);
+  }
   warnTimelineHeld(r, e.id, path);
   if (path[0] === 'components') {
     const item = e.components.find((c) => c.id === path[1]);
@@ -1022,7 +1028,7 @@ function syncInstances(
           entity: entityViewOf(r, w.entity),
           props: {},
           // SB00: private state, one object per instance (dropped with it)
-          state: w.def.state ? w.def.state() : {},
+          state: {},
         },
         state: 'disabled',
         awake: false,
@@ -1030,6 +1036,10 @@ function syncInstances(
         item: w.item,
       };
       inst.self.props = createPropsView(r, inst);
+      const made = inst;
+      const makeState = w.def.state;
+      // a throwing `state()` fails this instance alone, as a hook does
+      if (makeState) guardHook(r, made, 'state', () => void (made.self.state = makeState()));
     }
     inst.self.entity = entityViewOf(r, w.entity);
     // the AUTHORED item of this frame (`scene` is the effective one): the props read it + the patch
@@ -1068,9 +1078,11 @@ function syncInstances(
 }
 
 function destroyInstance(r: ScriptRunner, inst: Instance, ctx: ScriptContext): void {
+  r.destroying = inst.self.entity.id;
   if (inst.state === 'enabled') callHook(r, inst, 'onDisable', ctx);
   // a failed instance (now or before) gets no further hooks
   if (inst.state !== 'failed' && inst.awake) callHook(r, inst, 'onDestroy', ctx);
+  r.destroying = null;
   // SA04: its fields go back to the authored values
   dropOwnerOverrides(r.overrides, inst.key);
 }

@@ -313,9 +313,9 @@ export declare const COMPONENT_HOOKS: readonly [
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
 /**
  * TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks; CA3:
- * `event` = one of its `events` handlers).
+ * `event` = one of its `events` handlers; `state` = the `state()` that makes its private state).
  */
-export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek' | 'event';
+export type ComponentStageName = ComponentHookName | 'state' | 'onTimeline' | 'onSeek' | 'event';
 export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
   id: string;

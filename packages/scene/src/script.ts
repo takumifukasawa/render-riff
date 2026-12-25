@@ -377,9 +377,9 @@ export const COMPONENT_HOOKS = [
 export type ComponentHookName = (typeof COMPONENT_HOOKS)[number];
 /**
  * TL05: every stage a component's code runs in (the lifecycle hooks + the timeline hooks; CA3:
- * `event` = one of its `events` handlers).
+ * `event` = one of its `events` handlers; `state` = the `state()` that makes its private state).
  */
-export type ComponentStageName = ComponentHookName | 'onTimeline' | 'onSeek' | 'event';
+export type ComponentStageName = ComponentHookName | 'state' | 'onTimeline' | 'onSeek' | 'event';
 
 export type ComponentSpec<P extends PropsSchema, S extends object = NoState> = {
   /** The component type id, stored in scenes (not the file name: renaming the file keeps it). */
@@ -439,6 +439,10 @@ export function defineComponent<const P extends PropsSchema = NoProps, S extends
   if (!isId(spec.id)) throw new Error('defineComponent: id must be a non-empty string');
   if (spec.previewInEdit !== undefined && typeof spec.previewInEdit !== 'boolean')
     throw new Error(`defineComponent ${spec.id}: previewInEdit must be a boolean`);
+  if (spec.state !== undefined && typeof spec.state !== 'function')
+    throw new Error(
+      `defineComponent ${spec.id}: state must be a function that returns the state: state: () => ({ ... })`,
+    );
   const events = eventsProblem(spec.events);
   if (events) throw new Error(`defineComponent ${spec.id}: ${events}`);
   const props = (spec.props ?? {}) as P;

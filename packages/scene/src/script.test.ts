@@ -344,6 +344,12 @@ describe('TL05: timeline hooks in defineComponent', () => {
     expect(typeof D.onTimeline).toBe('function');
   });
 
+  it('VS1: state must be a function', () => {
+    expect(() =>
+      defineComponent({ id: 'vs1-bad', state: { n: 0 } as unknown as () => { n: number } }),
+    ).toThrow(/vs1-bad: state must be a function/);
+  });
+
   it('previewInEdit must be a boolean', () => {
     expect(() =>
       defineComponent({ id: 'tl05-bad', previewInEdit: 'yes' as unknown as boolean }),

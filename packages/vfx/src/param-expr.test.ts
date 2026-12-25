@@ -137,6 +137,14 @@ describe('G2b param bindings', () => {
     );
   });
 
+  it('VS1: a comment ends at its line break; names in it are not read; columns stay', async () => {
+    const src = exprModuleSource('0.004 // base particle.user.x\n + 0.002 /* a\nb */ * 2.0');
+    expect(src).toMatch(/\n0\.004 {26}\+ 0\.002 {11}\* 2\.0\n/);
+    expect(src).toContain('"reads": []');
+    const r = await check(effect({ size: { expr: '1.0 // é\n + nope' } }));
+    expect(r.ok ? [] : r.errors).toEqual(['update.grow.size:13: Unknown variable: nope']);
+  });
+
   it('refuses a binding where it cannot go, an unknown bind, two keys', async () => {
     const doc = effect({ on: { bind: 'time' } }, { coefficient: { bind: 'particle.nope' } });
     doc.render = [{ id: 'out', module: 'OutputQuad', params: { sizeScale: { bind: 'time' } } }];
