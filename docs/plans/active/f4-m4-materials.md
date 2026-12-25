@@ -42,6 +42,20 @@
 - R2 New Material: Project のメニュー（`materials/` と、その中のファイルの上）と Inspector の Material の選択肢の末尾。名前は既存の New Shader と同じ入力の仕方。中身は `{"version": 1, "id": ..., "values": {}}`。作った後はそのマテリアルを選ぶ。Inspector から作ったときは選択中のオブジェクトすべてに付け、選択はそのまま。
 - R3 読めない `.material.json` / `.post.json` を選んだとき、エラーの文と、テキストで開くボタンを出す。
 
+### 計画のレビューで決めたこと（2026-12-25、Fable。上の S / T と違う所はこちらに従う）
+
+- V1 雛形とホストの bind group の並びは同じ commit で変える。テクスチャを使う雛形は別にし、使わない pipeline は今の 3 group のまま（メッシュの影、ワイヤ、組み込みも）。テクスチャを使うものだけ 4 group の layout を使う。
+- V2 組のコンパイル要求は、2 つのテキストを 1 つの `code` にまとめる共通の関数を作り、ホストと player の両方が呼ぶ。id は `sdfMaterial:<map>:<material>`。どちらを編集しても、テクスチャの有無が変わっても、`shaders.json` の key が変わる。
+- V3 SDF の pass は、object ごとに描画用と深度用（影、選択の縁取り）の pipeline を別々に受け取る。深度用は常に map だけのもの。
+- V4 record の空き: `emissive.w` = 指定のある組み込みの枠の bit（1 色、2 法線、4 roughness、8 metallic）。指定の無い枠は読まない。`uvScale` は `rm.z` と `rm.w`、0 は 1 とみなす。詰める処理を共有のファイルへ移すのは M4S で、そのとき `uvScale` に [1, 1] を書く。M4T は値を入れるだけ。
+- V5 どのマテリアルを使うかは 1 つの関数 `materialIdOf(type, data)` で決める（mesh = 省略時 `default`、sdf = 省略時は無し）。timeline の基準値、script の値域、Inspector、`default` の改名と削除の参照もこれを通す。
+- V6 SDF の `color` が既定のままなら消す規則は scene の関数 1 つに置き、Inspector、API、New Material が呼ぶ。
+- V7 mip は、mesh では `vUv` と `vObjectPos` の両方の微分、SDF では Camera の大きさから求める。`Frame.resolution` は Game view の大きさなので使わない。
+- V8 組の診断は組ごとに持ち、ファイルごとにまとめてから出す（別の組や mesh の成功が、残っているエラーを消さないように）。
+- V9 上限: 組は 32、テクスチャは 32 枚かつ合計 512 MB。超えた分は使わず、診断を 1 件出す。
+- V10 画像はテキストの経路（utf8、256 KB、文字列の比較）を使わず、バイト列の読み込みと、大きさと更新時刻の比較を別に作る。書き途中のファイルは待って読み直す。書き出しでは 1 MB の目安と秘密の検査から外す。
+- 変えなかったこと: `.material.json` の `version` は 1 のまま（配布済みのアプリが無いため。`textures` の入ったファイルを古いビルドで開くと組み込みの見た目になる）。`uvScale` は予約名になり、同じ名前の param を宣言した GLSL はエラーになる。
+
 ## タスク
 
 同時に 2 体まで。実装は 1 タスク 1 体。Rust を触るタスクは並べない。
