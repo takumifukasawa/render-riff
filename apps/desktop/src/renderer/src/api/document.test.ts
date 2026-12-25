@@ -415,7 +415,87 @@ describe('scene.keep (SA07)', () => {
   });
 });
 
+describe('scene.keep: one mark however its path is written (AF1)', () => {
+  it('keep: false with the component index removes the mark made with its id, and back', () => {
+    const { rt, store } = make();
+    beginPlayEditorScene(store);
+    const byId = rolePathOf('mesh', 'color');
+    const byIndex = ['components', 0, ...byId.slice(2)];
+    expect(sceneKeep(rt, { id: 'a', path: byIndex }).keeps).toEqual([{ id: 'a', path: byId }]);
+    expect(sceneKeep(rt, { id: 'a', path: byId }).keeps).toHaveLength(1);
+    expect(sceneKeep(rt, { id: 'a', path: byId, keep: false }).keeps).toEqual([]);
+    sceneKeep(rt, { id: 'a', path: byId });
+    expect(sceneKeep(rt, { id: 'a', path: byIndex, keep: false }).keeps).toEqual([]);
+  });
+
+  it('keep: false outside Play is refused as keep: true is', () => {
+    const { rt } = make();
+    const path = ['transform', 't'];
+    expect(refusal(() => sceneKeep(rt, { id: 'a', path, keep: false }))).toEqual(
+      refusal(() => sceneKeep(rt, { id: 'a', path })),
+    );
+  });
+
+  it('keep: false in Play works for a value that is gone', () => {
+    const { rt, store } = make([cube('a'), cube('b')]);
+    beginPlayEditorScene(store);
+    const mark = { id: 'b', path: ['transform', 't'] };
+    sceneKeep(rt, mark);
+    sceneApply(rt, { ops: [{ op: 'remove', id: 'b' }] });
+    expect(sceneKeep(rt, { ...mark, keep: false }).keeps).toEqual([]);
+  });
+});
+
+describe('scene.apply: unknown keys and ops that change nothing (AF1)', () => {
+  const color = rolePathOf('mesh', 'color');
+
+  it('refuses a mistyped key and names it; nothing applies', () => {
+    const { rt, store } = make();
+    const r = refusal(() =>
+      sceneApply(rt, { ops: [{ op: 'set', id: 'a', path: color, val: [0, 1, 0] }] }),
+    );
+    expect(r).toMatchObject({ code: 'invalid', data: { path: ['ops', 0, 'val'] } });
+    expect(r.message).toContain('"val"');
+    expect(roleDataOf(store.doc.scene.entities[0]!)['color']).toEqual([1, 1, 1]);
+  });
+
+  it('a set to the value that is there answers success, makes no step and keeps redo', () => {
+    const { rt, store, sync } = make();
+    sceneApply(rt, { ops: [{ op: 'set', id: 'a', path: color, value: [0, 1, 0] }] });
+    undoEditorScene(store);
+    expect(store.doc.redo).toHaveLength(1);
+    const seq = sync.seq;
+    const same = { op: 'set', id: 'a', path: color, value: [1, 1, 1] };
+    expect(sceneApply(rt, { ops: [same] })).toEqual({ seq, discardedOnStop: false });
+    expect(canUndoEditorScene(store)).toBe(false);
+    expect(store.doc.redo).toHaveLength(1);
+  });
+
+  it('beside a real edit only the edit is in the step; a wrong op is still refused', () => {
+    const { rt, store } = make();
+    const same = { op: 'set', id: 'a', path: color, value: [1, 1, 1] };
+    const real = { op: 'set', id: 'a', path: ['name'], value: 'x' };
+    expect(
+      refusal(() => sceneApply(rt, { ops: [same, { op: 'remove', id: 'zz' }] })).data,
+    ).toMatchObject({ path: ['ops', 1] });
+    sceneApply(rt, { ops: [same, real] });
+    expect(store.doc.undo.map((t) => t.entries.map((e) => e.op))).toEqual([[real]]);
+  });
+});
+
 describe('selection.get (AI03)', () => {
+  it('leaves out entities that are gone; other kinds stay (AF1)', () => {
+    const { rt } = make([cube('a')]);
+    const items = [
+      { kind: 'entity', id: 'gone' },
+      { kind: 'entity', id: 'a' },
+      { kind: 'material', id: 'wash' },
+    ];
+    expect(selectionGet(items, rt.store.doc)).toEqual({ items: items.slice(1) });
+    rt.store.doc.runtime = { version: 8, entities: [cube('gone')] } as Scene;
+    expect(selectionGet(items, rt.store.doc)).toEqual({ items });
+  });
+
   it('lists kind + id in selection order and nothing else', () => {
     expect(
       selectionGet([
@@ -476,6 +556,35 @@ describe('console.read (AI03)', () => {
     const log = fill(3);
     log.lines = [];
     expect(consoleRead(log, { after: 1 })).toEqual({ lines: [], next: 3, dropped: 2 });
+  });
+
+  it('a cursor from before an editor reload returns every line of the new page and says so (AF1)', () => {
+    const log = createConsoleLog(5, 1000);
+    const add = (m: string) =>
+      appendConsoleLog(log, { level: 'error', source: 'compile', message: m });
+    // nothing written yet: the reload is told already, and `next` is a good cursor
+    expect(consoleRead(log, { after: 300 })).toEqual({
+      lines: [],
+      next: 999,
+      dropped: 0,
+      reloaded: true,
+    });
+    for (let i = 1; i <= 4; i++) add(`e${i}`);
+    expect(consoleRead(log, { after: 999 }).lines).toHaveLength(4);
+    expect(consoleRead(log, { after: 999 })).not.toHaveProperty('reloaded');
+    for (const after of [300, 5000]) {
+      const r = consoleRead(log, { after });
+      expect(r.lines.map((l) => l.message)).toEqual(['e1', 'e2', 'e3', 'e4']);
+      expect(r).toMatchObject({ next: 1003, dropped: 0, reloaded: true });
+    }
+    // dropped counts the lines of this page the window lost
+    for (let i = 5; i <= 7; i++) add(`e${i}`);
+    expect(consoleRead(log, { after: 300 })).toMatchObject({ dropped: 2, reloaded: true });
+    // 0 = from the start, no reload
+    const zero = consoleRead(log, { after: 0 });
+    expect(zero).toMatchObject({ dropped: 2 });
+    expect(zero).not.toHaveProperty('reloaded');
+    expect(zero.lines).toHaveLength(5);
   });
 
   it('refuses a bad cursor or level with its path', () => {

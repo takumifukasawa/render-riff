@@ -3,7 +3,11 @@
 // satisfied by (or timing out against) the new document; Play and Stop are revisions
 // `afterSeq` can wait for; `scene.get {layer: runtime, afterSeq}` waits like `capture`.
 import { rmSync } from 'node:fs';
-import type { SceneApplyResult, SceneGetResult } from '../src/shared/api/methods-document';
+import type {
+  ConsoleReadResult,
+  SceneApplyResult,
+  SceneGetResult,
+} from '../src/shared/api/methods-document';
 import { SEQ_SPAN, seqEpoch } from 'app-mcp-bridge/contract';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
@@ -55,6 +59,8 @@ test('afterSeq across an editor reload; Play / Stop advance seq; scene.get runti
       )
       .toBeGreaterThan(s1);
 
+    const cursor = (await client.result<ConsoleReadResult>('console.read')).next;
+
     // C2: reload the editor page; its counter restarts in a higher epoch
     await app.hook.editor.reload();
     await expect
@@ -67,6 +73,13 @@ test('afterSeq across an editor reload; Play / Stop advance seq; scene.get runti
     expect(b.seq - seqEpoch(b.seq) * SEQ_SPAN).toBeGreaterThan(0);
     await client.result<SceneGetResult>('scene.get', { layer: 'runtime', afterSeq: b.seq });
     expect(await mirrorName(first.id)).toBe('three');
+    // AF1: a Console cursor from before the reload reads the new page's lines and says so
+    const log = await client.result<ConsoleReadResult>('console.read', { after: cursor });
+    expect(log.reloaded).toBe(true);
+    expect(log.lines.some((l) => l.message.startsWith('scene.apply'))).toBe(true);
+    expect(log.next).toBeGreaterThan(cursor);
+    const newer = await client.result<ConsoleReadResult>('console.read', { after: log.next });
+    expect(newer.reloaded).toBeUndefined();
     // an afterSeq from before the reload can never be reached: refused at once, both readers
     for (const [method, params] of [
       ['scene.get', { layer: 'runtime', afterSeq: a.seq }],

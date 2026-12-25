@@ -275,6 +275,22 @@ describe('sceneOpsShapeProblem (AI03)', () => {
     ).toBeNull();
   });
 
+  it('refuses a key an op does not take, by name (AF1)', () => {
+    const at = (op: Record<string, unknown>) => sceneOpsShapeProblem([op]);
+    expect(at({ op: 'set', id: 'a', path: ['name'], val: 1 })).toEqual({
+      path: ['ops', 0, 'val'],
+      message: 'set does not take "val" (keys: op, id, path, value)',
+    });
+    for (const op of [
+      { op: 'add', entities: [{}], index: 0 },
+      { op: 'remove', id: 'a', index: 0 },
+      { op: 'reparent', id: 'a', parent: null, index: 0, at: 1 },
+    ])
+      expect(at(op)?.message).toMatch(/does not take "(index|at)"/);
+    // documented: a set without value deletes the key
+    expect(at({ op: 'set', id: 'a', path: ['source'] })).toBeNull();
+  });
+
   it('names the path of the first problem', () => {
     expect(sceneOpsShapeProblem('x')).toEqual({ path: ['ops'], message: 'ops must be an array' });
     expect(sceneOpsShapeProblem([])).toMatchObject({ path: ['ops'] });

@@ -470,6 +470,45 @@ export function applySceneOps(
   return { scene: cur, inverse, entries };
 }
 
+/** Structural equality of two JSON values (object key order ignored). */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((x, i) => sameJson(x, b[i]));
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameJson(a[k], b[k]))
+  );
+}
+
+/**
+ * AF1: `ops` without the `set`s that change nothing (the value there is the same already, or the
+ * key to delete is absent), judged in order on `scene`. Throws `SceneOpError` as `applySceneOps`.
+ */
+export function changingSceneOps(
+  scene: Scene,
+  ops: readonly SceneOp[],
+  opts: SceneOpOptions = {},
+): SceneOp[] {
+  let cur = scene;
+  return ops.filter((op) => {
+    const next = applySceneOp(cur, op, opts).scene;
+    const same =
+      op.op === 'set' &&
+      sameJson(
+        getIn(
+          cur.entities.find((e) => e.id === op.id),
+          op.path,
+        ),
+        op.value,
+      );
+    if (!same) cur = next;
+    return !same;
+  });
+}
+
 export type SceneOpsProblem = {
   /**
    * Where the problem is, as segments rooted at the params, e.g. `['ops', 2, 'path']` (the
@@ -482,6 +521,14 @@ export type SceneOpsProblem = {
 const isPathKey = (k: unknown): boolean =>
   typeof k === 'string' || (typeof k === 'number' && Number.isInteger(k) && k >= 0);
 
+/** The keys each op takes. */
+const OP_KEYS: Record<SceneOp['op'], readonly string[]> = {
+  set: ['op', 'id', 'path', 'value'],
+  add: ['op', 'entities', 'at'],
+  remove: ['op', 'id'],
+  reparent: ['op', 'id', 'parent', 'index'],
+};
+
 function opShapeProblem(op: unknown, at: (string | number)[]): SceneOpsProblem | null {
   const bad = (sub: string, message: string): SceneOpsProblem => ({
     path: sub ? [...at, sub] : at,
@@ -489,6 +536,14 @@ function opShapeProblem(op: unknown, at: (string | number)[]): SceneOpsProblem |
   });
   if (!isPlainObject(op)) return bad('', 'an op must be an object');
   const o = op as Record<string, unknown>;
+  // a mistyped key (`val`) would be another edit: a set without `value` deletes the key
+  const kind = o['op'];
+  if (typeof kind === 'string' && Object.prototype.hasOwnProperty.call(OP_KEYS, kind)) {
+    const keys = OP_KEYS[kind as SceneOp['op']];
+    const extra = Object.keys(o).find((k) => !keys.includes(k));
+    if (extra !== undefined)
+      return bad(extra, `${kind} does not take "${extra}" (keys: ${keys.join(', ')})`);
+  }
   switch (o['op']) {
     case 'set':
       if (typeof o['id'] !== 'string') return bad('id', 'id must be a string');

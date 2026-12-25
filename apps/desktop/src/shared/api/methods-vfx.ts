@@ -5,6 +5,7 @@
  * an edit is checked as the lanes load the file (validation + codegen, no GPU), written, and every
  * lane of the effect is rebuilt off the frame path; the answer comes once they run it. Pure TS.
  */
+import { OP_COUNT } from './doc-schemas';
 import type { ApiMethodSpec } from './protocol';
 
 /** Limits of one `vfx.apply` / `vfx.check` (shape check). */
@@ -187,7 +188,7 @@ const OPS = {
       index: { type: 'integer', minimum: 0, description: 'insert only (default: append).' },
       value: {
         description:
-          'set / insert; test: the value the path must hold (absent: the path must not exist).',
+          'set / insert (required); test: the value the path must hold (absent: the path must not exist). Not with remove.',
       },
     },
     additionalProperties: false,
@@ -221,7 +222,7 @@ const STEP_RESULT_PROPERTIES = {
 const APPLY_RESULT = {
   type: 'object',
   required: ['status', 'revision', 'lanes', 'errors', 'warnings', 'opCount'],
-  properties: { ...STEP_RESULT_PROPERTIES, opCount: { type: 'integer' } },
+  properties: { ...STEP_RESULT_PROPERTIES, opCount: OP_COUNT },
 } as const;
 
 const STEP_RESULT = {

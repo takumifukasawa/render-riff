@@ -52,6 +52,40 @@ const moveKey = (start: Doc, id: string, t: number): DocOp[] => {
   ];
 };
 
+describe('doc history: a set that changes nothing (AF1)', () => {
+  it('is no step and keeps redo; beside a real edit only the edit is recorded', () => {
+    const h = createDocHistory({ doc: base(), check: sorted });
+    applyDoc(h, [{ op: 'set', path: ['n'], value: 1 }]);
+    undoDoc(h);
+    const doc = h.doc;
+    const same: DocOp = { op: 'set', path: ['other'], value: { big: [1, 2, 3] } };
+    expect(applyDoc(h, [same])).toEqual({ ok: true, ops: [] });
+    expect(h.doc).toBe(doc);
+    expect([h.undo.length, h.redo.length]).toEqual([0, 1]);
+    const r = applyDoc(h, [same, { op: 'set', path: ['n'], value: 2 }]);
+    expect(r).toEqual({ ok: true, ops: [{ op: 'set', path: ['n'], value: 2 }] });
+    expect(undoDoc(h)).toEqual([{ op: 'remove', path: ['n'] }]);
+  });
+
+  it('a set of a new key is a change; an item addressed by id must keep its id as before', () => {
+    const h = createDocHistory({ doc: { list: [{ id: 'a' }], x: null } });
+    expect(applyDoc(h, [{ op: 'set', path: ['y'], value: null }])).toMatchObject({
+      ops: [{ op: 'set', path: ['y'] }],
+    });
+    expect(applyDoc(h, [{ op: 'set', path: ['x'], value: null }])).toEqual({ ok: true, ops: [] });
+    expect(applyDoc(h, [{ op: 'set', path: ['list', 'a'], value: { id: 'b' } }]).ok).toBe(false);
+  });
+
+  it('a drag back to the start is no step', () => {
+    const h = createDocHistory({ doc: base() });
+    beginDocTx(h, 'replace');
+    replaceDocTx(h, [{ op: 'set', path: ['keys', 'a', 't'], value: 5 }]);
+    replaceDocTx(h, [{ op: 'set', path: ['keys', 'a', 't'], value: 0 }]);
+    expect(commitDocTx(h)).toBeNull();
+    expect(h.doc).toEqual(base());
+  });
+});
+
 describe('doc history: undo / redo', () => {
   it('applies, undoes and redoes; mirror ops reproduce each change', () => {
     const h = createDocHistory({ doc: base(), check: sorted });

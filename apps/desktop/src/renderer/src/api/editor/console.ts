@@ -36,18 +36,22 @@ function parseReadParams(params: unknown): { after: number | null; level: Consol
  * Lines with `id > after` (all kept lines without a cursor), at least `level` (a minimum
  * severity). `next` is the newest id in the log (also when `level` hides it), so the cursor
  * always moves on. `dropped` = lines the log already forgot after the cursor (0 without one).
+ * AF1: a cursor this page's log never gave out (the editor reloaded since) reads every kept line
+ * with `reloaded: true`; `dropped` then counts this page's lines only (what the earlier page wrote
+ * after the cursor is gone, its number unknown). Cursor 0 = from the start.
  */
 export function consoleRead(log: ConsoleLog, params: unknown): ConsoleReadResult {
   const { after, level } = parseReadParams(params as ConsoleReadParams | undefined);
   const next = log.nextId - 1;
   const oldest = log.lines[0]?.id ?? log.nextId;
-  const dropped = after === null ? 0 : Math.max(0, oldest - after - 1);
+  const start = log.firstId - 1;
+  const reloaded = after !== null && after !== 0 && (after < start || after > next);
+  const from = after === null || after === 0 || reloaded ? start : after;
+  const dropped = after === null ? 0 : Math.max(0, oldest - from - 1);
   const lines = log.lines
-    .filter(
-      (l) => (after === null || l.id > after) && (level === null || RANK[l.level] >= RANK[level]),
-    )
+    .filter((l) => l.id > from && (level === null || RANK[l.level] >= RANK[level]))
     .map((l) => ({ id: l.id, time: l.time, level: l.level, source: l.source, message: l.message }));
-  return { lines, next, dropped };
+  return { lines, next, dropped, ...(reloaded ? { reloaded: true as const } : {}) };
 }
 
 /** `api.log`: one Console line for one external call (a failed one is a warning). */

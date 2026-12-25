@@ -3,6 +3,7 @@
  * authored half of `scene.get`, `scene.apply`, `selection.get`, `console.read`, `diagnostics.get`
  * and `api.log`, registered on the page's registry with the page's sources.
  */
+import type { SceneDoc } from '@render-riff/scene';
 import { DOCUMENT_INTERNAL } from '../../../../shared/api/methods-document';
 import type { SelectionGetResult } from '../../../../shared/api/methods-document';
 import { getConsoleLog } from '../../console/console-log';
@@ -31,8 +32,18 @@ async function projectRoot(): Promise<string | null> {
   }
 }
 
-export function selectionGet(items: readonly { kind: string; id: string }[]): SelectionGetResult {
-  return { items: items.map((i) => ({ kind: i.kind, id: i.id })) };
+/** The selection; with `doc`, without the entities that are in neither of its layers (AF1). */
+export function selectionGet(
+  items: readonly { kind: string; id: string }[],
+  doc?: Pick<SceneDoc, 'scene' | 'runtime'>,
+): SelectionGetResult {
+  const has = (id: string) =>
+    !doc || [doc.scene, doc.runtime].some((s) => s.entities.some((e) => e.id === id));
+  return {
+    items: items
+      .filter((i) => i.kind !== 'entity' || has(i.id))
+      .map((i) => ({ kind: i.kind, id: i.id })),
+  };
 }
 
 export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
@@ -55,7 +66,9 @@ export function registerEditorDocumentHandlers(reg: ApiHandlerRegistry): void {
   registerApiHandler(reg, 'scene.keep', (p) =>
     sceneKeep(getEditorScene(), p, (c) => void getEngineClient().send(c)),
   );
-  registerApiHandler(reg, 'selection.get', () => selectionGet(getAppSelection().items));
+  registerApiHandler(reg, 'selection.get', () =>
+    selectionGet(getAppSelection().items, getEditorScene()?.store.doc),
+  );
   registerApiHandler(reg, 'console.read', (p) => consoleRead(getConsoleLog(), p));
   registerApiHandler(reg, 'diagnostics.get', async () => {
     const root = await projectRoot();

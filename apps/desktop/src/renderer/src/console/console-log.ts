@@ -5,6 +5,7 @@
  * by console/ConsolePanel.tsx. Nothing here is persisted.
  */
 import { useSyncExternalStore } from 'react';
+import { newSeqBase } from 'app-mcp-bridge/contract';
 
 export type ConsoleLevel = 'info' | 'warn' | 'error';
 
@@ -36,7 +37,7 @@ export type ConsoleEntry = {
 };
 
 export type ConsoleLine = ConsoleEntry & {
-  /** Unique per log (React key). */
+  /** Unique per log, and across reloads of the page (the cursor of `console.read`). */
   id: number;
   /** ms since epoch. */
   time: number;
@@ -46,14 +47,22 @@ export type ConsoleLog = {
   capacity: number;
   /** Oldest first; replaced (never mutated) on every change, so it doubles as the snapshot. */
   lines: readonly ConsoleLine[];
+  /** The id of the log's first line; a cursor below `firstId - 1` is from an earlier page. */
+  firstId: number;
   nextId: number;
   listeners: Set<() => void>;
 };
 
 export const CONSOLE_CAPACITY = 500;
 
-export function createConsoleLog(capacity = CONSOLE_CAPACITY): ConsoleLog {
-  return { capacity: Math.max(1, capacity), lines: [], nextId: 1, listeners: new Set() };
+export function createConsoleLog(capacity = CONSOLE_CAPACITY, firstId = 1): ConsoleLog {
+  return {
+    capacity: Math.max(1, capacity),
+    lines: [],
+    firstId,
+    nextId: firstId,
+    listeners: new Set(),
+  };
 }
 
 function notify(log: ConsoleLog): void {
@@ -91,9 +100,12 @@ export function formatConsoleTime(time: number): string {
 
 let pageLog: ConsoleLog | null = null;
 
-/** This page's console log (the editor window has one). */
+/**
+ * This page's console log (the editor window has one). AF1: its ids start above those of the page
+ * before a reload (as the scene seq does), so an old `console.read` cursor is recognised.
+ */
 export function getConsoleLog(): ConsoleLog {
-  pageLog ??= createConsoleLog();
+  pageLog ??= createConsoleLog(CONSOLE_CAPACITY, newSeqBase() + 1);
   return pageLog;
 }
 

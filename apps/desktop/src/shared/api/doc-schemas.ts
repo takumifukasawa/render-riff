@@ -54,11 +54,17 @@ export const DOC_OPS = {
       index: { type: 'integer', minimum: 0, description: 'insert only (default: append).' },
       value: {
         description:
-          'set / insert; test: the value the path must hold (absent: the path must not exist).',
+          'set / insert (required); test: the value the path must hold (absent: the path must not exist). Not with remove.',
       },
     },
     additionalProperties: false,
   },
+} as const;
+
+export const OP_COUNT = {
+  type: 'integer',
+  description:
+    'Ops that changed something (a set to the value already there does not count; 0 = no undo step).',
 } as const;
 
 export const DOC_LABEL = {
