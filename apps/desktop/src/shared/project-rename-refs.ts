@@ -5,8 +5,9 @@
  * same ops to the open scene as one undoable edit (`scene/scene-edits.ts`), so the two never
  * disagree on what a reference is.
  *
- * Three kinds of reference exist in a scene: an SDF object's map (its primary's `data.map`, a file name
- * in `sdf/`), a Post Process Volume's LUT (its `data.grade.lut.path`, `<folder>/<name>.cube`) and
+ * Four kinds of reference exist in a scene: an SDF object's map (its primary's `data.map`, a file name
+ * in `sdf/`), a Post Process Volume's LUT (its `data.grade.lut.path`, `<folder>/<name>.cube`),
+ * (DA1) a particles entity's effect (`data.lane`: project-effect-refs.ts) and
  * (M2d) a mesh's material (`data.material`, the id of `materials/<id>.material.json`; a mesh that
  * names none uses `default`, which is no reference: project-material-refs.ts).
  * All must keep a shape the app can load (`sdf/<name>.glsl`, `<folder>/<name>.cube` with sketch
@@ -33,6 +34,14 @@ import {
   type SceneOp,
   type ScenePath,
 } from '@render-riff/scene';
+import {
+  EFFECT_PATH_RULE,
+  VFX_FOLDER,
+  effectIdOfPath,
+  effectPath,
+  effectRefOf,
+  effectRenameProblem,
+} from './project-effect-refs';
 import { materialOfPath, materialPath } from './project-material-refs';
 import { isWithin } from './project-files';
 
@@ -81,8 +90,6 @@ export function postShaderOfPath(path: string): string | null {
   return isPostShaderFile(file) ? file : null;
 }
 
-/** G2a-2: the folder of the effect files and their custom module files. */
-export const VFX_FOLDER = 'vfx';
 const VFX_MODULE_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.glsl$/;
 
 /** `vfx/<name>.glsl` (a custom module file); returns the file name, or null. */
@@ -158,6 +165,27 @@ export function renameEffectModuleRefs(
   return { doc: count > 0 ? next : doc, count, problem: null };
 }
 
+/**
+ * Effect file `path` (its name before the rename; `doc` = the parsed file) after `item` was renamed:
+ * DA1 its own `id` when it is the item, else its custom module references.
+ */
+export function renameInEffect(
+  path: string,
+  doc: unknown,
+  item: RenamedItem,
+): { doc: unknown; count: number; problem: string | null } {
+  if (path !== item.from) return renameEffectModuleRefs(doc, item);
+  const none = (problem: string) => ({ doc, count: 0, problem });
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc))
+    return none('it is not a JSON object: correct it first');
+  const problem = effectRenameProblem(item.from, item.to);
+  if (problem !== null) return none(problem);
+  const id = effectIdOfPath(item.to);
+  return (doc as Record<string, unknown>)['id'] === id
+    ? { doc, count: 0, problem: null }
+    : { doc: { ...doc, id }, count: 1, problem: null };
+}
+
 /** The stage-1 free-particles function (renderer app-functions.ts): its file cannot move. */
 const FREE_PARTICLES_FILE_ID = 'free-particles.acceleration';
 
@@ -166,7 +194,7 @@ export type RefChange = {
   /** The entity (`id`) and its name (for messages). */
   id: string;
   name: string;
-  kind: 'SDF object' | 'Post Process Volume' | 'Mesh';
+  kind: 'SDF object' | 'Post Process Volume' | 'Mesh' | 'Particles';
   /** Where in the entity (`primaryDataPath(e, 'map')`). */
   path: ScenePath;
   /** Project-relative file path before / after (`sdf/a.glsl`, `luts/warm.cube`). */
@@ -233,6 +261,29 @@ export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
           from,
           to,
           oldValue: material,
+          newValue: id,
+        });
+    }
+    const effect = effectRefOf(e);
+    if (effect !== undefined) {
+      const from = effectPath(effect);
+      const to = renamedPath(from, item);
+      if (to === null) continue;
+      const id = effectIdOfPath(to);
+      if (id === null)
+        note(
+          `Particles "${e.name}" uses ${from}: it would become ${to}, but an effect must be ` +
+            EFFECT_PATH_RULE,
+        );
+      else
+        changes.push({
+          id: e.id,
+          name: e.name,
+          kind: 'Particles',
+          path: primaryDataPath(e, 'lane'),
+          from,
+          to,
+          oldValue: effect,
           newValue: id,
         });
     }

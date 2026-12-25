@@ -1,8 +1,8 @@
 /**
  * PB06 (decision 0016 Q124 rewrite), main side: a Rename in the Project panel rewrites the
  * references to the renamed file / folder in every SAVED scene (`scenes/*.scene.json`: SDF
- * objects' maps, Post Process Volumes' LUTs, meshes' materials) and, G2a-2, in every effect file
- * (`vfx/*.vfx.json`: the custom module files its stacks name) and, G5P4, in the files of the document
+ * objects' maps, Post Process Volumes' LUTs, meshes' materials, DA1: particles' effects) and, G2a-2, in every effect file
+ * (`vfx/*.vfx.json`: the custom module files its stacks name; DA1: its own `id`) and, G5P4, in the files of the document
  * folders (`post/*.post.json`, `materials/*.material.json`: their own `id`, their `shader`; shared/project-doc-folders.ts). The scenes the editor has open are never written
  * from here (the editor rewrites its own in memory as one undo step; `project-files-open-scene.ts`
  * says which those are).
@@ -36,16 +36,21 @@ import {
   touchesDocFolder,
   type DocFolder,
 } from '../shared/project-doc-folders';
+import { EFFECT_SUFFIX, VFX_FOLDER, effectIdOfPath } from '../shared/project-effect-refs';
 import {
   noRenameRefs,
-  renameEffectModuleRefs,
+  renameInEffect,
   renameRefChanges,
-  VFX_FOLDER,
   renameRefOps,
   renamedPath,
   type RenamedItem,
   type RenameRefsReport,
 } from '../shared/project-rename-refs';
+import {
+  effectBindingProblem,
+  effectNamedScene,
+  type EffectNamedScene,
+} from './project-files-effect-bindings';
 import { assertRealInside, projectPath } from './project-root';
 import { listDocFiles, readDocFile } from './project-doc-files';
 import { MAX_SCANNED_SCENES, SCAN_DEADLINE_MS } from './project-files-refs';
@@ -99,6 +104,8 @@ export async function planSceneRewrites(
   if (names.length > max)
     notes.push(`only the first ${max} of ${names.length} scenes were checked`);
   const todo = names.slice(0, max);
+  const effect = effectIdOfPath(item.from);
+  const effectNamed: EffectNamedScene[] = [];
   for (let i = 0; i < todo.length; i++) {
     if (now() - start > deadlineMs) {
       notes.push(`checking the scenes took too long (${todo.length - i} not checked)`);
@@ -121,6 +128,8 @@ export async function planSceneRewrites(
       unread.push(parsed.problem); // already starts with the file name
       continue;
     }
+    const named = effect === null ? null : effectNamedScene(effect, name, parsed.scene);
+    if (named) effectNamed.push(named);
     const { changes, problem } = renameRefChanges(parsed.scene, item);
     if (problem !== null) {
       await discard(plan.staged);
@@ -158,6 +167,13 @@ export async function planSceneRewrites(
       return { reason: `scene "${name}" could not be prepared for ${item.to}: ${why}` };
     }
   }
+  if (effect !== null) {
+    const reason = await effectBindingProblem(root, effect, effectNamed, unread);
+    if (reason !== null) {
+      await discard(plan.staged);
+      return { reason };
+    }
+  }
   const effects = await planEffectRewrites(root, item, unread);
   if ('reason' in effects) {
     await discard(plan.staged);
@@ -179,14 +195,14 @@ export async function planSceneRewrites(
 
 /** Effect files read at most (a project has a handful; the cap bounds a hand-made folder). */
 const MAX_EFFECT_FILES = 256;
-const EFFECT_SUFFIX = '.vfx.json';
 const MAX_EFFECT_BYTES = 1024 * 1024;
 
 /**
  * G2a-2: the effect files `vfx/<id>.vfx.json` whose stacks name a custom module file the rename
  * moves get the new name (staged like the scenes; `scene` = the effect file's path). A module
  * that would move out of `vfx/` (or to a name that does not load) refuses the Rename. Only a
- * rename of a `.glsl` file in `vfx/` or of the `vfx` folder can move one.
+ * rename of a `.glsl` file in `vfx/` or of the `vfx` folder can move one. DA1: a renamed effect file
+ * gets its new `id`, so it must be readable.
  */
 async function planEffectRewrites(
   root: string,
@@ -196,7 +212,8 @@ async function planEffectRewrites(
   const staged: Staged[] = [];
   const touches =
     item.from === VFX_FOLDER ||
-    (item.from.startsWith(`${VFX_FOLDER}/`) && item.from.endsWith('.glsl'));
+    (item.from.startsWith(`${VFX_FOLDER}/`) &&
+      (item.from.endsWith('.glsl') || item.from.endsWith(EFFECT_SUFFIX)));
   if (!touches) return { staged };
   const names = (await readdir(projectPath(root, VFX_FOLDER)).catch(() => [] as string[]))
     .filter((n) => n.endsWith(EFFECT_SUFFIX))
@@ -205,16 +222,22 @@ async function planEffectRewrites(
   for (const name of names) {
     const file = `${VFX_FOLDER}/${name}`;
     const path = projectPath(root, VFX_FOLDER, name);
+    let was: string;
     let doc: unknown;
     try {
       await assertRealInside(root, path);
       if ((await stat(path)).size > MAX_EFFECT_BYTES) throw new Error('too large');
-      doc = JSON.parse(await readFile(path, 'utf8'));
+      was = await readFile(path, 'utf8');
+      doc = JSON.parse(was);
     } catch (e) {
+      if (file === item.from) {
+        await discard(staged);
+        return { reason: `${file} could not be read (${errText(e)}): correct it first` };
+      }
       unread.push(`${file} (${errText(e)})`);
       continue;
     }
-    const r = renameEffectModuleRefs(doc, item);
+    const r = renameInEffect(file, doc, item);
     if (r.problem !== null) {
       await discard(staged);
       return { reason: `effect ${file}: ${r.problem}` };
@@ -223,7 +246,8 @@ async function planEffectRewrites(
     try {
       const tmp = `${path}.${process.pid}.${++seq}.rename.tmp`;
       await writeFile(tmp, renamedDocText(r.doc), 'utf8');
-      staged.push({ scene: file, count: r.count, tmp, suffix: tmp.slice(path.length), file });
+      const suffix = tmp.slice(path.length);
+      staged.push({ scene: file, count: r.count, tmp, suffix, file, was });
     } catch (e) {
       await discard(staged);
       return { reason: `effect ${file} could not be prepared for ${item.to}: ${errText(e)}` };

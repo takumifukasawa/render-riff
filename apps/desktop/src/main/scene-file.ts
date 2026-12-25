@@ -2,7 +2,7 @@
  * Scene files (SC01, decision 0014 Q19): `<sketch folder>/scenes/<name>.scene.json`, written
  * atomically (temp file + rename, writes to one file serialized by the caller). Reading mirrors
  * the UI layout file (main/ui-layout-file.ts): the size is checked on disk first; a missing file
- * is created with the default scene; a corrupt, foreign, newer-version or oversized file is first
+ * is created with the default scene; a corrupt, foreign or oversized file is first
  * copied to `<file>.bad` (the next autosave replaces the file itself) and the editor starts from
  * the scene the output last rendered (last-good.json, when it has a scene of that name), else
  * from the default scene (SC05: not an empty one, which would turn the grid, capture and
@@ -10,7 +10,8 @@
  * R411: a file that could not be *read* (EACCES, EBUSY / EPERM of a lock on Windows, EMFILE,
  * EIO...) may be fine, and a bad file whose `.bad` copy could not be made is the only copy: both
  * come back as origin `unreadable` (same substitute scene), which the editor shows with an error
- * and never saves over (scene-boot.ts).
+ * and never saves over (scene-boot.ts). DA1: so do a file of a newer version (a newer RenderRiff can
+ * still read it) and an older one that was migrated but not copied to `<file>.v<n>` first.
  */
 import { constants as fsConstants } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -20,6 +21,8 @@ import {
   MAX_SCENE_FILE_BYTES,
   SCENES_DIR,
   SCENE_FILE_SUFFIX,
+  SCENE_FILE_VERSION,
+  SCENE_VERSION,
   defaultScene,
   isSceneName,
   parseSceneFile,
@@ -47,6 +50,18 @@ export function sceneBackupPath(path: string): string {
  * capture source as entities (`@render-riff/scene` `defaultScene`).
  */
 export { defaultScene };
+
+/** The version of a scene file text this build is too old for, or null. */
+function newerVersionOf(text: string): number | null {
+  try {
+    const raw = JSON.parse(text) as { version?: unknown; scene?: { version?: unknown } | null };
+    if (typeof raw.version === 'number' && raw.version > SCENE_FILE_VERSION) return raw.version;
+    const v = raw.scene?.version;
+    return typeof v === 'number' && v > SCENE_VERSION ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function readSceneFile(
   path: string,
@@ -101,12 +116,27 @@ export async function readSceneFile(
   // P401: an older file is parsed again with what its migration needs (read only then)
   if (r.ok && r.migratedFrom !== undefined)
     r = parseSceneFile(text, await migration().catch(() => ({})), file);
-  if (!r.ok) return fallback(`is unusable: ${r.problem}`, true);
+  if (!r.ok) {
+    const newer = newerVersionOf(text);
+    if (newer === null) return fallback(`is unusable: ${r.problem}`, true);
+    return fallback(
+      `was made by a newer version of the app (version ${newer}): open it with a newer RenderRiff (${r.problem})`,
+      false,
+    );
+  }
   if (r.migratedFrom === undefined) return { name, scene: r.scene, origin: 'file' };
   // A401: an older version, migrated; the editor saves it back as the current version, so keep
   // the old file next to it first (never replaced: the first copy is the original)
   const keep = `${path}.v${r.migratedFrom}`;
-  await copyFile(path, keep, fsConstants.COPYFILE_EXCL).catch(() => undefined);
+  try {
+    await copyFile(path, keep, fsConstants.COPYFILE_EXCL);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+      const problem = `is version ${r.migratedFrom} and no copy of it could be made (${String(e)})`;
+      log(`[scene] scene file ${path} ${problem}: migrated, the file is not saved over`);
+      return { name, scene: r.scene, origin: 'unreadable', problem };
+    }
+  }
   log(
     `[scene] scene file ${path} is version ${r.migratedFrom}: migrated (old file kept at ${keep})`,
   );
