@@ -568,7 +568,9 @@ function buildStage3Runtime(
       follower = followerOfSet(follower, pointCloudSet()); // the scene adds / removes the lane
       if (follower) updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight);
     },
-    // no encode, as `vfx-scene-lanes`: no timer marker
+    // empty, but needed: it writes a timer marker, and without that one the Apple GPU stamps put the
+    // SDF pass's cost on another pass (sdf.spec A5 read 0.03 ms instead of about 7)
+    encode: () => {},
   });
   // MIDI slot -> param (only slots that change after this point move their param).
   // G1d: the targets follow the lane entities (old `vfx.<effect>.*` ids); bound again when the
