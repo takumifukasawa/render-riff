@@ -345,8 +345,6 @@ function useWindowWidth(): number {
   return w;
 }
 
-/** Rail width (px): the longest label ("Hierarchy", "Developer") at 12 px plus padding. */
-const RAIL_WIDTH = 88;
 const DRAWER_ID = 'rr-panel-drawer';
 
 /** The narrow window's labelled rail (U07): one full-word button per side panel. */
@@ -355,18 +353,23 @@ function Rail({
   hidden,
   open,
   onPick,
+  onWidth,
 }: {
   reg: PanelRegistry;
   hidden: readonly string[];
   open: string | null;
   onPick: (id: string) => void;
+  /** The rail's width (px), told once it is laid out: its longest label decides it. */
+  onWidth: (w: number) => void;
 }) {
   return (
     <nav
+      ref={(el) => {
+        if (el) onWidth(el.offsetWidth);
+      }}
       aria-label="Panels"
       data-testid="panel-rail"
-      className="bg-vj-panel border-vj-panel-border flex shrink-0 flex-col gap-1 overflow-y-auto border-r p-1"
-      style={{ width: RAIL_WIDTH }}
+      className="rr-rail bg-vj-panel border-vj-panel-border flex shrink-0 flex-col gap-1 overflow-y-auto border-r p-1"
     >
       {RAIL_PANELS.filter((id) => !hidden.includes(id)).map((id) => {
         const on = open === id;
@@ -504,8 +507,9 @@ export function DockShell({
   const [drawerPick, setDrawer] = useState<string | null>(null);
   // decision 0042: the drawer of a panel that went away is closed
   const drawer = drawerPick && !hidden.includes(drawerPick) ? drawerPick : null;
+  const [railWidth, setRailWidth] = useState(0);
   const [drawerWidth, setDrawerWidth] = useState(DRAWER_DEFAULT);
-  const shownDrawerWidth = clampDrawerWidth(drawerWidth, width, RAIL_WIDTH);
+  const shownDrawerWidth = clampDrawerWidth(drawerWidth, width, railWidth);
 
   const latest = useRef({ layout, rail, docks, closed, onChange, onLayout, registry, hidden });
   useEffect(() => {
@@ -688,6 +692,7 @@ export function DockShell({
             hidden={hidden}
             open={drawer}
             onPick={(id) => setDrawer(drawer === id ? null : id)}
+            onWidth={setRailWidth}
           />
         )}
         {drawerPanel && (
@@ -695,7 +700,7 @@ export function DockShell({
             title={drawerPanel.title}
             host={panelHost(hosts, drawerPanel.id)}
             width={shownDrawerWidth}
-            onWidth={(w) => setDrawerWidth(clampDrawerWidth(w, width, RAIL_WIDTH))}
+            onWidth={(w) => setDrawerWidth(clampDrawerWidth(w, width, railWidth))}
             onClose={() => setDrawer(null)}
           />
         )}

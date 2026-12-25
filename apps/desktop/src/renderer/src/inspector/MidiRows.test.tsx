@@ -153,7 +153,8 @@ describe('VM1: the param of a slot is picked in its row', () => {
     declared = [param];
     state({ 0: param.id });
     await act(async () => root.render(<MidiSlotControl slot={0} />));
-    expect(targetText()).toBe('No MIDI: Dust g.value');
+    expect(targetText()).toBe('No range: Dust g.value');
+    expect(byId('midi-target-0')!.getAttribute('aria-label')).toContain('no range');
     expect(byId('midi-target-0')!.dataset['missing']).toBe('true');
     declared = [{ ...param, range: { min: 0, max: 1 }, midi: true }];
     await act(async () => heard['vfx.changed']!());

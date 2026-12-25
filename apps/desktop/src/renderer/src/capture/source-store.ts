@@ -4,8 +4,9 @@
  * subscribing and listing on its own. One store per window (each window is its own page); it
  * subscribes to `window.api.capture` on first use. Plain data + functions.
  *
- * The list is fetched at start, on `refreshRecordings`, and again whenever a recording ends (also
- * when it stopped by itself at maxSeconds).
+ * The list is fetched at start, on `refreshRecordings`, whenever a recording ends (also when it
+ * stopped by itself at maxSeconds) and when the iPhone module is turned on or off (main then sends
+ * a status without `recording` and without an error; while it is off there is nothing to list).
  */
 import { useSyncExternalStore } from 'react';
 import type { CaptureStatus, RecordingInfo } from '../../../shared/capture';
@@ -66,7 +67,8 @@ export function startSourceStore(store: SourceStore): void {
   store.stop = store.api.onStatus((status) => {
     setSnapshot(store, { status });
     const active = status.recording?.active === true;
-    if (store.wasRecording && !active) void refreshRecordingsSourceStore(store);
+    const switched = status.recording === undefined && status.lastError === null;
+    if (switched || (store.wasRecording && !active)) void refreshRecordingsSourceStore(store);
     store.wasRecording = active;
   });
 }

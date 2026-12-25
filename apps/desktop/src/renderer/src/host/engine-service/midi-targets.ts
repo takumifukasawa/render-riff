@@ -11,6 +11,37 @@ import {
   type ControlBindings,
 } from '@render-riff/params';
 
+/**
+ * CF1: the slots went back to 0 without a knob (the MIDI module was turned off): the params stay,
+ * and only a later move of a slot drives them. The triggers are released, else the next press after
+ * the module is on again would be no off -> on edge. The caller drops the edges this makes.
+ */
+export function resetServiceSlots(b: ControlBindings, slots: ArrayLike<number>): void {
+  b.prev = Float32Array.from(b.targets, (_, i) => slots[i] ?? 0);
+  for (const id of b.targets) {
+    const r = id === null ? null : resolveParam(b.registry, id);
+    if (r?.decl.type === 'bool') setParamAny(r.set, r.param, false);
+  }
+}
+
+/**
+ * The slot targets the stage-3 view follows: `source`, plus a change whenever `onReset` tells that
+ * the slots went back to 0. The view binds again on a change, with the live slots as the baseline,
+ * so no param moves (`resetServiceSlots` does the same for the service's own).
+ */
+export function targetsWithReset<T extends { subscribe: (cb: () => void) => () => void }>(
+  source: T,
+  onReset: (cb: () => void) => () => void,
+): T {
+  return {
+    ...source,
+    subscribe: (cb) => {
+      const offs = [source.subscribe(cb), onReset(cb)];
+      return () => offs.forEach((off) => off());
+    },
+  };
+}
+
 const SERVICE_PREFIXES = ['panic.', 'particles.', 'scene.', 'play.', 'camera.switch.'];
 
 /** The slots' targets that are the service's own; the rest are the stage-3 view's (null here). */

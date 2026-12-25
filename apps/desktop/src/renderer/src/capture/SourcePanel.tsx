@@ -209,7 +209,14 @@ export function SourcePanel() {
         >
           Stop
         </Button>
-        <Checkbox data-testid="source-loop" checked={loop} onChange={setLoop}>
+        <Checkbox
+          data-testid="source-loop"
+          checked={playing ? p.loop : loop}
+          onChange={(on) => {
+            setLoop(on);
+            if (playing) void api.loopPlayback(on).catch(fail('loop'));
+          }}
+        >
           Loop
         </Checkbox>
       </div>

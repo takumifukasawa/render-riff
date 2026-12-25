@@ -286,6 +286,43 @@ describe('remote: surface and values', () => {
     expect(r.timers.size).toBe(1);
   });
 
+  it('CF1: a resent surface has the current values, and the device is told of the next change only', async () => {
+    const r = rig();
+    await r.open();
+    const n = () =>
+      r
+        .surfaces()
+        .at(-1)!
+        .params.find((p) => p.id === 'fx.gain')!.n;
+    expect(n()).toBe(0.25);
+    setParam(r.set, 'gain', 1.8);
+    r.tick();
+    await r.open(); // announced again: a new port
+    expect(n()).toBeCloseTo(0.9);
+    setParam(r.set, 'gain', 1); // not sent by a tick yet
+    r.input({ rev: r.surfaces()[0]!.rev - 1, writes: [] }); // stale
+    expect(r.surfaces()).toHaveLength(3);
+    expect(n()).toBe(0.5);
+    r.tick();
+    expect(r.values().at(-1)!.values).toEqual([]); // the input's seq only
+  });
+
+  it('CF1: a resend the port did not take: the values go out with the next tick', async () => {
+    const r = rig();
+    await r.open();
+    setParam(r.set, 'gain', 1.8);
+    r.setSendOk(false);
+    await r.open();
+    r.setSendOk(true);
+    r.tick();
+    expect(
+      r
+        .values()
+        .at(-1)!
+        .values.find((v) => v.id === 'fx.gain')!.n,
+    ).toBeCloseTo(0.9);
+  });
+
   it('a new layout from main: a new rev goes out', async () => {
     const r = rig();
     await r.open();

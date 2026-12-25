@@ -1876,13 +1876,15 @@ button.rr-tree-toggle {
 }
 
 /* narrow window: the rail's buttons and the drawer (UI03) */
+/* as wide as the longest panel name: every name stays on one line (CF1) */
+.rr-rail {
+  width: max-content;
+}
 .rr-rail-btn {
   width: 100%;
   min-height: var(--vj-control-h);
   justify-content: flex-start;
   padding: 0 var(--vj-space-1);
-  /* a long panel name wraps inside the rail instead of widening it */
-  white-space: normal;
   text-align: left;
 }
 .rr-drawer-head {

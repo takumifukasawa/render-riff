@@ -370,6 +370,24 @@ test('T317: capture controls keep their layout when playback starts', async () =
 
     await page.evaluate((f) => window.api!.capture.play({ file: f, loop: true }), file);
     await expect(targets.position).toContainText('playing');
+    // CF1: Loop acts on the running clip
+    const looping = () =>
+      page.evaluate(
+        () =>
+          new Promise<boolean | undefined>((done) => {
+            const off = window.api!.capture.onStatus((s) => {
+              off();
+              done(s.playback?.loop);
+            });
+          }),
+      );
+    await expect(targets.loop).toBeChecked();
+    await targets.loop.click();
+    await expect(targets.loop).not.toBeChecked();
+    await expect.poll(looping).toBe(false);
+    await targets.loop.click();
+    await expect(targets.loop).toBeChecked();
+    await expect.poll(looping).toBe(true);
     await expect(targets.seek).toBeEnabled();
     await expect(sourcePanel()).toHaveAttribute('data-source', 'clip');
     const playing = await measure();

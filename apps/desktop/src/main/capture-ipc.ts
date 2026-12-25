@@ -26,7 +26,10 @@ import { installQuitFinalizer, type QuitApp } from './capture-quit';
 import { guardedHandle, senderHasRole, trustedOrigins } from './ipc-guard';
 import { isTrustedSenderUrl } from '../shared/ipc-validation';
 
-/** The status the windows get when the utility stops (the iPhone module turned off). */
+/**
+ * The status the windows get when the utility stops or starts (the iPhone module turned off / on):
+ * no `recording`, no error. The source store lists the recordings again on it.
+ */
 const offStatus = (): CaptureStatus => ({
   state: 'idle',
   target: null,
@@ -77,8 +80,8 @@ export function setupCapture(quits: QuitApp) {
       else if (w !== win) w.webContents.send(CHANNELS.captureStatus, s);
     }
   };
-  const makeHost = () =>
-    createCaptureHost(forkCaptureUtility, {
+  const makeHost = () => {
+    const h: CaptureHost = createCaptureHost(forkCaptureUtility, {
       makePortPair: () => {
         const { port1, port2 } = new MessageChannelMain();
         return [port1, port2];
@@ -89,8 +92,13 @@ export function setupCapture(quits: QuitApp) {
           w.webContents.postMessage(CHANNELS.capturePort, null, [port as Electron.MessagePortMain]);
         else (port as Electron.MessagePortMain).close();
       },
-      onStatus: sendStatus,
+      // CF1: a host that was turned off still answers its `record-stop` with a status: not the state
+      onStatus: (s) => {
+        if (h === host) sendStatus(s);
+      },
     });
+    return h;
+  };
   /**
    * Decision 0042 §4: no utility while the iPhone module is off (no discovery, nothing can
    * connect); `setEnabled` starts / stops it. Off until main has read the project's modules.
@@ -150,6 +158,9 @@ export function setupCapture(quits: QuitApp) {
       paused: paused === true,
     })) as PlaybackStatus;
   });
+  guardedHandle(ipcMain, CHANNELS.capturePlayLoop, async (_e, loop: unknown) => {
+    return (await need().request({ type: 'play-loop', loop: loop === true })) as PlaybackStatus;
+  });
   guardedHandle(ipcMain, CHANNELS.capturePlaySeek, async (_e, index: unknown) => {
     return (await need().request({
       type: 'play-seek',
@@ -194,6 +205,7 @@ export function setupCapture(quits: QuitApp) {
         const w = live();
         if (w && !w.webContents.isLoading()) host.attachRenderer();
         if (remoteOn) sendRemote(host);
+        sendStatus(offStatus());
         return;
       }
       if (on || !host) return;

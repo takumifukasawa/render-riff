@@ -19,7 +19,14 @@ import {
   laneDefVfxLayer,
   serializeEffectFile,
 } from '@render-riff/vfx';
-import { createParamSet, defineParams, holdParam, writeHeldParam } from '@render-riff/params';
+import {
+  createParamSet,
+  defineParams,
+  holdParam,
+  resolveParam,
+  writeHeldParam,
+} from '@render-riff/params';
+import { createMidiInput } from '../midi/midi-input';
 import { createStage3Runtime } from '../stage3/stage3-runtime';
 import { createVfxDocs } from '../stage3/vfx/vfx-docs';
 import { runVfxCall } from '../api/output/vfx';
@@ -186,6 +193,7 @@ function fakeMidiSource() {
       cbs.add(cb);
       return () => void cbs.delete(cb);
     },
+    onSlotsReset: () => () => {},
     getState: () => ({ status: 'ready' as const, devices: [], mapping: [], learning: null }),
     subscribe: () => () => {},
     startLearn: () => {},
@@ -210,6 +218,7 @@ function setup(
     lastGood?: PreloadApi['lastGood'];
     sessionValues?: PreloadApi['sessionValues'];
     midi?: MidiSource;
+    midiTargets?: EngineServiceDeps['midiTargets'];
     stage3Open?: boolean;
     sketch?: PreloadApi['sketch'];
     gpu?: GPU;
@@ -267,6 +276,7 @@ function setup(
     sessionValues: o.sessionValues,
     setInterval: (cb) => void (hudTick = cb),
     midi: o.midi ?? defaultMidi.source,
+    ...(o.midiTargets ? { midiTargets: o.midiTargets } : {}),
     acquireDevice: o.acquireDevice,
     ...(o.freeEffect ? { freeEffect: o.freeEffect } : {}),
     ...(o.remote ? { remote: o.remote } : {}),
@@ -892,6 +902,7 @@ describe('engine service (engine side of the protocol)', () => {
         slotCbs.add(cb);
         return () => void slotCbs.delete(cb);
       },
+      onSlotsReset: () => () => {},
       getState: () => ({
         status: 'ready' as const,
         devices: [{ id: 'k', name: 'knobs' }],
@@ -934,6 +945,54 @@ describe('engine service (engine side of the protocol)', () => {
     await tick();
     expect(midi.receive).toHaveBeenCalledWith([0xb0, 16, 127]);
     expect(editor.last('midi.state')).toMatchObject({ learning: 2 });
+  });
+
+  it('CF1: the MIDI module off (and on again) moves no param, with the stage-3 view open too', async () => {
+    const midi = createMidiInput({
+      requestAccess: () => Promise.reject(new Error('no device')),
+      storage: null,
+    });
+    // slots 0 and 1: params of the view; 2 and 3: the service's own (panic, a trigger)
+    const targets = ['bloom.intensity', 'bloom.knee', 'panic.mode', 'particles.reset'];
+    const all = Array.from({ length: 16 }, (_, i) => targets[i] ?? null);
+    const s = setup({
+      midi,
+      midiTargets: {
+        get: () => ({ targets: all, custom: all.map(() => true) }),
+        subscribe: () => () => {},
+      },
+    });
+    attachOutputSurfaces(s.surfaces, 'stage3', { width: 16, height: 9 } as HTMLCanvasElement);
+    s.client.send({ type: 'stage3.setOpen', open: true });
+    await tick();
+    expect(s.service.stage3()).not.toBeNull();
+    const at = (id: string) => {
+      const r = resolveParam(s.host.post.registry, id)!;
+      return r.set.vals[r.param];
+    };
+    const knob = (slot: number, value: number) => midi.receive([0xb0, 16 + slot, value]);
+    const start = at('bloom.knee');
+    knob(0, 100);
+    knob(2, 64); // the middle third
+    knob(3, 127);
+    const intensity = at('bloom.intensity');
+    expect(intensity).toBeGreaterThan(0);
+    expect(s.host.panic.mode()).toBe('bypass');
+    const now = () => [at('bloom.intensity'), at('bloom.knee'), s.host.panic.mode()];
+    const kept = [intensity, start, 'bypass'];
+
+    midi.setEnabled(false);
+    expect(s.e.midi()![0]).toBe(0); // decision 0042: the slots are at 0
+    expect(now()).toEqual(kept);
+    midi.setEnabled(true);
+    await tick();
+    expect(now()).toEqual(kept);
+    knob(1, 127); // another knob moves its own param only
+    expect(at('bloom.knee')).not.toBe(start);
+    expect(at('bloom.intensity')).toBe(intensity);
+    expect(s.host.panic.mode()).toBe('bypass');
+    knob(0, 10); // its own knob drives it again
+    expect(at('bloom.intensity')).toBeLessThan(intensity as number);
   });
 
   it('RC01 (C-AZ-3 / C4): a malformed midi.virtual payload is dropped without a throw, counted at debug level', async () => {

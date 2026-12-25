@@ -221,7 +221,13 @@ describe('MidiInput off with its module (decision 0042 §4)', () => {
     sendFakeInput(k, 0xb0, 16, 127);
     expect(midi.slots[0]).toBeCloseTo(1);
 
+    const moved = vi.fn();
+    const reset = vi.fn();
+    midi.onMidiSlots(moved);
+    midi.onSlotsReset(reset);
     setEnabledMidiInput(midi, false);
+    expect(moved).not.toHaveBeenCalled(); // CF1: no knob moved
+    expect(reset).toHaveBeenCalledTimes(1);
     expect(midi.getState()).toMatchObject({ status: 'disabled', devices: [] });
     expect(midi.slots[0]).toBe(0);
     expect(k.onmidimessage).toBeNull();

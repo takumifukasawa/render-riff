@@ -23,9 +23,6 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 ## 2026-12-25 Electron fuses are not set in the packaged app
 - `apps/desktop/electron-builder.yml` has no `electronFuses`, so the packaged app accepts `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and `--inspect`: another process of the same user can run code under RenderRiff's name. Do it when the app is first signed or distributed: `runAsNode: false`, `enableNodeOptionsEnvironmentVariable: false`, `enableNodeCliInspectArguments: false`, `onlyLoadAppFromAsar: true`; then check the packaged smoke, whose launch may use one of them.
 
-## 2026-12-25 Narrow window: "Frame Debugger" does not fit its button in the panel rail
-- At 760 px the label wraps to two lines and leaves the 18 px button (seen in the UD1 pictures; older than UD1).
-
 ## 2026-12-25 Materials: what the M3 review left open (C7, S5, S10, S11)
 - Timeline channel letters (MT1): when only the `"ui"` mark of a post shader's param changes, the panel shows the old letters until it asks `params.declared` again (a param comes or goes, the `+ Track` menu opens): no event tells the editor. A material that was never loaded has no declared params, so its tracks read x y z.
 - The Hierarchy selects one row at a time, so New Material (and every other edit of several selected entities) reaches more than one mesh only when something else selected them (M4R; the e2e selects through the test hook).
@@ -38,7 +35,7 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - To repay: let the app's own writes in `materials/` and `post/` reach `followFolderFile`.
 
 ## 2026-12-24 Post passes, MIDI and the resting stage-1 view: small open items (G5, VX, S1H)
-- The MIDI panel says "No MIDI" for a param that lost its `range` (`inspector/MidiRows.tsx`); the faders of the Show deck do not.
+- The faders of the Show deck do not mark a slot whose param lost its `range` (`show/ShowDeck.tsx` asks `midiTargetMissing` only); the MIDI panel says `No range: <param>`.
 - S1H (`host/view-rest.ts`): the first stage-1 frame after the stage-3 view closes allocates its targets again; its cost, and the GPU memory freed while resting, are not measured.
 - `post.*` through a real MCP process (rr-mcp) is not tested; the e2e calls the API directly.
 

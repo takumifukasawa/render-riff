@@ -37,7 +37,13 @@ import {
   pushRemoteInputFrameForwarder,
   pushRemoteOpenFrameForwarder,
 } from './forwarder';
-import { clipFileName, createClipSink, listClips, openClipFile } from './clip-files';
+import {
+  clipFileName,
+  createClipListCache,
+  createClipSink,
+  listClips,
+  openClipFile,
+} from './clip-files';
 import {
   type PlayerDeps,
   createClipPlayer,
@@ -47,6 +53,7 @@ import {
   stopClipPlayer,
   pauseClipPlayer,
   seekClipPlayer,
+  setLoopClipPlayer,
 } from './player';
 import {
   type RecorderDeps,
@@ -150,6 +157,16 @@ export function createCaptureService(deps: CaptureServiceDeps) {
     onChange: () => emit(true),
     ...deps.recorderDeps,
   });
+  const clipCache = createClipListCache();
+  /** The clips on disk but the one being written (CF1). One that is being closed is waited for. */
+  async function recordings(): Promise<RecordingInfo[]> {
+    if (!dir) return [];
+    await recorder.stopping;
+    return listClips(dir, {
+      cache: clipCache,
+      writing: () => (recorder.active || recorder.stopping ? recorder.file : null),
+    });
+  }
   // Playback reuses the live forwarder (same MessagePort, same renderer decode path). While a
   // clip plays, live frames are not forwarded so the two never interleave.
   const player = createClipPlayer({
@@ -276,12 +293,7 @@ export function createCaptureService(deps: CaptureServiceDeps) {
           return { type: 'reply', id: req.id, ok: true, value: st };
         }
         case 'recordings-list':
-          return {
-            type: 'reply',
-            id: req.id,
-            ok: true,
-            value: (dir ? await listClips(dir) : []) satisfies RecordingInfo[],
-          };
+          return { type: 'reply', id: req.id, ok: true, value: await recordings() };
         case 'play': {
           const file = checkFile(req.file);
           // play() flips player.isPlaying synchronously, so live frames are gated from here on;
@@ -298,6 +310,9 @@ export function createCaptureService(deps: CaptureServiceDeps) {
         }
         case 'play-pause':
           pauseClipPlayer(player, req.paused === true);
+          return { type: 'reply', id: req.id, ok: true, value: statusClipPlayer(player) };
+        case 'play-loop':
+          setLoopClipPlayer(player, req.loop === true);
           return { type: 'reply', id: req.id, ok: true, value: statusClipPlayer(player) };
         case 'remote-enable':
           if (typeof req.enabled !== 'boolean')

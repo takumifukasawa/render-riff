@@ -77,6 +77,20 @@ describe('source store (U08: one capture status + recording list per window)', (
     expect(f.api.listRecordings).toHaveBeenCalledTimes(3);
   });
 
+  it('CF1: lists again when main says the iPhone module was turned on or off', async () => {
+    const f = fakeApi(); // the project opens with the module off: main lists nothing
+    const store = createSourceStore(f.api);
+    subscribeSourceStore(store, () => {});
+    await flush();
+    const utility = { state: 'idle', lastError: null } as unknown as CaptureStatus;
+    f.setList([clip('old.rrclip')]);
+    f.push(utility);
+    await flush();
+    expect(store.snapshot.recordings.map((c) => c.file)).toEqual(['old.rrclip']);
+    f.push({ ...utility, lastError: 'capture process exited' }); // a crash: nothing to ask
+    expect(f.api.listRecordings).toHaveBeenCalledTimes(2);
+  });
+
   it('a failed list is kept as listError until a good one', async () => {
     const f = fakeApi();
     f.api.listRecordings.mockImplementationOnce(() => Promise.reject(new Error('disk')));

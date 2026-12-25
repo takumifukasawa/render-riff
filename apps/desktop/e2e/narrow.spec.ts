@@ -227,6 +227,7 @@ const RAIL_LABEL: Record<string, string> = {
   settings: 'Settings',
   console: 'Console',
   developer: 'Developer',
+  'frame-debugger': 'Frame Debugger',
 };
 
 /** V01: the Inspector tab is back in Production (Window > Panels) with an empty search. */
@@ -296,6 +297,25 @@ test('narrow Production: labelled rail + resizable drawer + one console line; th
         .filter((px) => px < 11),
     );
     expect(small).toEqual([]);
+    // CF1: every label is on one line inside its button (18 px)
+    const outside = await rail.evaluate((el) =>
+      [...el.querySelectorAll('button')]
+        .filter((b) => {
+          const text = document.createRange();
+          text.selectNodeContents(b);
+          const t = text.getBoundingClientRect();
+          const box = b.getBoundingClientRect();
+          return (
+            text.getClientRects().length !== 1 ||
+            t.left < box.left ||
+            t.right > box.right ||
+            t.top < box.top ||
+            t.bottom > box.bottom
+          );
+        })
+        .map((b) => b.textContent),
+    );
+    expect(outside).toEqual([]);
 
     // a compile error: the error strip (above the code) and the console line (count) stay visible
     expect((await hook.apply(BASE_GLSL)).status).toBe('applied');
