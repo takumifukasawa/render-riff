@@ -84,6 +84,7 @@ export const HOST_NON_RENDERER = [
   'host/protocol/',
   ...[
     'camera-triggers',
+    'doc-rename',
     'editor-boot',
     'effective-values',
     'editor-link',
