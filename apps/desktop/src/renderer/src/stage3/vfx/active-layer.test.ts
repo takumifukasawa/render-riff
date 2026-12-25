@@ -131,3 +131,58 @@ describe('G-R1 review fixes', () => {
     ).toEqual([{ lane: 'sparks', revision: 5, status: 'staged' }]);
   });
 });
+
+describe('RA1: Stage 3 closes while an edit is being built', () => {
+  /** A layer whose rebuilds end when `end` is called. */
+  const layerOf = (defs: EffectDef[] = []) => {
+    let end!: (status: string) => void;
+    const ended = new Promise<string>((r) => (end = r));
+    const layer = {
+      ids: ['mine'],
+      live: new Map(),
+      rebuild: async (_id: string, def: EffectDef) => {
+        defs.push(def);
+        return { revision: 1, status: await ended };
+      },
+    } as unknown as AppVfxLayer;
+    return { layer, end, defs };
+  };
+  const cap = (capacity: number) => ({ ...effectTemplate('mine'), capacity });
+
+  it('the interrupted definition is the one the next view starts from', async () => {
+    const a = layerOf();
+    setActiveVfxLayer(a.layer);
+    const r = rebuildEffectLanes('mine', cap(1000));
+    setActiveVfxLayer(null);
+    a.end('stale');
+    expect(await r).toEqual([{ lane: 'mine', revision: 1, status: 'stale' }]);
+    expect(effectDefForLane('mine')).toEqual(cap(1000));
+  });
+
+  it('a view opened before the build ended gets the definition then', async () => {
+    const a = layerOf();
+    setActiveVfxLayer(a.layer);
+    const r = rebuildEffectLanes('mine', cap(1000));
+    setActiveVfxLayer(null);
+    const b = layerOf();
+    setActiveVfxLayer(b.layer);
+    a.end('stale');
+    await r;
+    expect(b.defs).toEqual([cap(1000)]);
+  });
+
+  it('an older edit that ends last replaces neither the definition nor the lanes', async () => {
+    const a = layerOf();
+    setActiveVfxLayer(a.layer);
+    const older = rebuildEffectLanes('mine', cap(1000));
+    const b = layerOf();
+    setActiveVfxLayer(b.layer);
+    const newer = rebuildEffectLanes('mine', cap(2000));
+    b.end('staged');
+    await newer;
+    a.end('stale');
+    await older;
+    expect(effectDefForLane('mine')).toEqual(cap(2000));
+    expect(b.defs).toEqual([cap(2000)]);
+  });
+});

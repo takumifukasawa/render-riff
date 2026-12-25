@@ -99,6 +99,7 @@ import { BUILTIN_EFFECTS } from './effects';
 import { VFX_STAGES } from './blocks';
 import { effectModules, type EffectDef, type ResolvedEffect } from './schema';
 import type { CustomModules } from './custom-module';
+import { deviceLost } from './device-lost';
 
 export interface VfxLaneStats extends LaneGpuStats {
   id: string;
@@ -193,6 +194,8 @@ interface Lane {
   probeError: string | null;
   /** Rebuilds of this lane whose pipelines are being created. */
   building: number;
+  /** RA1: the newest edit, when the GPU went away before it ran: built again on the next one. */
+  interrupted: LaneSource | null;
 }
 
 /** `FreeHostGlobals` with own arrays. */
@@ -335,6 +338,7 @@ function createLane(
     probe: null,
     probeError: null,
     building: 0,
+    interrupted: null,
   };
 }
 
@@ -536,6 +540,8 @@ export function statsVfxLayer(self: VfxLayer): VfxLaneStats[] {
  * timeline bindings stay. The lane's overrides are applied to the new definition as they are when
  * it swaps in; the ones it has no live param for are `dropped`. A failure (invalid definition, a kernel that does not compile) leaves
  * the running lane untouched and comes back `failed` with the messages (kernel: line:col ...).
+ * When the GPU goes away during the build (view closed, device lost) the edit is `stale`, not
+ * failed; a layer that gets another GPU builds it again there.
  */
 export async function rebuildLaneVfxLayer(
   self: VfxLayer,
@@ -546,6 +552,15 @@ export async function rebuildLaneVfxLayer(
   return buildLaneVfxLayer(self, laneVfxLayer(self, laneId), def, opts, false);
 }
 
+/** The error of a build whose GPU went away (view closed, lane removed, device lost). */
+const INTERRUPTED = new Error('the layer lost its GPU while building');
+
+/** RA1: `l` runs on a GPU again: build the edit the last one did not get to run. */
+function resumeLaneVfxLayer(self: VfxLayer, l: Lane): void {
+  const s = l.interrupted;
+  if (s && l.gpu) void buildLaneVfxLayer(self, l, s.def, { modules: s.modules }, false);
+}
+
 async function buildLaneVfxLayer(
   self: VfxLayer,
   l: Lane,
@@ -554,6 +569,7 @@ async function buildLaneVfxLayer(
   probeOnly: boolean,
 ): Promise<VfxRebuildResult> {
   const revision = ++l.revision;
+  if (!probeOnly) l.interrupted = null;
   const failed = (errors: string[]): VfxRebuildResult => {
     if (revision === l.revision) {
       if (probeOnly) l.probeError = errors.join('; ');
@@ -605,13 +621,13 @@ async function buildLaneVfxLayer(
         });
       } catch (e) {
         releaseShared(b.shared);
-        throw e;
+        throw (await deviceLost(device)) ? INTERRUPTED : e;
       }
       if (l.swap !== swap) {
         // the GPU went away while building: nothing to swap into
         disposeLaneGpu(lane);
         releaseShared(b.shared);
-        throw new Error('the layer lost its GPU while building');
+        throw INTERRUPTED;
       }
       l.builds.set(lane, b);
       return lane;
@@ -619,6 +635,13 @@ async function buildLaneVfxLayer(
     (lane) => discardBuildVfxLayer(l, lane),
   );
   l.building--;
+  if (r.status === 'failed' && r.error === INTERRUPTED) {
+    if (!probeOnly && revision === l.revision) {
+      l.interrupted = b.source;
+      if (l.swap !== swap) resumeLaneVfxLayer(self, l); // the next GPU is here already
+    }
+    return { revision, status: 'stale' };
+  }
   if (r.status === 'failed') {
     // the GPU went away: the next attach builds the lane with what is asked then
     if (probeOnly && l.swap !== swap)
@@ -930,6 +953,7 @@ function attachLaneVfxLayer(self: VfxLayer, l: Lane, device: GPUDevice): void {
     writeModelLaneGpu(gpu, l.model);
     l.swap = createLaneSwap(gpu);
   }
+  resumeLaneVfxLayer(self, l);
 }
 
 /**
@@ -1086,7 +1110,11 @@ function disposeRetiredVfxLayer(self: VfxLayer): void {
 /** Detach `l` from the GPU; `release` gets the LaneGpu it ran (a staged one was never recorded). */
 function releaseLaneGpu(l: Lane, release: (gpu: LaneGpu) => void): void {
   const staged = l.swap ? stagedLaneSwap(l.swap) : null;
-  if (staged) discardBuildVfxLayer(l, staged);
+  if (staged) {
+    const b = l.builds.get(staged);
+    if (b && !b.probeOnly) l.interrupted = b.source;
+    discardBuildVfxLayer(l, staged);
+  }
   if (l.gpu) release(l.gpu);
   l.gpu = null;
   l.swap = null; // builds in flight see another swap and dispose themselves

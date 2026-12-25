@@ -152,6 +152,7 @@ export function syncSceneLanes(
     self.unregister.get(id)?.();
     self.unregister.delete(id);
     self.effectOf.delete(id);
+    self.dropped.delete(id);
     removed.push(id);
   }
   const instanceOf = new Map(want.map((i) => [i.id, i]));

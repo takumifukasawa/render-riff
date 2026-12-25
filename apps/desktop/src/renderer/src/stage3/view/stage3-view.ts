@@ -114,7 +114,7 @@ import {
   type ShadowSettings,
   type Stage3Inputs,
 } from '@render-riff/render-graph/standard';
-import type { PassContext } from '@render-riff/render-graph';
+import { graphErrors, type PassContext } from '@render-riff/render-graph';
 import { srgbColorToLinear, timelineFieldsOf } from '@render-riff/gpu-pass';
 import type { CaptureTextures, Pass } from '../pipeline/pass';
 import { clampTargetSize, shouldDropFrame } from './frame-guards';
@@ -125,6 +125,7 @@ import { createHelperPass } from './helper-pass';
 import { selectionOutlineShapes } from './selection-outline';
 import { createModePass } from './mode-pass';
 import { createOverlayPass } from './overlay-pass';
+import { createViewErrors, viewErrorLine, type ViewErrors } from './view-errors';
 import {
   GRAPH_DEPTH,
   GRAPH_SCENE,
@@ -133,7 +134,8 @@ import {
   type HostView,
   type RenderHost,
   addPassRenderHost,
-  onPassErrorRenderHost,
+  graphRenderHost,
+  onDeviceLostRenderHost,
   addClientRenderHost,
   addViewRenderHost,
   removeClientRenderHost,
@@ -305,7 +307,9 @@ export type Stage3View = {
   readonly passes: { add: (p: Pass, o?: StagePassOptions) => () => void };
   readonly passNames: Set<string>;
   readonly removers: (() => void)[];
-  unPassErrors: (() => void) | null;
+  unDeviceLost: (() => void) | null;
+  /** What `state.error` is made of (view-errors.ts). */
+  readonly errors: ViewErrors;
   /** Camera inputs of the current frame (null until the GPU side is ready). */
   inputs: Stage3Inputs<CameraFrame> | null;
   /**
@@ -371,7 +375,6 @@ export type Stage3View = {
   /** Frames skipped because their RGB / depth was unusable (see shouldDropFrame). */
   droppedFrames: number;
   captureVersion: number;
-  readonly lostDevices: WeakSet<GPUDevice>;
   lastUncaptured: number;
   /** Camera of the last drawn frame (test hooks: projection of world points). */
   lastCam: CameraFrame | null;
@@ -382,7 +385,7 @@ export type Stage3View = {
   afterFrame: (() => void) | null;
   /** Test hook: when set, the submit -> onSubmittedWorkDone wall time of every frame is pushed. */
   frameGpuWallMs: number[] | null;
-  state: Stage3ViewState;
+  state: Omit<Stage3ViewState, 'error'>;
   readonly orientation: OrientationResolver;
   /** Called when the mode changes (so the `camera.orientationMode` param can follow the O key). */
   onOrientationMode: ((m: OrientationMode) => void) | null;
@@ -425,7 +428,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     },
     passNames: new Set<string>(),
     removers: [],
-    unPassErrors: null,
+    unDeviceLost: null,
+    errors: createViewErrors(),
     inputs: null,
     viewInputs: null,
     renderSize_: { width: 1, height: 1 },
@@ -506,7 +510,6 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     hasDepth: false,
     droppedFrames: 0,
     captureVersion: 0,
-    lostDevices: new WeakSet<GPUDevice>(),
     lastUncaptured: 0,
     lastCam: null,
     afterFrame: null,
@@ -518,7 +521,6 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       liveName: null,
       framesShown: 0,
       lastFrameId: null,
-      error: null,
       cubePlaced: false,
       debug: 'off',
       droppedFrames: 0,
@@ -795,13 +797,17 @@ export function gameTabStage3View(self: Stage3View): GameTabView | null {
   return self.gameTab_;
 }
 
-function setErrorStage3View(self: Stage3View, message: string | null): void {
-  self.state.error = message;
+/** The HUD's error line now (one failing pass must not blank the view: it is said here). */
+function errorLineStage3View(self: Stage3View): string | null {
+  const g = graphRenderHost(self.o.host);
+  const passes = g ? graphErrors(g).filter((e) => self.passNames.has(e.pass)) : [];
+  return viewErrorLine(self.errors, passes, performance.now());
 }
 
 export function getStateStage3View(self: Stage3View): Stage3ViewState {
   return {
     ...self.state,
+    error: errorLineStage3View(self),
     cubePlaced: self.cubePass.model !== null,
     debug: getParam(self.background, 'debug'),
     droppedFrames: self.droppedFrames,
@@ -888,10 +894,11 @@ export function startStage3View(self: Stage3View): void {
       () => self.cameras.mode,
     );
   }
-  // One failing pass must not blank the view: surface it in the HUD line (state.error).
-  self.unPassErrors = onPassErrorRenderHost(self.o.host, (e) => {
-    if (self.passNames.has(e.pass))
-      setErrorStage3View(self, `pass ${e.pass} ${e.phase} failed: ${e.message}`);
+  // the host's list, not a reaction on `device.lost`: that one would keep this view until the
+  // device goes
+  self.unDeviceLost = onDeviceLostRenderHost(self.o.host, (info) => {
+    self.errors.device = `GPU device lost (${info.reason}): ${info.message}`;
+    destroyGpuStage3View(self);
   });
   addClientRenderHost(self.o.host, self.client);
   self.removeView = addViewRenderHost(self.o.host, self.hostView);
@@ -905,8 +912,8 @@ export function stopStage3View(self: Stage3View): void {
   removeClientRenderHost(self.o.host, self.client);
   self.removeView?.();
   self.removeView = null;
-  self.unPassErrors?.();
-  self.unPassErrors = null;
+  self.unDeviceLost?.();
+  self.unDeviceLost = null;
   // removes (and destroys) the view's graph passes
   for (const r of self.removers.splice(0)) r();
   self.passNames.clear();
@@ -933,28 +940,24 @@ function destroyGpuStage3View(self: Stage3View): void {
 }
 
 function ensureGpuStage3View(self: Stage3View): Gpu | null {
-  if (self.gpu) return self.gpu;
   const device = deviceRenderHost(self.o.host);
-  if (!device || self.lostDevices.has(device)) return null;
+  if (self.gpu && self.gpu.device === device) return self.gpu;
+  destroyGpuStage3View(self); // the host replaced the device
+  if (!device) return null; // lost: the HUD line says so until the host has another one
   const context = self.o.canvas.getContext('webgpu');
   if (!context) {
-    self.state.error = 'no webgpu context';
+    self.errors.context = 'no webgpu context';
     return null;
   }
-  // A lost device is a terminal state of this view (the Engine owns the device and does not
-  // recreate it): show it in the HUD line and stop rendering; no retry / reload loop.
-  void device.lost.then((info) => {
-    self.lostDevices.add(device);
-    setErrorStage3View(self, `GPU device lost (${info.reason}): ${info.message}`);
-    if (self.gpu?.device === device) destroyGpuStage3View(self);
-  });
+  self.errors.context = null;
+  self.errors.device = null;
   const onUncaptured = (e: Event) => {
     const err = (e as GPUUncapturedErrorEvent).error;
     const now = performance.now();
     if (now - self.lastUncaptured < 1000) return; // rate-limit: a broken pass fires every frame
     self.lastUncaptured = now;
     console.warn('[stage3] uncaptured GPU error', err);
-    setErrorStage3View(self, `GPU error: ${err?.message ?? 'unknown'}`);
+    self.errors.gpu = { message: `GPU error: ${err?.message ?? 'unknown'}`, at: now };
   };
   device.addEventListener('uncapturederror', onUncaptured);
   const { format } = configureCanvasRenderHost(self.o.host, self.o.canvas);
@@ -1024,8 +1027,9 @@ async function ingestStage3View(self: Stage3View, f: CapturedFrame): Promise<voi
   if (!ensureGpuStage3View(self)) return;
   try {
     assertArkitConventions(f.meta.conventions);
+    self.errors.capture = null;
   } catch (e) {
-    self.state.error = String(e);
+    self.errors.capture = String(e);
     return;
   }
   const rgb = section(f, 'rgb');

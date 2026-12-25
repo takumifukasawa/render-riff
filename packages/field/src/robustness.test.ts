@@ -254,6 +254,57 @@ describe('FieldPass revision slot across re-attach (F301-2)', () => {
   });
 });
 
+describe('an apply while the grid is reallocated (RA1)', () => {
+  const setup = () => {
+    const { device } = fakeDevice();
+    let built!: () => void;
+    const wait = new Promise<void>((r) => (built = r));
+    Object.assign(device, {
+      createComputePipelineAsync: async () => {
+        await wait;
+        return { id: 'live' };
+      },
+    });
+    const pass = createFieldPass({
+      shared: createSharedResourceRegistry(),
+      log: quiet,
+      holdUpdate: true,
+      liveUpdate: (target) => ({
+        apply: async () => ({
+          revision: 1,
+          status: (await target.applyCompute('// wgsl', 1)).status,
+        }),
+      }),
+    });
+    simulate(pass, device);
+    return { device, pass, built };
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('goes live on the new grid', async () => {
+    const { device, pass, built } = setup();
+    const done = applyUpdateFieldPass(pass, 'x');
+    const cells = gridFieldPass(pass).cells;
+    setParam(pass.params, 'cell', 0.25);
+    simulate(pass, device);
+    expect(gridFieldPass(pass).cells).not.toBe(cells);
+    built();
+    await tick();
+    simulate(pass, device);
+    afterSubmitFieldPass(pass);
+    expect((await done)?.status).toBe('applied');
+  });
+
+  it('is still disposed when the pass was released meanwhile, also after it attached again', async () => {
+    const { device, pass, built } = setup();
+    const done = applyUpdateFieldPass(pass, 'x');
+    destroyFieldPass(pass);
+    simulate(pass, device);
+    built();
+    expect((await done)?.status).toBe('disposed');
+  });
+});
+
 describe('fixed-point headroom (F301-6)', () => {
   it('depth splat add shrinks so 1M samples in one cell cannot wrap', () => {
     const samples = 1024 * 1024;

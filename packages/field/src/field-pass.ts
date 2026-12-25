@@ -429,6 +429,7 @@ async function applyComputeFieldPass<O extends FieldApplyOutcome, D extends Fiel
   const { accepted, dropped } = acceptRevision(self.slotU, revision);
   if (!accepted) return base('stale');
   if (dropped?.revision != null) resolveFieldPass(self, dropped.revision, 'stale', null);
+  const slot = self.slotU;
   const layout = g.device.createPipelineLayout({ bindGroupLayouts: [g.updLayout] });
   const built = await buildPipeline(g.device, wgsl, (module) =>
     g.device.createComputePipelineAsync({
@@ -442,7 +443,8 @@ async function applyComputeFieldPass<O extends FieldApplyOutcome, D extends Fiel
     pipelineError: built.ok ? null : built.pipelineError,
     timings: { ...built.timings, firstFrameAt: null },
   };
-  if (self.gpu !== g || self.disposed) return base('disposed', fields);
+  // a regrid replaces `self.gpu` but keeps the slot; a release starts a new one
+  if (self.slotU !== slot || self.disposed) return base('disposed', fields);
   if (!isLatestRevision(self.slotU, revision)) return base('stale', fields);
   if (!built.ok) return base('failed', fields);
   return new Promise<PipelineApplyResult>((resolve) => {

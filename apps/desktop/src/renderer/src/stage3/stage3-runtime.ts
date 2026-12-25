@@ -112,7 +112,7 @@ import { freeLaneRun } from '../host/free-particles-source';
 import { initialLaneThrottle, installVfxDevHook, VFX_FREE_ON } from './vfx/dev';
 import { laneControlSpecs } from './vfx/lane-controls';
 import {
-  createViewThrottleFollower,
+  followerOfSet,
   updateViewThrottleFollower,
   disposeViewThrottleFollower,
 } from './vfx/view-throttle';
@@ -556,23 +556,20 @@ function buildStage3Runtime(
   registerParamSet(params, cam.params);
   // View transition: the PointCloud lane's Throttle follows the background weight (C401: the
   // composited cameras' blend weight; manual wins).
-  const followPointCloud = () =>
-    laneIdsVfxLayer(layer).includes('pointcloud')
-      ? createViewThrottleFollower(paramsVfxLayer(layer, 'pointcloud'))
-      : null;
-  let follower = followPointCloud();
+  const pointCloudSet = () => layer.lanes.find((l) => l.ctl.id === 'pointcloud')?.params ?? null;
+  let follower = followerOfSet(null, pointCloudSet());
   undo.push(() => {
     if (follower) disposeViewThrottleFollower(follower);
   });
-  if (follower) {
-    c.passes.add({
-      name: 'view-throttle-link',
-      slot: 'opaque',
-      prepare: () =>
-        follower && updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight),
-      encode: () => {},
-    });
-  }
+  c.passes.add({
+    name: 'view-throttle-link',
+    slot: 'opaque',
+    prepare: () => {
+      follower = followerOfSet(follower, pointCloudSet()); // the scene adds / removes the lane
+      if (follower) updateViewThrottleFollower(follower, c.state.mode, c.state.firstPersonWeight);
+    },
+    // no encode, as `vfx-scene-lanes`: no timer marker
+  });
   // MIDI slot -> param (only slots that change after this point move their param).
   // G1d: the targets follow the lane entities (old `vfx.<effect>.*` ids); bound again when the
   // scene adds / removes a lane. Each warning is logged once.
@@ -693,10 +690,8 @@ function buildStage3Runtime(
       restartLaneParams(layer, laneStart);
       // the PointCloud follower's "manual" memory: the restart's writes are not the operator's (the
       // scene may have lost the lane since the view opened: the web player opens it before the scene)
-      if (follower) {
-        disposeViewThrottleFollower(follower);
-        follower = followPointCloud();
-      }
+      if (follower) disposeViewThrottleFollower(follower);
+      follower = followerOfSet(null, pointCloudSet());
       resetVfxLayer(layer);
       restartSceneCameras(c.cameras);
     },
