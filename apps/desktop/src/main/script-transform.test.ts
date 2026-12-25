@@ -36,6 +36,18 @@ describe('resolveSpecifier', () => {
     expect(resolveSpecifier('scripts/spin.ts', './util.ts', ctx)).toEqual({ to: './util.ts' });
     expect(resolveSpecifier('scripts/sub/deep.ts', '../util', ctx)).toEqual({ to: '../util.ts' });
   });
+  it('VS1: adds .ts to a script name with a dot in it', () => {
+    const dotted = { ...ctx, files: new Set([...ctx.files, 'scripts/enemy.utils.ts']) };
+    expect(resolveSpecifier('scripts/spin.ts', './enemy.utils', dotted)).toEqual({
+      to: './enemy.utils.ts',
+    });
+    expect(
+      resolveSpecifier('scripts/spin.ts', './enemy.utils', { ...dotted, target: 'export' }),
+    ).toEqual({ to: './enemy.utils.js' });
+    expect(resolveSpecifier('scripts/spin.ts', './enemy.json', dotted)).toMatchObject({
+      problem: expect.stringContaining('only .ts'),
+    });
+  });
   it('rewrites an active module to its shim URL', () => {
     expect(resolveSpecifier('scripts/spin.ts', 'render-riff', ctx)).toEqual({
       to: 'rr-script://api/render-riff.js',

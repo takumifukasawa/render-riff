@@ -110,7 +110,7 @@ describe('app editable functions', () => {
       sketch: {
         load: async (_n: string, f: string) => (f === 'fx.vfx.json' ? JSON.stringify(effect) : ''),
         save: async () => undefined,
-        list: async () => [],
+        list: async () => ['fx.vfx.json'],
       } as never,
       rebuild: async () => [{ lane: 'fx', revision: 1, status: 'applied' as const }],
       loadModules: async (_doc, override) => {

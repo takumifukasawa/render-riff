@@ -8,6 +8,7 @@ import {
   type VfxEffectEntity,
 } from '@render-riff/vfx';
 import {
+  applyModuleText,
   applyVfxOps,
   checkVfxOps,
   createVfxDoc,
@@ -25,6 +26,7 @@ import {
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import { existsSync } from 'node:fs';
 import { effectModulesLoader } from './module-files';
+import type { AppliedModules } from './applied-modules';
 
 function setup(
   opts: {
@@ -50,10 +52,18 @@ function setup(
     disk.set(file!, t);
     return t;
   };
+  const applied: AppliedModules = new Map();
   const sc = opts.compile ? loadShaderCompiler(wasmEntryPath) : null;
   const docs = createVfxDocs({
     ...(sc
-      ? { loadModules: effectModulesLoader(load, async (id, src) => sc.compileVfxModule(id, src)) }
+      ? {
+          applied,
+          loadModules: effectModulesLoader(
+            load,
+            async (id, src) => sc.compileVfxModule(id, src),
+            applied,
+          ),
+        }
       : {}),
     sketch: {
       list: async () => [...disk.keys()].sort(),
@@ -802,6 +812,38 @@ describe('MS1: an effect is saved with a compare', () => {
     expect(docNow(docs).capacity).toBe(1234);
   });
 
+  it('VS1: an effect whose file was deleted or renamed leaves the list; its name is free again', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    const text = disk.get('mine.vfx.json')!;
+    disk.delete('mine.vfx.json');
+    const changes: VfxDocChange[] = [];
+    subscribeVfxDocs(docs, (c) => changes.push(c));
+    expect(await loadVfxDocs(docs)).toEqual(['broken']);
+    expect([...docs.files.keys()]).toEqual(['broken']);
+    expect(changes.map((c) => c.name)).toEqual(['mine']);
+    await createVfxDoc(docs, 'mine');
+    expect(docs.files.get('mine')!.history!.undo).toEqual([]);
+    // renamed outside: only the new name stays
+    disk.delete('mine.vfx.json');
+    disk.set('other.vfx.json', text.replace('"mine"', '"other"'));
+    await loadVfxDocs(docs);
+    expect([...docs.files.keys()].sort()).toEqual(['broken', 'other']);
+  });
+
+  it('VS1: a list read before an effect was created does not drop it', async () => {
+    const { docs } = setup();
+    await loadVfxDocs(docs);
+    await Promise.all([createVfxDoc(docs, 'fresh'), loadVfxDocs(docs), loadVfxDocs(docs)]);
+    const list = docs.deps.sketch.list;
+    const old = await list('vfx');
+    await createVfxDoc(docs, 'later');
+    let calls = 0;
+    docs.deps.sketch.list = async (dir) => (calls++ === 0 ? old : list(dir));
+    await loadVfxDocs(docs);
+    expect([...docs.files.keys()].sort()).toEqual(['broken', 'fresh', 'later', 'mine']);
+  });
+
   it('quick edits and undos in a row never refuse each other', async () => {
     const { docs, disk } = setup();
     await loadVfxDocs(docs);
@@ -828,5 +870,100 @@ describe('MS1: an effect is saved with a compare', () => {
     await report;
     expect(docNow(docs)).toEqual(JSON.parse(disk.get('mine.vfx.json')!));
     expect(docNow(docs).initialize.find((m) => m.id === 'life')!.params!['max']).toBe(0.5);
+  });
+});
+
+describe.skipIf(!existsSync(wasmEntryPath))('VS1: an applied module text that is not saved', () => {
+  const mod = (k: string, params = '', args = '') => `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"]${params} }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime${args}) {
+    particle.velocity.y += ${k} * deltaTime;
+}
+`;
+  const A = mod('1.0');
+  const B = mod(
+    'gain',
+    ', "params": {"gain": {"type": "float", "default": 2, "doc": "Gain."}}',
+    ', float gain',
+  );
+  const setGain = { op: 'set' as const, path: ['update', 'lift', 'params'], value: { gain: 3 } };
+
+  async function opened() {
+    const s = setup({ compile: true });
+    s.disk.set('lift.glsl', A);
+    const def = effectTemplate('mine');
+    def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+    s.disk.set('mine.vfx.json', serializeEffectFile(def));
+    await loadVfxDocs(s.docs);
+    const source = () => s.docs.files.get('mine')!.modules.get('lift')!.source;
+    return { ...s, source };
+  }
+
+  it('stays in use for edits and undo; a param only it declares is accepted with a warning', async () => {
+    const { docs, disk, source } = await opened();
+    expect((await applyModuleText(docs, 'lift.glsl', B)).errors).toEqual([]);
+    const other = await applyVfxOps(docs, 'mine', [setLifeMax]);
+    expect(other).toMatchObject({ status: 'applied' });
+    expect(other.warnings.join()).not.toMatch(/lift\.glsl/);
+    expect(source()).toBe(B);
+    const checked = await checkVfxOps(docs, 'mine', [setGain]);
+    expect(checked.ok).toBe(true);
+    expect(checked.warnings.join()).toMatch(/vfx\/lift\.glsl is applied but not saved/);
+    const r = await applyVfxOps(docs, 'mine', [setGain]);
+    expect(r.status).toBe('applied');
+    expect(r.warnings.join()).toMatch(/vfx\/lift\.glsl is applied but not saved.*gain/);
+    expect((await undoVfxDoc(docs, 'mine'))!.warnings.join()).not.toMatch(/lift\.glsl/);
+    expect(source()).toBe(B);
+    expect(disk.get('lift.glsl')).toBe(A);
+  });
+
+  it('a save ends it: the file counts again, without a warning', async () => {
+    const { docs, disk, source } = await opened();
+    await applyModuleText(docs, 'lift.glsl', B);
+    disk.set('lift.glsl', B); // the editor's save: not reported to this window
+    const r = await applyVfxOps(docs, 'mine', [setGain]);
+    expect(r).toMatchObject({ status: 'applied' });
+    expect(r.warnings.join()).not.toMatch(/lift\.glsl/);
+    const C = B.replace('gain *', '2.0 * gain *');
+    disk.set('lift.glsl', C);
+    await vfxFileChanged(docs, 'lift.glsl', C);
+    expect(source()).toBe(C);
+  });
+
+  it('a change outside ends it; a late report of the text it was applied over does not', async () => {
+    const { docs, disk, source } = await opened();
+    await applyModuleText(docs, 'lift.glsl', B);
+    await vfxFileChanged(docs, 'lift.glsl', A);
+    expect(source()).toBe(B);
+    const C = mod('5.0');
+    disk.set('lift.glsl', C);
+    await vfxFileChanged(docs, 'lift.glsl', C);
+    expect(source()).toBe(C);
+    disk.set('lift.glsl', A); // back to the text it was applied over
+    await vfxFileChanged(docs, 'lift.glsl', A);
+    expect(source()).toBe(A);
+  });
+
+  it('a text whose lanes fail to build is not kept', async () => {
+    const s = setup({ compile: true, fail: true });
+    s.disk.set('lift.glsl', A);
+    const def = effectTemplate('mine');
+    def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+    s.disk.set('mine.vfx.json', serializeEffectFile(def));
+    expect((await applyModuleText(s.docs, 'lift.glsl', B)).errors).not.toEqual([]);
+    expect(s.docs.deps.applied!.size).toBe(0);
+  });
+
+  it('a text that does not compile is not kept; applying the saved text ends it', async () => {
+    const { docs, source } = await opened();
+    await applyModuleText(docs, 'lift.glsl', B);
+    expect((await applyModuleText(docs, 'lift.glsl', mod('nope'))).errors).not.toEqual([]);
+    await applyVfxOps(docs, 'mine', [setLifeMax]);
+    expect(source()).toBe(B);
+    await applyModuleText(docs, 'lift.glsl', A);
+    await undoVfxDoc(docs, 'mine');
+    expect(source()).toBe(A);
+    expect(docs.deps.applied!.size).toBe(0);
   });
 });

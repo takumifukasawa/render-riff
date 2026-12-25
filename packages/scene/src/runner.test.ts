@@ -415,6 +415,71 @@ describe('script runner: exceptions', () => {
     expect(log).toEqual(['onDisable:good/c1', 'onDestroy:good/c1']);
   });
 
+  it('VS1: a throwing `state` fails its instance alone: one report, the others keep running', () => {
+    let good = 0;
+    let bad = 0;
+    const r = createModuleRegistry();
+    const Bad = defineComponent({
+      id: 'bad',
+      state: (): { n: number } => {
+        throw new Error('boom in state');
+      },
+      update: () => void bad++,
+      onDestroy: () => void bad++,
+    });
+    const Good = defineComponent({ id: 'good', update: () => void good++ });
+    registerModule(r, defineModule({ name: 'project', components: [Bad, Good] }));
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({ registry: r, onError: (e) => errors.push(e) });
+    setPlayingScriptRunner(runner, true);
+    const s = scene(
+      ent('a', [{ id: 'c1', type: 'bad', data: {} }]),
+      ent('b', [{ id: 'c1', type: 'good', data: {} }]),
+    );
+    execScriptRunner(runner, s, frame());
+    execScriptRunner(runner, s, frame());
+    expect(good).toBe(2);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      kind: 'component',
+      type: 'bad',
+      entity: 'a',
+      component: 'c1',
+      stage: 'state',
+      message: 'boom in state',
+    });
+    setPlayingScriptRunner(runner, false);
+    expect(bad).toBe(0);
+  });
+
+  it('VS1: a cleanup may write to its own entity after the entity was deleted; onDestroy still runs', () => {
+    const log: string[] = [];
+    const r = createModuleRegistry();
+    const Reset = defineComponent({
+      id: 'reset',
+      props: { v: prop.number({ default: 1 }) },
+      onDisable: (self) => {
+        self.entity.transform.t = [0, 0, 0];
+        self.props.v = 2;
+        log.push('onDisable');
+      },
+      onDestroy: (self, ctx) => {
+        ctx.write(self.entity, ['transform', 't'], [0, 0, 0]);
+        log.push('onDestroy');
+        ctx.write('never-there', ['transform', 't'], [0, 0, 0]);
+      },
+    });
+    registerModule(r, defineModule({ name: 'project', components: [Reset] }));
+    const errors: ScriptErrorReport[] = [];
+    const runner = createScriptRunner({ registry: r, onError: (e) => errors.push(e) });
+    setPlayingScriptRunner(runner, true);
+    execScriptRunner(runner, scene(ent('a', [{ id: 'c1', type: 'reset', data: {} }])), frame());
+    execScriptRunner(runner, scene(), frame());
+    expect(log).toEqual(['onDisable', 'onDestroy']);
+    // another entity that does not exist is still an error
+    expect(errors.map((e) => e.message)).toEqual(['ctx.write: no entity never-there in the scene']);
+  });
+
   it('an exception in start fails the instance before its first update; Restart gives it a fresh try', () => {
     const { log, runner, errors } = setup({ throwIn: 'start' });
     setPlayingScriptRunner(runner, true);

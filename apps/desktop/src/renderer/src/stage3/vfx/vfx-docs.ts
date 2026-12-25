@@ -60,6 +60,7 @@ import { createApiError } from '../../../../shared/api/protocol';
 import { docConflict } from '../../api/output/folder-docs';
 import type { LaneSampleRequest } from './lane-sample';
 import type { SketchApi, SketchReplaceResult } from '../../../../shared/preload-api';
+import { keepAppliedModule, type AppliedModules } from './applied-modules';
 import { effectUsesModuleFile, type EffectModulesLoader } from './module-files';
 
 /** One lane's rebuild after an edit (`revision` = the lane's rebuild revision). */
@@ -85,6 +86,8 @@ export type VfxDocsDeps = {
    * effect with module files does not validate).
    */
   loadModules?: EffectModulesLoader;
+  /** VS1: the applied, not saved module texts `loadModules` reads (absent: an apply is not kept). */
+  applied?: AppliedModules;
   /** The lane (entity) ids that run effect `effectId` in the scene now. */
   lanesOf: (effectId: string) => string[];
   /**
@@ -209,6 +212,25 @@ async function checkWithModules(
 }
 
 /**
+ * VS1: the warning of a valid document that needs an applied module text: it does not load with the
+ * module files as they are saved (it sets a param only the applied text declares).
+ */
+async function unsavedModuleWarnings(self: VfxDocs, name: string, doc: unknown): Promise<string[]> {
+  const { applied, loadModules } = self.deps;
+  const files = [...new Set(customModuleRefs(doc).map((r) => r.path))].filter((f) =>
+    applied?.has(f),
+  );
+  if (!loadModules || files.length === 0) return [];
+  const saved = await loadModules(doc, undefined, true);
+  const r = checkEffectDoc(name, doc, saved.modules);
+  if (r.ok) return [];
+  const which = files.map((f) => `${VFX_EFFECTS_DIR}/${f}`).join(', ');
+  return [
+    `${which} is applied but not saved: until it is saved, this effect does not load after a restart (${[...saved.errors, ...r.errors][0]})`,
+  ];
+}
+
+/**
  * Take the text of `vfx/<name>.vfx.json` into the document: a valid one becomes the document
  * (an outside change is one undo step, `takeoverDoc`); an invalid one is kept as problems. The
  * caller reports the change (`changed`).
@@ -267,10 +289,42 @@ function editOf(h: DocHistory, ops: readonly DocOp[]) {
   };
 }
 
-/** Read every effect file of the project (`vfx/*.vfx.json`) not read yet. Returns the names. */
-export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
+/** The names of the project's effect files now. */
+async function effectNamesOnDisk(self: VfxDocs): Promise<string[]> {
   const files = await self.deps.sketch.list(VFX_EFFECTS_DIR);
-  const names = files.map(effectIdOfFile).filter((n): n is string => n !== null);
+  return files.map(effectIdOfFile).filter((n): n is string => n !== null);
+}
+
+/** VS1: a built-in's file is read by the built-in's name, so its letter case may differ. */
+const hasFile = (names: readonly string[], name: string): boolean =>
+  names.includes(name) ||
+  (PROJECT_SEEDED_EFFECT_IDS.includes(name) &&
+    names.some((n) => n.toLowerCase() === name.toLowerCase()));
+
+/**
+ * VS1: drop each document whose file is gone (deleted or renamed). Its lanes keep running. Asked
+ * again inside the effect's queue: an edit under way may have created the file since `names`.
+ */
+async function dropDeletedDocs(self: VfxDocs, names: readonly string[]): Promise<void> {
+  await Promise.all(
+    [...self.files.keys()]
+      .filter((n) => !hasFile(names, n))
+      .map((n) =>
+        serial(self, n, async () => {
+          if (!self.files.has(n) || hasFile(await effectNamesOnDisk(self), n)) return;
+          await takeOutside(self, n, null);
+        }),
+      ),
+  );
+}
+
+/**
+ * Read every effect file of the project (`vfx/*.vfx.json`) not read yet, and drop the documents
+ * whose file is gone. Returns the names.
+ */
+export async function loadVfxDocs(self: VfxDocs): Promise<string[]> {
+  const names = await effectNamesOnDisk(self);
+  await dropDeletedDocs(self, names);
   await Promise.all(names.filter((n) => !self.files.has(n)).map((n) => readVfxDoc(self, n)));
   return names;
 }
@@ -414,10 +468,11 @@ export async function checkVfxOps(
   const r = await checkWithModules(self, name, pre.doc);
   if (!r.ok) return { ok: false, errors: r.errors, warnings: [], effect: pre.doc };
   const w = editWarnings(self, name, r.def, r.modules);
+  const unsaved = await unsavedModuleWarnings(self, name, pre.doc);
   return {
     ok: true,
     errors: [],
-    warnings: [...w.bindings, ...w.overrides],
+    warnings: [...w.bindings, ...w.overrides, ...unsaved],
     effect: pre.doc,
   };
 }
@@ -483,6 +538,7 @@ async function writeAndRebuild(
   commit: () => void,
 ): Promise<{ result: Omit<VfxApplyResult, 'opCount'>; build: VfxDocBuild }> {
   const file = fileOf(name);
+  const unsaved = await unsavedModuleWarnings(self, name, JSON.parse(text));
   let saved: SketchReplaceResult;
   try {
     saved = await self.deps.sketch.replace(VFX_EFFECTS_DIR, file, text, docOf(self, name).text);
@@ -511,7 +567,7 @@ async function writeAndRebuild(
   d.build = buildOf(done);
   changed(self, name);
   return {
-    result: { ...done, warnings: [...lost.bindings, ...lost.overrides] },
+    result: { ...done, warnings: [...lost.bindings, ...lost.overrides, ...unsaved] },
     build: d.build,
   };
 }
@@ -757,6 +813,8 @@ async function recheckModuleUsers(
   self: VfxDocs,
   file: string,
   override?: ModuleOverride,
+  /** VS1: called inside the effect's queue once an effect runs the module. */
+  onTaken?: () => void,
 ): Promise<{ users: number; rebuilt: VfxLaneRebuild[]; errors: string[] }> {
   await loadVfxDocs(self); // the effects that name it may not have been read by the API yet
   const out: VfxLaneRebuild[] = [];
@@ -792,6 +850,7 @@ async function recheckModuleUsers(
       const rebuilt = await rebuildAfterChange(self, d.name, file, r.def, r.modules);
       for (const f of rebuilt) if (f.status === 'failed') errors.push(...f.errors);
       out.push(...rebuilt);
+      if (rebuilt.every((f) => f.status !== 'failed')) onTaken?.();
       changed(self, d.name);
     });
   }
@@ -807,14 +866,22 @@ async function moduleFileChanged(self: VfxDocs, file: string): Promise<VfxLaneRe
  * G2a-2: the editor applied `text` to module file `vfx/<file>` (its `vfxModule.<name>` function;
  * not saved): every effect naming the file is checked with that text and its lanes rebuilt.
  * `errors` = the compile / validation / pipeline problems (module errors start with
- * `<file>:<line>:`); `users` = 0 when no effect names the file.
+ * `<file>:<line>:`); `users` = 0 when no effect names the file. VS1: a text an effect runs stays in
+ * use for every later check and rebuild until the file changes (applied-modules.ts).
  */
-export function applyModuleText(
+export async function applyModuleText(
   self: VfxDocs,
   file: string,
   text: string,
 ): Promise<{ users: number; rebuilt: VfxLaneRebuild[]; errors: string[] }> {
-  return recheckModuleUsers(self, file, { file, text });
+  const { applied, sketch } = self.deps;
+  const base = await sketch.load(VFX_EFFECTS_DIR, file).catch(() => null);
+  const keep = (): void => {
+    if (applied) keepAppliedModule(applied, file, { text, base });
+  };
+  const r = await recheckModuleUsers(self, file, { file, text }, keep);
+  if (r.users === 0) keep(); // an effect that names it later runs it
+  return r;
 }
 
 /**

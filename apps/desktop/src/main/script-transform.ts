@@ -117,12 +117,15 @@ type Resolved = { to: string } | { problem: string };
 export function resolveSpecifier(file: string, spec: string, ctx: TransformContext): Resolved {
   if (isRelative(spec)) {
     const ext = posix.extname(spec);
+    const inProject = (s: string): string => posix.normalize(posix.join(posix.dirname(file), s));
     let withTs: string;
     if (ext === '') withTs = `${spec}.ts`;
     else if (ext === '.ts') withTs = spec;
     else if (ext === '.js') withTs = `${spec.slice(0, -3)}.ts`;
+    // VS1: `./enemy.utils` is the script `enemy.utils.ts`
+    else if (ctx.files.has(inProject(`${spec}.ts`))) withTs = `${spec}.ts`;
     else return { problem: `cannot import ${spec}: only .ts project scripts can be imported` };
-    const target = posix.normalize(posix.join(posix.dirname(file), withTs));
+    const target = inProject(withTs);
     if (!target.startsWith(`${SCRIPTS_DIR}/`))
       return { problem: `cannot import ${spec}: it leaves the project's ${SCRIPTS_DIR}/ folder` };
     if (!ctx.files.has(target)) return { problem: `cannot import ${spec}: no file ${target}` };
