@@ -29,6 +29,7 @@ import { installMidiPermission } from './midi-permission';
 import { buildMenuTemplate } from './menu';
 import { CHANNELS } from '../shared/channels';
 import { ROLE_TITLE, type AppRole } from '../shared/app-windows';
+import type { PlacementSettings } from '../shared/output-placement';
 import { guardedOn, registerSenderRole } from './ipc-guard';
 import { rendererDevUrl } from './renderer-dev-url';
 import {
@@ -37,6 +38,7 @@ import {
   linkDownNotified,
   mayNavigateSelf,
   outputWindowMenuAction,
+  quitsWithoutEditor,
   showOutputWindow,
 } from './app-windows';
 import { createOutputPlacer, type OutputPlacer } from './output-placement';
@@ -142,6 +144,7 @@ registerPlacementIpc(
     showOutputWindowNow();
     return placer!.state();
   },
+  () => !!live('output'),
 );
 registerLastGoodIpc(projectRoot); // RV01: one last-good file per project
 registerSessionValuesIpc();
@@ -413,19 +416,16 @@ function createAppWindow(role: AppRole, extraQuery: Record<string, string> = {})
   return win;
 }
 
-function createOutputWindow(): void {
+function newPlacer(initial: PlacementSettings): OutputPlacer {
   const background = isBackgroundMode(process.env);
-  // a recreated output window (macOS activate) gets a fresh placer; the old one must stop
-  // listening to display events or both would place the same window
-  placer?.dispose();
-  placer = createOutputPlacer({
+  return createOutputPlacer({
     getWindow: () => live('output'),
     getEditorBounds: () => live('editor')?.getBounds() ?? null,
     screen,
     background,
     size: OUTPUT_SIZE,
     trafficLights: outputFrame.trafficLights,
-    initial: loadPlacementSettings(background),
+    initial,
     onSettings: background ? undefined : savePlacementSettings,
     onChange: (st) => {
       // both pages: the editor's picker / button and the output page's drag strip (T423)
@@ -434,7 +434,24 @@ function createOutputWindow(): void {
     },
     log: (l) => console.log(l),
   });
+}
+
+function createOutputWindow(): void {
+  const again = placer !== null;
+  placer ??= newPlacer(loadPlacementSettings(isBackgroundMode(process.env)));
   const win = createAppWindow('output');
+  // SH1: a window created again has its place at once (the fullscreen toggle starts from it)
+  if (again) placer.place(false);
+  // SH1: after a close the editor's controls must not go on saying "On". A fresh placer keeps the
+  // choice and drops the manual fullscreen; the old one must stop listening to display events or
+  // both would place the next window
+  win.on('closed', () => {
+    if (!placer) return;
+    const { settings } = placer.state();
+    placer.dispose();
+    placer = newPlacer(settings);
+    placer.place(false); // no window: only tells the pages
+  });
   audioIpc.watchFor(win); // CA4: the audio clock re-decodes a file whose mtime changed
   // TB3 (decision 0029 §3): no timeline files for the output: the editor mirrors its documents
   // the user dragged / resized the windowed output: remember it (T423; ignored in background mode)
@@ -518,6 +535,18 @@ async function smokeOutputScript(): Promise<string | null> {
     if (win && !win.isDestroyed()) win.destroy();
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** SH1: outside macOS the app ends when the editor is closed and no window is shown any more. */
+function quitIfNothingShown(): void {
+  // once the event is over: the closed window is gone from the list then
+  setImmediate(() => {
+    const anyShown = BrowserWindow.getAllWindows().some(
+      (w) => !w.isDestroyed() && (w.isVisible() || w.isMinimized()),
+    );
+    if (quitsWithoutEditor(process.platform, { editorOpen: !!live('editor'), anyShown }))
+      app.quit();
+  });
 }
 
 function createWindows(): void {
@@ -704,6 +733,11 @@ void app.whenReady().then(async () => {
     (raw) => setModuleGateConfig(moduleGate, raw),
   ).safety;
   await projectOpened; // M2c: a migration of the project's files is done before a window reads them
+  // SH1: every window counts (a monitor window too); set here, so the smoke mode has none of it
+  app.on('browser-window-created', (_e, win) => {
+    win.on('closed', quitIfNothingShown);
+    win.on('hide', quitIfNothingShown);
+  });
   createWindows();
   // macOS: clicking the Dock icon brings back a closed editor / output window
   app.on('activate', () => createWindows());

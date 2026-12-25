@@ -149,4 +149,34 @@ describe('TitleBar (UI04)', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(q('[data-testid="titlebar-menu-File"]'));
   });
+
+  it('SH1: a menu item runs with the focus back in the text field (Edit > Copy acts on it)', async () => {
+    const input = document.createElement('input');
+    document.body.append(input);
+    await mount('win');
+    let focused: Element | null = null;
+    chrome.runMenu.mockImplementation(() => {
+      focused = document.activeElement;
+      return Promise.resolve(true);
+    });
+    input.focus();
+    await click(q('[data-testid="titlebar-menu-Edit"]'));
+    expect(document.activeElement).not.toBe(input);
+    await click(q('[data-testid="titlebar-item-Copy"]'));
+    expect(focused).toBe(input);
+    // through another menu, and with the bar's button taking the focus (a real press does)
+    q('[data-testid="titlebar-menu-File"]').focus();
+    await click(q('[data-testid="titlebar-menu-File"]'));
+    await key(q('[role="menu"]'), 'ArrowRight');
+    await flush();
+    focused = null;
+    await click(q('[data-testid="titlebar-item-Copy"]'));
+    expect(focused).toBe(input);
+    // no field had the focus: an old one is not brought back
+    input.blur();
+    q('[data-testid="titlebar-menu-Edit"]').focus();
+    await click(q('[data-testid="titlebar-menu-Edit"]'));
+    await click(q('[data-testid="titlebar-item-Copy"]'));
+    expect(focused).not.toBe(input);
+  });
 });
