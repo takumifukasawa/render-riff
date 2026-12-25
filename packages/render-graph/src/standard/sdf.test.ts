@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SDF,
   marchSdf,
+  packSdfMaterial,
   packSdfObject,
+  SDF_MATERIAL_FLOATS,
   SDF_MAX_STEPS,
   SDF_OBJECT_FLOATS,
   sdfObjectsBounds,
@@ -76,6 +78,18 @@ describe('sdf object records', () => {
     expect(packSdfObject(out, 0, mirrored, DEFAULT_SDF)).toBe(true);
     expect(out[35]).toBe(-1);
     expect(out[42]).toBe(1);
+  });
+
+  it('pack the material record: the given one, else the colour with the built-in values', () => {
+    const out = new Float32Array(SDF_MATERIAL_FLOATS * 2).fill(9);
+    packSdfMaterial(out, SDF_MATERIAL_FLOATS, obj);
+    expect(out[SDF_MATERIAL_FLOATS - 1]).toBe(9);
+    const want = new Float32Array(SDF_MATERIAL_FLOATS);
+    want.set([0.2, 0.4, 0.6, 1, 0, 0, 0, 0, 0.5]);
+    expect(out.slice(SDF_MATERIAL_FLOATS)).toEqual(want);
+    const material = Float32Array.from({ length: SDF_MATERIAL_FLOATS }, (_, i) => i + 1);
+    packSdfMaterial(out, 0, { ...obj, material });
+    expect(out.slice(0, SDF_MATERIAL_FLOATS)).toEqual(material);
   });
 
   it('refuse a singular model, a non-finite model and a non-positive size', () => {

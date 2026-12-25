@@ -9,6 +9,11 @@ import { expect, test } from './fixtures';
 import type { CompileResult } from '@render-riff/shader-compiler-wasm/types';
 import { backmapWebGpuMessage } from '../src/renderer/src/live/wgsl-backmap';
 import { errorLine, PROBES } from './tint-probes';
+import {
+  pairedCode,
+  sdfMaterialFragmentId,
+  texturedFragmentId,
+} from '../src/shared/shader-variant';
 
 interface GpuMessage {
   type: string;
@@ -200,3 +205,40 @@ async function layoutJson(): Promise<string> {
   const { loadShaderCompiler } = await import('@render-riff/shader-compiler-wasm');
   return JSON.stringify(loadShaderCompiler().fragmentTemplateLayout());
 }
+
+test('M4A: the material variants pass Tint, with texture reads inside a loop and an if', async ({
+  hook,
+}) => {
+  const map =
+    '#define PI 3.0\nfloat hash(float x) { return x * PI; }\nfloat map(vec3 p) { return length(p) - 0.5 + 0.0 * hash(p.x); }\n';
+  const material = `/* rr-material
+{"textures": {"mask": {"doc": "Mask."}}} */
+#define PI 3.14159
+float hash(float x) { return fract(x * PI); }
+Surface surface(Surface s) {
+    for (int i = 0; i < 3; i++) {
+        if (hash(vWorldPos.x + float(i)) > 0.5) {
+            s.albedo *= tex_mask(vUv * float(i)).rgb + texLod_mask(vUv, log2(length(rrUvDx))).rgb;
+            s.roughness *= texTri_mask(vObjectPos, vNormal).g;
+        }
+    }
+    return s;
+}
+`;
+  const plain = material.replace(/^.*\n.*\n/, '').replace(/^.*(tex_mask|texTri_mask).*\n/gm, '');
+  const pair = sdfMaterialFragmentId('ball', 'wood');
+  for (const [id, code, textured] of [
+    ['map', map, false],
+    [texturedFragmentId('map'), map, true],
+    [texturedFragmentId('material.wood'), material, true],
+    [pair, pairedCode(map, plain), false],
+    [texturedFragmentId(pair), pairedCode(map, material), true],
+  ] as const) {
+    const p = await probe(hook.page, id, code);
+    expect(p.hostError, id).toBeNull();
+    expect(p.compile.diagnostics, id).toEqual([]);
+    expect(p.messages, id).toEqual([]);
+    expect(p.scopeError, id).toBeNull();
+    expect(p.compile.wgsl!.includes('@group(3)'), id).toBe(textured);
+  }
+});

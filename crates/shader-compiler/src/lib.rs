@@ -12,9 +12,12 @@
 
 mod call_spans;
 pub mod field_template;
+pub mod file_rename;
 pub mod fragment_template;
 pub mod material;
+pub mod material_textures;
 pub mod post;
+pub mod sdf_material;
 pub mod slot_file;
 pub mod span_json;
 pub mod template;

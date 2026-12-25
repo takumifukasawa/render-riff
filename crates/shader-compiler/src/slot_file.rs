@@ -90,11 +90,11 @@ fn tagged_comments(src: &str, tag: &str) -> Vec<usize> {
 }
 
 /// Parse the declaration of `src` (`None`: the file has none). `extra` reads what else the
-/// kind has among the top-level keys.
+/// kind has among the top-level keys; its first argument is the params' names.
 pub(crate) fn parse<D>(
     file: &SlotFile,
     src: &str,
-    extra: impl FnOnce(&[(String, Range<usize>, Json)], &mut Vec<FileError>) -> D,
+    extra: impl FnOnce(&[String], &[(String, Range<usize>, Json)], &mut Vec<FileError>) -> D,
 ) -> Result<Option<Parsed<D>>, Vec<FileError>> {
     let tag = file.tag;
     let start = src.len() - src.trim_start().len();
@@ -134,7 +134,8 @@ pub(crate) fn parse<D>(
         parse_params(get("params"), true, &mut errs),
         &mut errs,
     );
-    let extra = extra(items, &mut errs);
+    let names: Vec<_> = params.iter().map(|p| p.param.name.clone()).collect();
+    let extra = extra(&names, items, &mut errs);
     if errs.is_empty() {
         Ok(Some(Parsed { doc, params, extra }))
     } else {
@@ -191,23 +192,19 @@ pub(crate) fn locate_errors(
 ) -> Vec<LocatedDiagnostic> {
     let mut a = Assembler::default();
     a.fragment(fragment_id, src);
-    locate_file_errors(&finish(a), errs)
+    locate_file_errors(&a.finish(), 0, errs)
 }
 
-fn finish(a: Assembler) -> Assembly {
-    Assembly {
-        glsl: a.glsl,
-        fragments: a.fragments,
-    }
-}
-
-fn locate_file_errors(assembly: &Assembly, errs: Vec<FileError>) -> Vec<LocatedDiagnostic> {
-    let base = assembly.fragments[0].assembled_range.start;
+fn locate_file_errors(
+    assembly: &Assembly,
+    index: usize,
+    errs: Vec<FileError>,
+) -> Vec<LocatedDiagnostic> {
     errs.into_iter()
         .map(|e| LocatedDiagnostic {
             stage: Stage::Template,
             message: e.message,
-            location: Some(assembly.locate(base + e.at.start..base + e.at.end)),
+            location: Some(assembly.locate_source(index, e.at)),
         })
         .collect()
 }
@@ -231,42 +228,57 @@ pub(crate) fn param_args(params: &[PackedParam], floats: &str) -> String {
     args
 }
 
-fn assemble(file: &SlotFile, fragment_id: &str, src: &str, prelude: &str, tail: &str) -> Assembly {
-    let mut a = Assembler::default();
-    a.push(prelude);
+/// `head` (everything before the file: the prelude, other files), the file, then `tail`.
+fn assemble(
+    file: &SlotFile,
+    fragment_id: &str,
+    src: &str,
+    head: &Assembler,
+    tail: &str,
+) -> Assembly {
+    let mut a = head.clone();
     a.push(&format!("// ---- fragment: {} ----\n", file.banner));
     a.fragment(fragment_id, src);
     a.push("\n// ---- end fragment ----\n\n");
     a.push(tail);
-    finish(a)
+    a.finish()
 }
 
-/// Compile the file `src` with declaration `decl` as a fragment shader: `prelude`, the file, then
+/// Compile the file `src` with declaration `decl` as a fragment shader: `head`, the file, then
 /// the template's GLSL. `parts` gives the declared params and that GLSL. The declaration comes
 /// back when it parsed, even if the GLSL then failed.
 pub(crate) fn compile<D>(
     file: &SlotFile,
     fragment_id: &str,
     src: &str,
-    prelude: &str,
+    head: &Assembler,
     decl: Result<D, Vec<FileError>>,
     parts: impl FnOnce(&D) -> (&[PackedParam], String),
 ) -> (ParticleCompile, Option<D>) {
     match decl {
         Ok(d) => {
             let (params, tail) = parts(&d);
-            let c = compile_declared(file, fragment_id, src, prelude, params, &tail);
+            let c = compile_declared(file, fragment_id, src, head, params, &tail);
             (c, Some(d))
         }
-        Err(errs) => {
-            let assembly = assemble(file, fragment_id, src, prelude, "");
-            let diagnostics = locate_file_errors(&assembly, errs);
-            (failed(assembly, diagnostics), None)
-        }
+        Err(errs) => (refused(file, fragment_id, src, head, errs), None),
     }
 }
 
-fn failed(assembly: Assembly, diagnostics: Vec<LocatedDiagnostic>) -> ParticleCompile {
+/// The result for a file refused before the GLSL front end, with `errs` located in it.
+pub(crate) fn refused(
+    file: &SlotFile,
+    fragment_id: &str,
+    src: &str,
+    head: &Assembler,
+    errs: Vec<FileError>,
+) -> ParticleCompile {
+    let assembly = assemble(file, fragment_id, src, head, "");
+    let diagnostics = locate_file_errors(&assembly, head.fragments.len(), errs);
+    failed(assembly, diagnostics)
+}
+
+pub(crate) fn failed(assembly: Assembly, diagnostics: Vec<LocatedDiagnostic>) -> ParticleCompile {
     ParticleCompile {
         assembled_glsl: assembly.glsl,
         fragments: assembly.fragments,
@@ -280,16 +292,17 @@ fn compile_declared(
     file: &SlotFile,
     fragment_id: &str,
     src: &str,
-    prelude: &str,
+    head: &Assembler,
     params: &[PackedParam],
     tail: &str,
 ) -> ParticleCompile {
-    let assembly = assemble(file, fragment_id, src, prelude, tail);
-    let lint = lint_slot(&assembly, file.entry, src, file.instead);
+    let assembly = assemble(file, fragment_id, src, head, tail);
+    let index = head.fragments.len();
+    let lint = lint_slot(&assembly, index, file.entry, src, file.instead);
     if !lint.is_empty() {
         return failed(assembly, lint);
     }
-    let range = assembly.fragments[0].assembled_range.clone();
+    let range = assembly.fragments[index].assembled_range.clone();
     let compile = |glsl: &str| {
         compile_glsl_edited(glsl, naga::ShaderStage::Fragment, |m| {
             check_signature(file, m, params, glsl, range.clone())
@@ -298,7 +311,7 @@ fn compile_declared(
     let out = compile(&assembly.glsl).map_err(|errs| {
         // A missing / different slot function fails at the template's call. Without the call the
         // file parses, and the signature check names the problem at the user's line.
-        let alone = assemble(file, fragment_id, src, prelude, "void main() {}\n");
+        let alone = assemble(file, fragment_id, src, head, "void main() {}\n");
         compile(&alone.glsl).err().unwrap_or(errs)
     });
     locate_output(assembly, out)

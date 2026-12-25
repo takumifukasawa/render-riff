@@ -55,7 +55,7 @@ export interface CompileResult {
   /** Empty when the template itself could not be assembled (stage `template`). */
   assembledGlsl: string;
   fragments: Fragment[];
-  /** `fragmentMaterial` only: the declaration, once it parsed (even if the GLSL then failed). */
+  /** `fragmentMaterial` / `fragmentSdfMaterial` only: the declaration, once it parsed (even if the GLSL then failed). */
   material?: MaterialDeclaration;
   /** `fragmentPost` only: the declaration, once it parsed (even if the GLSL then failed). */
   post?: PostDeclaration;
@@ -77,6 +77,13 @@ export interface CompileOptions {
    * (`material.<name>` / `post.<name>`; default `'material'` / `'post'`).
    */
   fragmentId?: string;
+  /**
+   * M4A, `fragmentMaterial` / `fragmentSdf` / `fragmentSdfMaterial` only: the variant with the
+   * textures of bind group `materialTextureGroup` (and a mesh's uv at `materialUvLocation`).
+   */
+  textures?: boolean;
+  /** M4A, `fragmentSdfMaterial` only: the material file (`fragmentSrc` is the map file). */
+  material?: { fragmentId: string; code: string };
 }
 
 /**
@@ -88,6 +95,8 @@ export interface CompileOptions {
  * `surface()`): the object-space march writing the G-buffer + frag depth, groups `sdf*Group`.
  * `fragmentMaterial` (M2a): a material file, `rr-material` declaration (optional) + `surface()`
  * with the declared params as arguments; reads the instance's `MeshMaterial` (`material*`).
+ * `fragmentSdfMaterial` (M4A): an SDF map file (fragment id `fragmentId`, default `map`) shaded by a
+ * material file (option `material`), each with its own names and its own locations.
  * `fragmentPost` (G5P2): a post file, `rr-post` declaration (optional) + `vec3 post(vec3 color,
  * vec2 uv, <params>)`; bind group 0 as `fragmentGrade`, params from `rrParam(0)`, `mix` last
  * (`postMixParam`).
@@ -100,6 +109,7 @@ export type TemplateKind =
   | 'fragmentSurface'
   | 'fragmentSdf'
   | 'fragmentMaterial'
+  | 'fragmentSdfMaterial'
   | 'fragmentPost';
 
 export interface LayoutField {
@@ -167,7 +177,8 @@ export interface FragmentTemplateLayout {
    * T416: the SDF template (fragment id `map`): group 0 Camera (gpu-pass CAMERA_WGSL layout),
    * group 1 `Frame`, group 2 = read-only storage of `sdfObjectSize`-byte object records
    * (`sdfObjectsBinding`), the real-depth copy (`sdfDepthBinding`, unfilterable float) and a
-   * non-filtering sampler (`sdfSamplerBinding`). The march loop is capped at `sdfMaxSteps`.
+   * non-filtering sampler (`sdfSamplerBinding`) and one `material` record per object
+   * (`sdfMaterialsBinding`, M4A). The march loop is capped at `sdfMaxSteps`.
    */
   sdfFragmentId: string;
   sdfCameraGroup: number;
@@ -176,6 +187,7 @@ export interface FragmentTemplateLayout {
   sdfObjectsBinding: number;
   sdfDepthBinding: number;
   sdfSamplerBinding: number;
+  sdfMaterialsBinding: number;
   sdfObjectSize: number;
   sdfMaxSteps: number;
   /**
@@ -190,6 +202,21 @@ export interface FragmentTemplateLayout {
   material: StructLayout;
   materialParamFloats: number;
   materialReserved: string[];
+  /**
+   * M4A, the textured variants: group `materialTextureGroup` = a filtering repeat sampler, the
+   * built-in textures `materialTextureSlots` from `materialBuiltinTextureBinding` (slot `i` is sampled
+   * when bit `1 << i` of the record's `emissive.w` is set), the declared ones from
+   * `materialDeclaredTextureBinding` (at most `materialMaxDeclaredTextures`). `materialUvLocation` =
+   * the mesh's uv; `materialTextureReserved` = names a declared texture may not have.
+   */
+  materialTextureGroup: number;
+  materialTextureSamplerBinding: number;
+  materialBuiltinTextureBinding: number;
+  materialTextureSlots: string[];
+  materialDeclaredTextureBinding: number;
+  materialMaxDeclaredTextures: number;
+  materialUvLocation: number;
+  materialTextureReserved: string[];
   /**
    * G5P2: post files: the declared params are floats `0 .. postParamFloats` of `paramsPacked`,
    * float `postMixParam` is the pass's `mix`; `postReserved` = names a param may not have.
@@ -276,6 +303,16 @@ export interface MaterialDeclaration {
   doc: string | null;
   /** In declaration order (= the argument order of `surface()`). */
   params: MaterialParam[];
+  /** M4A: in declaration order; absent when the file declares none. */
+  textures?: MaterialTexture[];
+}
+
+/** A declared texture of a material file: binding `materialDeclaredTextureBinding + slot`. */
+export interface MaterialTexture {
+  name: string;
+  doc: string;
+  colorSpace: 'srgb' | 'linear';
+  slot: number;
 }
 
 /** Result of `parseMaterial`; `declaration` is `null` iff there are diagnostics. */

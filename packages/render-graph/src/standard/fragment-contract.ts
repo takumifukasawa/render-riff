@@ -45,6 +45,20 @@ export const SURFACE_FRAME_GROUP = 1;
 export const SURFACE_DEFAULT_ROUGHNESS = 0.5;
 export const SURFACE_DEFAULT_METALLIC = 0;
 
+/**
+ * M4A: the textured variants of the material templates (mesh, SDF, SDF + material): this group holds
+ * a filtering repeat sampler, the built-in textures (slot `i` at binding `BUILTIN + i`, sampled when bit
+ * `1 << i` of the material record's `emissive.w` is set) and the textures the file declares.
+ */
+export const MATERIAL_TEXTURE_GROUP = 3;
+export const MATERIAL_TEXTURE_SAMPLER_BINDING = 0;
+export const MATERIAL_BUILTIN_TEXTURE_BINDING = 1;
+export const MATERIAL_TEXTURE_SLOTS = ['color', 'normal', 'roughness', 'metallic'] as const;
+export const MATERIAL_DECLARED_TEXTURE_BINDING = 5;
+export const MATERIAL_MAX_DECLARED_TEXTURES = 4;
+/** Location of the mesh's uv (vec2f) from the vertex shader, textured variant only. */
+export const MATERIAL_UV_LOCATION = 7;
+
 /** Library full-screen triangle; `vUv` (0,0) top-left, like texture coordinates. */
 export const FRAGMENT_VERTEX_WGSL = `struct RrVsOut {
     @builtin(position) position: vec4<f32>,

@@ -25,6 +25,13 @@ import {
   FRAGMENT_VERTEX_ENTRY,
   FRAGMENT_VERTEX_WGSL,
   FULL_PASS_FRAGMENT,
+  MATERIAL_TEXTURE_GROUP,
+  MATERIAL_TEXTURE_SAMPLER_BINDING,
+  MATERIAL_BUILTIN_TEXTURE_BINDING,
+  MATERIAL_TEXTURE_SLOTS,
+  MATERIAL_DECLARED_TEXTURE_BINDING,
+  MATERIAL_MAX_DECLARED_TEXTURES,
+  MATERIAL_UV_LOCATION,
   GRADE_FRAGMENT,
   POST_USER_PARAMS,
   DEFAULT_SDF_MAP_GLSL,
@@ -37,6 +44,8 @@ import {
   SDF_OBJECT_GROUP,
   SDF_OBJECTS_BINDING,
   SDF_SAMPLER_BINDING,
+  SDF_MATERIAL_BYTES,
+  SDF_MATERIALS_BINDING,
   SDF_VERTEX_WGSL,
 } from '@render-riff/render-graph/standard';
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
@@ -84,6 +93,8 @@ describe('fragment template contract mirror (T409)', () => {
     ]);
     expect(SDF_OBJECT_BYTES).toBe(l.sdfObjectSize);
     expect(SDF_MAX_STEPS).toBe(l.sdfMaxSteps);
+    expect(SDF_MATERIALS_BINDING).toBe(l.sdfMaterialsBinding);
+    expect(SDF_MATERIAL_BYTES).toBe(l.material.size);
     const at = Object.fromEntries(l.frame.fields.map((f) => [f.name, f.offset]));
     // writeFrameUniform's float offsets x 4
     expect([at['resolution'], at['time'], at['deltaTime']]).toEqual([0, 8, 12]);
@@ -92,6 +103,26 @@ describe('fragment template contract mirror (T409)', () => {
     expect([at['timelineTime'], at['timelineDeltaTime']]).toEqual([176, 180]);
     // T419R2: rrSceneActive fills the padding (writeFrameUniform floats 46 / 47)
     expect(at['rrSceneActive']).toBe(184);
+  });
+
+  it('M4A: matches the texture bindings of the textured material variants', () => {
+    const l = sc.fragmentTemplateLayout();
+    expect([
+      MATERIAL_TEXTURE_GROUP,
+      MATERIAL_TEXTURE_SAMPLER_BINDING,
+      MATERIAL_BUILTIN_TEXTURE_BINDING,
+      MATERIAL_DECLARED_TEXTURE_BINDING,
+      MATERIAL_MAX_DECLARED_TEXTURES,
+      MATERIAL_UV_LOCATION,
+    ]).toEqual([
+      l.materialTextureGroup,
+      l.materialTextureSamplerBinding,
+      l.materialBuiltinTextureBinding,
+      l.materialDeclaredTextureBinding,
+      l.materialMaxDeclaredTextures,
+      l.materialUvLocation,
+    ]);
+    expect([...MATERIAL_TEXTURE_SLOTS]).toEqual(l.materialTextureSlots);
   });
 
   it('the default grade() slot and the default full pass compile', () => {
