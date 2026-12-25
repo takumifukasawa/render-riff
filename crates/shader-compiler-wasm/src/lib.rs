@@ -21,7 +21,9 @@ use serde::{Deserialize, Serialize};
 use shader_compiler::field_template::{self as ft, FieldTemplateOptions};
 use shader_compiler::fragment_template::{self as fr, FragmentKind};
 use shader_compiler::material as mat;
+use shader_compiler::material_textures as tex;
 use shader_compiler::post;
+use shader_compiler::sdf_material::{compile_sdf_material, SourceFile};
 use shader_compiler::slot_file::{diagnostic_line, PackedParam};
 use shader_compiler::template::{self as t, TemplateOptions};
 use shader_compiler::vfx_module as vmod;
@@ -44,6 +46,19 @@ pub struct CompileOptions {
     /// `"fragmentMaterial"` / `"fragmentPost"` only: the fragment id of the file in locations
     /// (`material.<name>` / `post.<name>`; default `"material"` / `"post"`).
     pub fragment_id: Option<String>,
+    /// M4A, `"fragmentMaterial"`, `"fragmentSdf"`, `"fragmentSdfMaterial"` only: the variant with the
+    /// textures of bind group 3 (a mesh's uv is location 7 then).
+    pub textures: bool,
+    /// M4A, `"fragmentSdfMaterial"` only: the material file (the source argument is the map file).
+    pub material: Option<MaterialSource>,
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialSource {
+    /// In locations, as `CompileOptions::fragment_id`.
+    pub fragment_id: String,
+    pub code: String,
 }
 
 impl CompileOptions {
@@ -53,6 +68,8 @@ impl CompileOptions {
         "injectTemplateDefect",
         "template",
         "fragmentId",
+        "textures",
+        "material",
     ];
 }
 
@@ -68,6 +85,8 @@ pub const TEMPLATE_FRAGMENT_SURFACE: &str = "fragmentSurface";
 pub const TEMPLATE_FRAGMENT_SDF: &str = "fragmentSdf";
 /// M2a: a material file (`rr-material` declaration + `surface()` with the params as arguments).
 pub const TEMPLATE_FRAGMENT_MATERIAL: &str = "fragmentMaterial";
+/// M4A: an SDF object's map file and a material file in one shader ([`CompileOptions::material`]).
+pub const TEMPLATE_FRAGMENT_SDF_MATERIAL: &str = "fragmentSdfMaterial";
 /// G5P2: a post file (`rr-post` declaration + `post()` with the params as arguments).
 pub const TEMPLATE_FRAGMENT_POST: &str = "fragmentPost";
 
@@ -123,7 +142,7 @@ pub struct Diagnostic {
     pub stage: &'static str,
     pub message: String,
     pub location: Option<Location>,
-    /// Material and post files only: 1-based line in the file.
+    /// Material, post and SDF + material files only: 1-based line in the file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
 }
@@ -145,7 +164,7 @@ pub struct CompileResult {
     pub diagnostics: Vec<Diagnostic>,
     pub assembled_glsl: String,
     pub fragments: Vec<Fragment>,
-    /// M2a, `fragmentMaterial` only: the declaration, once it parsed (even if the GLSL failed).
+    /// M2a, `fragmentMaterial` / `fragmentSdfMaterial` only: the declaration, once it parsed (even if the GLSL failed).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialDeclaration>,
     /// G5P2, `fragmentPost` only: as `material`.
@@ -189,15 +208,41 @@ fn stage_name(s: Stage) -> &'static str {
     }
 }
 
+fn refused_options(message: String) -> t::ParticleCompile {
+    t::ParticleCompile {
+        assembled_glsl: String::new(),
+        fragments: Vec::new(),
+        wgsl: None,
+        map: Vec::new(),
+        diagnostics: vec![t::LocatedDiagnostic {
+            stage: Stage::Template,
+            message,
+            location: None,
+        }],
+    }
+}
+
 /// Pure (non-JS) core of `compile`, testable natively.
 pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileResult {
     let mut material = None;
     let mut post_decl = None;
     let has_lines = matches!(
         options.template.as_deref(),
-        Some(TEMPLATE_FRAGMENT_MATERIAL | TEMPLATE_FRAGMENT_POST)
+        Some(TEMPLATE_FRAGMENT_MATERIAL | TEMPLATE_FRAGMENT_POST | TEMPLATE_FRAGMENT_SDF_MATERIAL)
     );
-    let c = match options.template.as_deref() {
+    let template = options.template.as_deref();
+    let c = match template {
+        Some(name)
+            if options.textures
+                && !matches!(
+                    name,
+                    TEMPLATE_FRAGMENT_MATERIAL
+                        | TEMPLATE_FRAGMENT_SDF
+                        | TEMPLATE_FRAGMENT_SDF_MATERIAL
+                ) =>
+        {
+            refused_options(format!("template `{name}` has no textured variant"))
+        }
         None | Some(TEMPLATE_PARTICLE) => t::compile_particle_fragment(fragment_src, &options.into()),
         Some(TEMPLATE_FIELD_UPDATE) => ft::compile_field_update(
             fragment_src,
@@ -210,10 +255,35 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
         Some(TEMPLATE_FRAGMENT_SURFACE) => {
             fr::compile_fragment(FragmentKind::Surface, fragment_src)
         }
+        Some(TEMPLATE_FRAGMENT_SDF) if options.textures => fr::compile_sdf_textured(fragment_src),
+        Some(TEMPLATE_FRAGMENT_SDF_MATERIAL) => match &options.material {
+            Some(m) => {
+                let id = options.fragment_id.as_deref();
+                let map = SourceFile {
+                    fragment_id: id.unwrap_or(fr::SDF_FRAGMENT_ID),
+                    src: fragment_src,
+                };
+                let file = SourceFile {
+                    fragment_id: &m.fragment_id,
+                    src: &m.code,
+                };
+                let c = compile_sdf_material(map, file, options.textures);
+                material = c.declaration.map(material_declaration);
+                c.compile
+            }
+            None => refused_options(format!(
+                "template `{TEMPLATE_FRAGMENT_SDF_MATERIAL}` needs the option `material`"
+            )),
+        },
         Some(TEMPLATE_FRAGMENT_SDF) => fr::compile_fragment(FragmentKind::Sdf, fragment_src),
         Some(TEMPLATE_FRAGMENT_MATERIAL) => {
             let id = options.fragment_id.as_deref();
-            let c = mat::compile_material(id.unwrap_or(mat::MATERIAL_FRAGMENT_ID), fragment_src);
+            let id = id.unwrap_or(mat::MATERIAL_FRAGMENT_ID);
+            let c = if options.textures {
+                mat::compile_material_textured(id, fragment_src)
+            } else {
+                mat::compile_material(id, fragment_src)
+            };
             material = c.declaration.map(material_declaration);
             c.compile
         }
@@ -223,19 +293,16 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             post_decl = c.declaration.map(post_declaration);
             c.compile
         }
-        Some(other) => t::ParticleCompile {
-            assembled_glsl: String::new(),
-            fragments: Vec::new(),
-            wgsl: None,
-            map: Vec::new(),
-            diagnostics: vec![t::LocatedDiagnostic {
-                stage: Stage::Template,
-                message: format!(
-                    "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}`, `{TEMPLATE_FRAGMENT_SDF}`, `{TEMPLATE_FRAGMENT_MATERIAL}` or `{TEMPLATE_FRAGMENT_POST}`)"
-                ),
-                location: None,
-            }],
-        },
+        Some(other) => refused_options(format!(
+            "unknown template `{other}` (expected `{TEMPLATE_PARTICLE}`, `{TEMPLATE_FIELD_UPDATE}`, `{TEMPLATE_FRAGMENT_GRADE}`, `{TEMPLATE_FRAGMENT_FULL}`, `{TEMPLATE_FRAGMENT_SURFACE}`, `{TEMPLATE_FRAGMENT_SDF}`, `{TEMPLATE_FRAGMENT_MATERIAL}`, `{TEMPLATE_FRAGMENT_SDF_MATERIAL}` or `{TEMPLATE_FRAGMENT_POST}`)"
+        )),
+    };
+    // the file a diagnostic is located in
+    let source_of = |d: &t::LocatedDiagnostic| match &options.material {
+        Some(m) if d.location.as_ref()?.fragment_id.as_ref() == Some(&m.fragment_id) => {
+            Some(m.code.as_str())
+        }
+        _ => Some(fragment_src),
     };
     let fragments = c
         .fragments
@@ -264,7 +331,7 @@ pub fn compile_result(fragment_src: &str, options: &CompileOptions) -> CompileRe
             .into_iter()
             .map(|d| Diagnostic {
                 line: has_lines
-                    .then(|| diagnostic_line(fragment_src, &d))
+                    .then(|| diagnostic_line(source_of(&d)?, &d))
                     .flatten(),
                 ..diagnostic(d)
             })
@@ -405,6 +472,8 @@ pub struct FragmentLayout {
     pub sdf_objects_binding: u32,
     pub sdf_depth_binding: u32,
     pub sdf_sampler_binding: u32,
+    /// M4A: the `material` record of each object (group `sdf_object_group`).
+    pub sdf_materials_binding: u32,
     pub sdf_object_size: u32,
     pub sdf_max_steps: u32,
     /// M2a: the material template: group / binding of the `MeshMaterial` array, the location of
@@ -415,6 +484,17 @@ pub struct FragmentLayout {
     pub material: StructLayout,
     pub material_param_floats: usize,
     pub material_reserved: Vec<&'static str>,
+    /// M4A, the textured variants: the group of the sampler and the textures; the bindings of the
+    /// built-in slots (`material_texture_slots`, bit `1 << i` of the record's `emissive.w`) and of the
+    /// declared ones; the location of the mesh's uv; the names a declared texture may not have.
+    pub material_texture_group: u32,
+    pub material_texture_sampler_binding: u32,
+    pub material_builtin_texture_binding: u32,
+    pub material_texture_slots: Vec<&'static str>,
+    pub material_declared_texture_binding: u32,
+    pub material_max_declared_textures: usize,
+    pub material_uv_location: u32,
+    pub material_texture_reserved: Vec<&'static str>,
     /// G5P2: post files: the float budget of the params (from param 0), the param that is `mix`,
     /// the names they may not use.
     pub post_param_floats: usize,
@@ -454,6 +534,7 @@ pub fn fragment_layout() -> FragmentLayout {
         sdf_objects_binding: fr::SDF_BINDING_OBJECTS,
         sdf_depth_binding: fr::SDF_BINDING_DEPTH,
         sdf_sampler_binding: fr::SDF_BINDING_SAMPLER,
+        sdf_materials_binding: fr::SDF_BINDING_MATERIALS,
         sdf_object_size: fr::SDF_OBJECT_SIZE,
         sdf_max_steps: fr::SDF_MAX_STEPS,
         material_group: mat::MATERIAL_GROUP,
@@ -465,6 +546,14 @@ pub fn fragment_layout() -> FragmentLayout {
         },
         material_param_floats: mat::MATERIAL_PARAM_FLOATS,
         material_reserved: mat::MATERIAL_RESERVED.to_vec(),
+        material_texture_group: tex::TEXTURE_GROUP,
+        material_texture_sampler_binding: tex::TEXTURE_BINDING_SAMPLER,
+        material_builtin_texture_binding: tex::TEXTURE_BINDING_BUILTIN,
+        material_texture_slots: tex::TEXTURE_BUILTINS.to_vec(),
+        material_declared_texture_binding: tex::TEXTURE_BINDING_DECLARED,
+        material_max_declared_textures: tex::TEXTURE_MAX_DECLARED,
+        material_uv_location: tex::MATERIAL_UV_LOCATION,
+        material_texture_reserved: tex::TEXTURE_RESERVED.to_vec(),
         post_param_floats: post::POST_PARAM_FLOATS,
         post_mix_param: post::POST_MIX_PARAM,
         post_reserved: post::POST_RESERVED.to_vec(),
@@ -664,12 +753,36 @@ pub struct MaterialParam {
 pub struct MaterialDeclaration {
     pub doc: Option<String>,
     pub params: Vec<MaterialParam>,
+    /// M4A: left out when the file declares none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<MaterialTexture>,
+}
+
+/// M4A: a declared texture; its binding is `materialDeclaredTextureBinding + slot`.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialTexture {
+    pub name: String,
+    pub doc: String,
+    /// `"srgb" | "linear"`
+    pub color_space: &'static str,
+    pub slot: usize,
 }
 
 fn material_declaration(d: mat::MaterialDeclaration) -> MaterialDeclaration {
     MaterialDeclaration {
         doc: d.doc,
         params: packed_params(d.params),
+        textures: d
+            .textures
+            .into_iter()
+            .map(|t| MaterialTexture {
+                name: t.name,
+                doc: t.doc,
+                color_space: t.color_space.name(),
+                slot: t.slot,
+            })
+            .collect(),
     }
 }
 
@@ -881,8 +994,7 @@ mod tests {
         let o = CompileOptions {
             particle_count: Some(10),
             inject_template_defect: true,
-            template: None,
-            fragment_id: None,
+            ..CompileOptions::default()
         };
         let t: TemplateOptions = (&o).into();
         assert_eq!(t.particle_count, 10);
@@ -912,6 +1024,41 @@ mod tests {
             assert!(!r.ok);
             assert_eq!(r.diagnostics[0].stage, "template");
         }
+    }
+
+    #[test]
+    fn an_sdf_and_a_material_file_give_lines_in_their_file() {
+        let material = |code: &str| CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_SDF_MATERIAL.into()),
+            textures: true,
+            material: Some(MaterialSource {
+                fragment_id: "material.wood".into(),
+                code: code.into(),
+            }),
+            ..CompileOptions::default()
+        };
+        let map = "float map(vec3 p) { return length(p) - 0.5; }\n";
+        let wood = "/* rr-material {\"textures\": {\"grain\": {\"doc\": \"G.\"}}} */\nSurface surface(Surface s) {\n    s.albedo *= tex_grain(vUv).rgb;\n    return s;\n}\n";
+        let r = compile_result(map, &material(wood));
+        assert!(r.ok, "{:?}", r.diagnostics);
+        assert_eq!(r.material.unwrap().textures[0].name, "grain");
+        let r = compile_result(map, &material(&wood.replace("return s", "return t")));
+        assert_eq!(r.diagnostics[0].line, Some(4));
+        let r = compile_result(&format!("\n{}", map.replace("0.5", "q")), &material(wood));
+        assert_eq!(r.diagnostics[0].line, Some(2));
+        let mut none = material(wood);
+        none.material = None;
+        assert!(compile_result(map, &none).diagnostics[0]
+            .message
+            .contains("needs the option `material`"));
+        let grade = CompileOptions {
+            template: Some(TEMPLATE_FRAGMENT_GRADE.into()),
+            textures: true,
+            ..CompileOptions::default()
+        };
+        assert!(compile_result("", &grade).diagnostics[0]
+            .message
+            .contains("no textured variant"));
     }
 
     #[test]

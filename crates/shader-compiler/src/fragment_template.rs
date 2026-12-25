@@ -24,6 +24,10 @@
 //! `rrAudio(i)`) because GLSL std140 float / vec2 arrays are silently misread (see
 //! [`crate::uniform_layout_diagnostics`]).
 
+use crate::material::material_records;
+use crate::material_textures::{
+    builtin_tri_functions, sdf_builtins, sdf_setup, texture_prelude, SDF_FOOTPRINT,
+};
 use crate::template::{
     compile_assembly_stage, Assembler, Assembly, Field, LocatedDiagnostic, ParticleCompile,
 };
@@ -56,6 +60,9 @@ pub const SDF_BINDING_OBJECTS: u32 = 0;
 pub const SDF_BINDING_DEPTH: u32 = 1;
 /// `sampler rrDepthSmp` (non-filtering; only combined for `texelFetch` / `textureSize`).
 pub const SDF_BINDING_SAMPLER: u32 = 2;
+/// `readonly buffer RrMaterials { MeshMaterial rrMaterials[]; }`: one record per object, the same
+/// index as `rrObjects` (the layout of a mesh instance's: [`crate::material::MATERIAL_FIELDS`]).
+pub const SDF_BINDING_MATERIALS: u32 = 3;
 /// Bytes per `SdfObject` record: model, invModel (mat4), halfSize, color, march (vec4).
 pub const SDF_OBJECT_SIZE: u32 = 176;
 /// Upper bound of the march loop (`march.x` steps are clamped to it).
@@ -207,7 +214,8 @@ pub const SLOT_FORBIDDEN: &[&str] = &[
     "fwidthCoarse",
 ];
 
-fn splice(kind: FragmentKind, src: &str) -> Assembly {
+/// `textures`: [`FragmentKind::Sdf`] with bind group 3 ([`compile_sdf_textured`]).
+fn splice(kind: FragmentKind, src: &str, textures: bool) -> Assembly {
     let mut a = Assembler::default();
     match kind {
         FragmentKind::Surface => a.push(&surface_prelude()),
@@ -229,34 +237,47 @@ fn splice(kind: FragmentKind, src: &str) -> Assembly {
                 a.push(SDF_DEFAULT_SURFACE);
             }
             a.push(GBUFFER_ENCODE_GLSL);
-            a.push(&sdf_main());
+            if textures {
+                a.push(&texture_prelude(&[]));
+                a.push(&builtin_tri_functions());
+            }
+            a.push(&sdf_main(&SdfMain {
+                map: "map",
+                textures,
+                material_args: None,
+            }));
         }
         FragmentKind::Full => {}
     }
-    Assembly {
-        glsl: a.glsl,
-        fragments: a.fragments,
-    }
+    a.finish()
 }
 
 /// Splice `src` into the fragment template of `kind` (no lint; see [`compile_fragment`]).
 pub fn assemble_fragment(kind: FragmentKind, src: &str) -> Assembly {
-    splice(kind, src)
+    splice(kind, src, false)
 }
 
 /// Assemble, lint (slots), compile as a fragment shader, and locate (same result shape as the
 /// other templates).
 pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
-    let assembly = splice(kind, src);
+    compile_spliced(kind, src, false)
+}
+
+/// An SDF object without a material file whose record may assign the built-in textures (M4A): the
+/// `fragmentSdf` template plus bind group 3 ([`crate::material_textures`]).
+pub fn compile_sdf_textured(src: &str) -> ParticleCompile {
+    compile_spliced(FragmentKind::Sdf, src, true)
+}
+
+fn compile_spliced(kind: FragmentKind, src: &str, textures: bool) -> ParticleCompile {
+    let assembly = splice(kind, src, textures);
     if kind.is_slot() {
         let instead = match kind {
             FragmentKind::Grade => POST_INSTEAD,
-            FragmentKind::Sdf => {
-                "map(p) has no textures; compute the distance from p / time instead"
-            }
+            FragmentKind::Sdf => SDF_INSTEAD,
             _ => SURFACE_INSTEAD,
         };
-        let diagnostics = lint_slot(&assembly, kind.fragment_id(), src, instead);
+        let diagnostics = lint_slot(&assembly, 0, kind.fragment_id(), src, instead);
         if !diagnostics.is_empty() {
             return ParticleCompile {
                 assembled_glsl: assembly.glsl,
@@ -273,16 +294,19 @@ pub fn compile_fragment(kind: FragmentKind, src: &str) -> ParticleCompile {
 /// For the slots of full-screen passes ([`FRAGMENT_PRELUDE`]): `grade` and post files.
 pub(crate) const POST_INSTEAD: &str = "Use rrSceneLod(uv, lod) / rrSceneFetch(px) / rrPrevLod / rrPrevFetch / rrCaptureLod / rrCaptureFetch / rrDepthFetch instead";
 
+pub(crate) const SDF_INSTEAD: &str =
+    "map(p) has no textures; compute the distance from p / time instead";
+
 pub(crate) const SURFACE_INSTEAD: &str = "The surface slot has no textures yet; compute values from vWorldPos / vObjectPos / time instead";
 
-/// A located diagnostic for every [`forbidden_calls`] of the assembly's first fragment `src`.
+/// A located diagnostic for every [`forbidden_calls`] of `src`, fragment `index` of the assembly.
 pub(crate) fn lint_slot(
     assembly: &Assembly,
+    index: usize,
     slot: &str,
     src: &str,
     instead: &str,
 ) -> Vec<LocatedDiagnostic> {
-    let base = assembly.fragments[0].assembled_range.start;
     forbidden_calls(src)
         .into_iter()
         .map(|(name, r)| LocatedDiagnostic {
@@ -290,7 +314,7 @@ pub(crate) fn lint_slot(
             message: format!(
                 "`{name}` is not available in the `{slot}` slot: implicit-LOD sampling and derivatives fail WebGPU's uniformity analysis outside uniform control flow. {instead}"
             ),
-            location: Some(assembly.locate(base + r.start..base + r.end)),
+            location: Some(assembly.locate_source(index, r)),
         })
         .collect()
 }
@@ -359,7 +383,7 @@ pub fn defines_function(src: &str, ret: &str, name: &str) -> bool {
 }
 
 /// `src` with `//` and `/* */` comments replaced by spaces (newlines and byte length kept).
-fn mask_comments(src: &str) -> String {
+pub(crate) fn mask_comments(src: &str) -> String {
     let b = src.as_bytes();
     let mut out = b.to_vec();
     let mut i = 0;
@@ -570,7 +594,7 @@ layout(std140, set = {frame}, binding = 0) uniform Frame {{
 }};
 
 // One SDF object: object -> world, its inverse, the proxy box half extents (object units), the
-// linear base colour, march = (max steps, hit epsilon, real-depth early-out 0/1, normal step).
+// linear base colour (the surface starts from the material record), march = (max steps, hit epsilon, real-depth early-out 0/1, normal step).
 struct SdfObject {{
     mat4 model;
     mat4 invModel;
@@ -583,7 +607,7 @@ layout(std430, set = {obj}, binding = {objects}) readonly buffer RrSdfObjects {{
 }};
 layout(set = {obj}, binding = {depth}) uniform texture2D rrSceneDepth;
 layout(set = {obj}, binding = {smp}) uniform sampler rrDepthSmp;
-
+{materials}
 float rrParam(int i) {{ return paramsPacked[i / 4][i % 4]; }}
 float rrMidi(int i) {{ return midiPacked[i / 4][i % 4]; }}
 float rrAudio(int i) {{ return audioPacked[i / 4][i % 4]; }}
@@ -609,6 +633,7 @@ vec3 vObjectPos;
         objects = SDF_BINDING_OBJECTS,
         depth = SDF_BINDING_DEPTH,
         smp = SDF_BINDING_SAMPLER,
+        materials = material_records(SDF_OBJECT_GROUP, SDF_BINDING_MATERIALS),
     )
 }
 
@@ -619,12 +644,32 @@ const SDF_DEFAULT_SURFACE: &str = "Surface surface(Surface s) {
 
 ";
 
+/// What differs between the SDF templates' `main`s.
+pub(crate) struct SdfMain<'a> {
+    /// The distance function's name.
+    pub map: &'a str,
+    /// Bind group 3 is there.
+    pub textures: bool,
+    /// `Some`: a material file's `surface()` with these arguments after the `Surface`, and the
+    /// globals such a file reads ([`crate::sdf_material`]).
+    pub material_args: Option<&'a str>,
+}
+
 /// `main` of the SDF template: the pixel's ray (unprojected from this fragment's clip position,
 /// so perspective and orthographic cameras work alike) in object space, clipped to the proxy box
 /// and to the real depth already in the view (early-out), sphere-traced through `map`, normal from
 /// the central-difference gradient, frag depth + G-buffer like the `surface` slot. A miss
 /// discards. In the shadow pass the depth copy is a 1x1 far texture (no limit).
-fn sdf_main() -> String {
+pub(crate) fn sdf_main(o: &SdfMain<'_>) -> String {
+    let (footprint, mut setup, builtins) = if o.textures {
+        let setup = sdf_setup(o.material_args.is_some());
+        (SDF_FOOTPRINT, setup, sdf_builtins())
+    } else {
+        ("", String::new(), String::new())
+    };
+    if o.material_args.is_some() {
+        setup.push_str("    vNormal = n;\n    vColor = m.color.rgb;\n");
+    }
     format!(
         "vec3 rrUnproject(vec2 ndc, float z) {{
     vec4 w = rrInvViewProj * vec4(ndc, z, 1.0);
@@ -633,7 +678,7 @@ fn sdf_main() -> String {
 float rrSafeInv(float v) {{
     return abs(v) > 1e-12 ? 1.0 / v : (v >= 0.0 ? 1e30 : -1e30);
 }}
-
+{footprint}
 void main() {{
     SdfObject o = rrObjects[rrObject];
     vec2 ndc = rrClip.xy / rrClip.w;
@@ -671,7 +716,7 @@ void main() {{
         if (i >= steps) {{
             break;
         }}
-        float dist = map(ro + rd * t);
+        float dist = {map}(ro + rd * t);
         if (dist < eps) {{
             hit = true;
             break;
@@ -687,9 +732,9 @@ void main() {{
     vec3 p = ro + rd * t;
     float e = max(o.march.w, 1e-6);
     vec3 g = vec3(
-        map(p + vec3(e, 0.0, 0.0)) - map(p - vec3(e, 0.0, 0.0)),
-        map(p + vec3(0.0, e, 0.0)) - map(p - vec3(0.0, e, 0.0)),
-        map(p + vec3(0.0, 0.0, e)) - map(p - vec3(0.0, 0.0, e)));
+        {map}(p + vec3(e, 0.0, 0.0)) - {map}(p - vec3(e, 0.0, 0.0)),
+        {map}(p + vec3(0.0, e, 0.0)) - {map}(p - vec3(0.0, e, 0.0)),
+        {map}(p + vec3(0.0, 0.0, e)) - {map}(p - vec3(0.0, 0.0, e)));
     float glen = length(g);
     vec3 nObj = (glen > 1e-12 && glen < 1e12) ? g / glen : -rd;
     vec3 nWorld = transpose(mat3(o.invModel)) * nObj;
@@ -701,8 +746,9 @@ void main() {{
     gl_FragDepth = clamp(clip.z / clip.w, 0.0, 1.0);
     vWorldPos = world.xyz;
     vObjectPos = p;
-    Surface s = Surface(o.color.rgb, {roughness:.1}, {metallic:.1}, vec3(0.0), n);
-    s = surface(s);
+    MeshMaterial m = rrMaterials[rrObject];
+{setup}    Surface s = Surface(m.color.rgb, m.rm.x, m.rm.y, m.emissive.rgb, n);
+{builtins}    s = surface(s{args});
     float sl = length(s.normal);
     vec3 nn = (sl > 1e-6 && sl < 1e6) ? s.normal / sl : n;
     outScene = vec4(rrFinite(s.emissive.x), rrFinite(s.emissive.y), rrFinite(s.emissive.z), 1.0);
@@ -712,8 +758,8 @@ void main() {{
 }}
 ",
         max_steps = SDF_MAX_STEPS,
-        roughness = SURFACE_DEFAULT_ROUGHNESS,
-        metallic = SURFACE_DEFAULT_METALLIC,
+        map = o.map,
+        args = o.material_args.unwrap_or(""),
     )
 }
 

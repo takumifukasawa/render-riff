@@ -28,7 +28,8 @@
  *
  * Bind groups: 0 = Camera (gpu-pass CAMERA_WGSL), 1 = Frame (fragment-contract.ts, `FRAGMENT_FRAME_BYTES` = 192 B),
  * 2 = object records (read-only storage, `SDF_OBJECT_BYTES` each) + the depth copy (unfilterable
- * float) + a non-filtering sampler. Mirrors the template constants (fragmentTemplateLayout();
+ * float) + a non-filtering sampler + the material records (read-only storage, one per object, the
+ * layout of a mesh instance's: `SDF_MATERIAL_BYTES`). Mirrors the template constants (fragmentTemplateLayout();
  * apps/desktop utility fragment-contract.test.ts compares them). Plain data + functions.
  */
 import { setActiveViewport } from './active';
@@ -47,6 +48,8 @@ import {
   FRAGMENT_ENTRY,
   FRAGMENT_FRAME_BYTES,
   FRAME_FLOAT_COUNT,
+  SURFACE_DEFAULT_METALLIC,
+  SURFACE_DEFAULT_ROUGHNESS,
   writeFrameUniform,
 } from './fragment-contract';
 import { invertMat4, type Aabb, type Mat4Like } from './shadow-fit';
@@ -67,9 +70,13 @@ export const SDF_OBJECT_GROUP = 2;
 export const SDF_OBJECTS_BINDING = 0;
 export const SDF_DEPTH_BINDING = 1;
 export const SDF_SAMPLER_BINDING = 2;
+export const SDF_MATERIALS_BINDING = 3;
 /** Bytes per object record: model, invModel (mat4), halfSize, color, march (vec4). */
 export const SDF_OBJECT_BYTES = 176;
 export const SDF_OBJECT_FLOATS = SDF_OBJECT_BYTES / 4;
+/** Bytes per material record (`MeshMaterial`): color, emissive, rm (vec4), user (vec4[4]). */
+export const SDF_MATERIAL_BYTES = 112;
+export const SDF_MATERIAL_FLOATS = SDF_MATERIAL_BYTES / 4;
 export { SDF_MAX_STEPS };
 
 /** The graph queue of the SDF pass (after `background`: the capture depth is in `depth`). */
@@ -94,8 +101,15 @@ export interface SdfObjectInput {
   model: Mat4Like;
   /** Proxy box half extents (object units, > 0). */
   halfSize: Vec3;
-  /** Linear base colour. */
+  /** Linear base colour (what the object is drawn with when it has no `material`). */
   color: Vec3;
+  /**
+   * M4A: the packed material record, `SDF_MATERIAL_FLOATS` floats (linear colour + 1, emissive x
+   * its intensity + the bits of the assigned built-in textures, roughness / metallic / uvScale (0 = 1),
+   * the 16 user floats). Absent:
+   * `color` with the built-in roughness / metallic and no emissive.
+   */
+  material?: ArrayLike<number>;
 }
 
 /**
@@ -221,6 +235,19 @@ export function packSdfObject(
   out[at + 42] = s.earlyOut ? 1 : 0;
   out[at + 43] = s.normalEpsilon;
   return true;
+}
+
+/** Write the material record of `o` into `out` at float `at` (`SdfObjectInput.material`). */
+export function packSdfMaterial(out: Float32Array, at: number, o: SdfObjectInput): void {
+  if (o.material) {
+    for (let i = 0; i < SDF_MATERIAL_FLOATS; i++) out[at + i] = o.material[i] ?? 0;
+    return;
+  }
+  out.fill(0, at, at + SDF_MATERIAL_FLOATS);
+  out.set(o.color, at);
+  out[at + 3] = 1;
+  out[at + 8] = SURFACE_DEFAULT_ROUGHNESS;
+  out[at + 9] = SURFACE_DEFAULT_METALLIC;
 }
 
 /** Determinant of the upper-left 3x3 of a column-major 4x4. */
@@ -354,6 +381,11 @@ export function sdfShared(device: GPUDevice): SdfShared {
         texture: { sampleType: 'unfilterable-float' },
       },
       { binding: SDF_SAMPLER_BINDING, visibility: FRAGMENT, sampler: { type: 'non-filtering' } },
+      {
+        binding: SDF_MATERIALS_BINDING,
+        visibility: FRAGMENT,
+        buffer: { type: 'read-only-storage' },
+      },
     ],
   });
   const farTex = device.createTexture({
@@ -484,11 +516,14 @@ export type SdfPass<V = unknown> = GraphPass<V> & {
   readonly o: SdfPassOptions<V>;
   device: GPUDevice | null;
   objects: GPUBuffer | null;
+  /** The material records (grown with `objects`). */
+  materials: GPUBuffer | null;
   capacity: number;
   frameBuf: GPUBuffer | null;
   frameBind: GPUBindGroup | null;
   readonly frameData: Float32Array<ArrayBuffer>;
   data: Float32Array<ArrayBuffer>;
+  materialData: Float32Array<ArrayBuffer>;
   /** Per drawn record: its pipeline (index = record = instance index). */
   draws: GPURenderPipeline[];
   /** Per drawn record: the input it was packed from (same index as `draws`). */
@@ -513,11 +548,13 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
     o,
     device: null,
     objects: null,
+    materials: null,
     capacity: 0,
     frameBuf: null,
     frameBind: null,
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
     data: new Float32Array(SDF_OBJECT_FLOATS * 4),
+    materialData: new Float32Array(SDF_MATERIAL_FLOATS * 4),
     draws: [],
     inputs: [],
     camBinds: new Map(),
@@ -561,8 +598,10 @@ export function prepareFrameSdfPass<V>(
   self.stats.skipped = 0;
   self.stats.maps = [];
   const list = s.enabled && !self.o.bypassUser?.() ? self.o.objects() : [];
-  if (self.data.length < list.length * SDF_OBJECT_FLOATS)
+  if (self.data.length < list.length * SDF_OBJECT_FLOATS) {
     self.data = new Float32Array(Math.max(list.length, 4) * 2 * SDF_OBJECT_FLOATS);
+    self.materialData = new Float32Array(Math.max(list.length, 4) * 2 * SDF_MATERIAL_FLOATS);
+  }
   const maps = new Set<string>();
   for (const obj of list) {
     const p = self.o.pipeline(obj.map, device);
@@ -570,6 +609,7 @@ export function prepareFrameSdfPass<V>(
       self.stats.skipped++;
       continue;
     }
+    packSdfMaterial(self.materialData, self.draws.length * SDF_MATERIAL_FLOATS, obj);
     self.draws.push(p);
     self.inputs.push(obj);
     maps.add(obj.map);
@@ -577,7 +617,7 @@ export function prepareFrameSdfPass<V>(
   self.stats.maps = [...maps];
   const n = self.draws.length;
   if (n === 0) return;
-  if (n > self.capacity || !self.objects) {
+  if (n > self.capacity || !self.objects || !self.materials) {
     let cap = Math.max(4, self.capacity);
     while (cap < n) cap *= 2;
     self.objects?.destroy();
@@ -586,9 +626,16 @@ export function prepareFrameSdfPass<V>(
       size: cap * SDF_OBJECT_BYTES,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
+    self.materials?.destroy();
+    self.materials = device.createBuffer({
+      label: 'sdf: materials',
+      size: cap * SDF_MATERIAL_BYTES,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    });
     self.capacity = cap;
   }
   device.queue.writeBuffer(self.objects, 0, self.data, 0, n * SDF_OBJECT_FLOATS);
+  device.queue.writeBuffer(self.materials, 0, self.materialData, 0, n * SDF_MATERIAL_FLOATS);
   const size = self.o.frameSize?.();
   writeFrameUniform(self.frameData, {
     width: size?.width ?? 0,
@@ -633,6 +680,7 @@ function objectBind<V>(self: SdfPass<V>, device: GPUDevice, depth: GPUTextureVie
         { binding: SDF_OBJECTS_BINDING, resource: { buffer: self.objects! } },
         { binding: SDF_DEPTH_BINDING, resource: depth },
         { binding: SDF_SAMPLER_BINDING, resource: s.sampler },
+        { binding: SDF_MATERIALS_BINDING, resource: { buffer: self.materials! } },
       ],
     });
     self.objectBinds.set(depth, g);
@@ -777,8 +825,10 @@ export function statsSdfPass<V>(self: SdfPass<V>): SdfPassStats {
 
 export function destroySdfPass<V>(self: SdfPass<V>): void {
   self.objects?.destroy();
+  self.materials?.destroy();
   self.frameBuf?.destroy();
   self.objects = null;
+  self.materials = null;
   self.frameBuf = null;
   self.frameBind = null;
   self.capacity = 0;

@@ -18,6 +18,7 @@
 //! The GPU-visible layout is documented by the `*_FIELDS` / `*_SIZE` /
 //! `BINDING_*` constants below; a test checks them against naga's IR.
 
+use crate::file_rename::{Edit, Renamed};
 use crate::{compile_glsl, CompileOutput, Diagnostic, MapKind, Stage};
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -165,8 +166,43 @@ impl Default for TemplateOptions {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FragmentInsertion {
     pub fragment_id: String,
-    /// UTF-8 byte range in [`Assembly::glsl`]; `glsl[range] == fragment source`.
+    /// UTF-8 byte range in [`Assembly::glsl`]; `glsl[range] == fragment source` (without
+    /// [`Self::renamed`]).
     pub assembled_range: Range<usize>,
+    /// `Some`: names of the fragment were changed ([`crate::file_rename`]).
+    pub renamed: Option<RenamedSource>,
+}
+
+/// The source of a fragment whose names were changed, and where (relative to the fragment).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenamedSource {
+    pub source: String,
+    /// In order.
+    pub edits: Vec<Edit>,
+}
+
+impl RenamedSource {
+    /// The source position of the renamed text's `at`. Inside a changed name: its start, or its end
+    /// for the `end` of a range.
+    fn source_at(&self, at: usize, end: bool) -> usize {
+        let i = self.edits.partition_point(|e| e.renamed.end <= at);
+        if let Some(e) = self.edits.get(i).filter(|e| e.renamed.start < at) {
+            return if end { e.source.end } else { e.source.start };
+        }
+        match i.checked_sub(1).map(|k| &self.edits[k]) {
+            Some(e) => at - e.renamed.end + e.source.end,
+            None => at,
+        }
+    }
+
+    /// The renamed text's position of the source's `at` (not inside a changed name).
+    fn renamed_at(&self, at: usize) -> usize {
+        let i = self.edits.partition_point(|e| e.source.end <= at);
+        match i.checked_sub(1).map(|k| &self.edits[k]) {
+            Some(e) => at - e.source.end + e.renamed.end,
+            None => at,
+        }
+    }
 }
 
 /// Assembled GLSL and where each fragment sits in it.
@@ -347,8 +383,12 @@ impl Assembly {
             Some(f) => {
                 let base = f.assembled_range.start;
                 let end = range.end.min(f.assembled_range.end);
-                let bytes = range.start - base..end - base;
-                let src = &self.glsl[f.assembled_range.clone()];
+                let mut bytes = range.start - base..end - base;
+                let mut src = &self.glsl[f.assembled_range.clone()];
+                if let Some(r) = &f.renamed {
+                    bytes = r.source_at(bytes.start, false)..r.source_at(bytes.end, true);
+                    src = &r.source;
+                }
                 Location {
                     fragment_id: Some(f.fragment_id.clone()),
                     utf16: utf16_range(src, bytes.clone()),
@@ -363,6 +403,14 @@ impl Assembly {
                 assembled_bytes: range,
             },
         }
+    }
+
+    /// The [`Location`] of the byte range `source` of fragment `index`'s source text.
+    pub(crate) fn locate_source(&self, index: usize, source: Range<usize>) -> Location {
+        let f = &self.fragments[index];
+        let at = |b: usize| f.renamed.as_ref().map_or(b, |r| r.renamed_at(b));
+        let base = f.assembled_range.start;
+        self.locate(base + at(source.start)..base + at(source.end))
     }
 }
 
@@ -382,7 +430,7 @@ pub fn utf16_range(text: &str, bytes: Range<usize>) -> Range<usize> {
     to16(bytes.start)..to16(bytes.end)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Assembler {
     pub(crate) glsl: String,
     pub(crate) fragments: Vec<FragmentInsertion>,
@@ -399,7 +447,24 @@ impl Assembler {
         self.fragments.push(FragmentInsertion {
             fragment_id: id.to_string(),
             assembled_range: start..self.glsl.len(),
+            renamed: None,
         });
+    }
+
+    /// [`Self::fragment`] of `src` with the changed names of `renamed`.
+    pub(crate) fn fragment_renamed(&mut self, id: &str, src: &str, renamed: Renamed) {
+        self.fragment(id, &renamed.text);
+        self.fragments.last_mut().expect("just added").renamed = Some(RenamedSource {
+            source: src.to_string(),
+            edits: renamed.edits,
+        });
+    }
+
+    pub(crate) fn finish(self) -> Assembly {
+        Assembly {
+            glsl: self.glsl,
+            fragments: self.fragments,
+        }
     }
 }
 
@@ -583,6 +648,29 @@ mod tests {
         // template text after a multibyte fragment: UTF-16 shifts.
         let loc = a.locate(end - 2..end);
         assert_eq!(loc.utf16, end - 2 - 5..end - 5);
+    }
+
+    #[test]
+    fn locate_maps_a_renamed_fragment_to_its_source() {
+        let src = "a日 foo+b; foo";
+        let names = crate::file_rename::declared_names("int foo;");
+        let renamed = crate::file_rename::rename(src, &names, "Q_");
+        let mut a = Assembler::default();
+        a.push("AB");
+        a.fragment_renamed("f", src, renamed);
+        a.push("CD");
+        let a = a.finish();
+        for want in ["foo", "+b", "b;", "foo+b", "; foo", src] {
+            let at = src.find(want).unwrap();
+            let l = a.locate_source(0, at..at + want.len());
+            assert_eq!((l.fragment_id.as_deref(), &src[l.bytes]), (Some("f"), want));
+        }
+        // a range inside the changed name is the whole name; UTF-16 is the source's
+        let at = a.glsl.find("Q_foo").unwrap();
+        let l = a.locate(at + 1..at + 3);
+        assert_eq!((&src[l.bytes], l.utf16), ("foo", 3..6));
+        let end = a.fragments[0].assembled_range.end;
+        assert_eq!(a.locate(end..end + 1).fragment_id, None);
     }
 
     #[test]

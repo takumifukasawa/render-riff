@@ -19,6 +19,8 @@
 //!   [`MATERIAL_RESERVED`] names are the built-in values every material has: they arrive in `s`.
 //! - `surface()` takes the `Surface`, then every declared param by value, in declaration order and
 //!   under its declared name.
+//! - `textures` (M4A, [`crate::material_textures`]): only the textured variant takes a file that
+//!   has some ([`compile_material_textured`], or on an SDF [`crate::sdf_material`]).
 //! - Everything else visible to the file is the `surface` slot's prelude
 //!   ([`crate::fragment_template::surface_prelude`]).
 //!
@@ -29,13 +31,16 @@
 //! `user[4]` in declaration order (a vecN takes N floats, no alignment padding; `int` / `bool` are
 //! stored as floats and converted here).
 
-use crate::fragment_template::{
-    surface_prelude, GBUFFER_ENCODE_GLSL, SURFACE_INSTEAD, SURFACE_MAIN_ENCODE,
+use crate::fragment_template::{surface_prelude, GBUFFER_ENCODE_GLSL, SURFACE_MAIN_ENCODE};
+use crate::material_textures::{
+    mesh_builtins, parse_textures, texture_prelude, user_functions, MaterialTexture,
+    MATERIAL_UV_LOCATION, MESH_DERIVATIVES, MESH_SETUP,
 };
 pub use crate::slot_file::diagnostic_line;
 use crate::slot_file::{self, param_args, PackedParam, SlotFile};
-use crate::template::{Field, LocatedDiagnostic, ParticleCompile};
-use crate::vfx_module::FileError;
+use crate::template::{Assembler, Field, LocatedDiagnostic, ParticleCompile};
+use crate::vfx_module::{ferr, FileError};
+use std::ops::Range;
 
 /// Tag after `/*` that starts the declaration comment.
 pub const MATERIAL_HEADER_TAG: &str = "rr-material";
@@ -66,14 +71,14 @@ pub const MATERIAL_FIELDS: &[Field] = &[
         offset: 0,
         size: 16,
     },
-    // linear, w = 0
+    // linear, w = bit mask of the assigned built-in textures (`material_textures`)
     Field {
         glsl_name: "emissive",
         glsl_type: "vec4",
         offset: 16,
         size: 16,
     },
-    // x = roughness, y = metallic
+    // x = roughness, y = metallic, zw = uvScale (0 = 1)
     Field {
         glsl_name: "rm",
         glsl_type: "vec4",
@@ -90,7 +95,7 @@ pub const MATERIAL_FIELDS: &[Field] = &[
 
 const FILE: SlotFile = SlotFile {
     tag: MATERIAL_HEADER_TAG,
-    keys: &["doc", "params"],
+    keys: &["doc", "params", "textures"],
     reserved: &MATERIAL_RESERVED,
     reserved_message: "is a built-in value of every material: read it from the `Surface` argument, or choose another name",
     max_floats: MATERIAL_PARAM_FLOATS,
@@ -101,7 +106,7 @@ const FILE: SlotFile = SlotFile {
     fixed: &[("Surface", "s")],
     first_inout: true,
     unique_args: true,
-    instead: SURFACE_INSTEAD,
+    instead: "Declare the texture in `textures` of the rr-material comment and read it with tex_<name>(uv), texLod_<name>(uv, lod) or texTri_<name>(p, n) instead",
 };
 
 /// A declared param and its place in the instance's 16 user floats.
@@ -113,6 +118,8 @@ pub struct MaterialDeclaration {
     pub doc: Option<String>,
     /// In declaration order.
     pub params: Vec<MaterialParam>,
+    /// In declaration order (M4A).
+    pub textures: Vec<MaterialTexture>,
 }
 
 /// Result of [`compile_material`].
@@ -123,14 +130,72 @@ pub struct MaterialCompile {
     pub declaration: Option<MaterialDeclaration>,
 }
 
-fn parse(src: &str) -> Result<MaterialDeclaration, Vec<FileError>> {
-    let d = slot_file::parse(&FILE, src, |_, _| ())?;
-    Ok(
-        d.map_or_else(MaterialDeclaration::default, |d| MaterialDeclaration {
-            doc: d.doc,
-            params: d.params,
-        }),
-    )
+/// A material file's parsed declaration, or what is wrong with it.
+pub(crate) struct MaterialFile {
+    parsed: Result<MaterialDeclaration, Vec<FileError>>,
+    /// The range of the first declared texture's name.
+    first_texture: Option<Range<usize>>,
+}
+
+impl MaterialFile {
+    pub(crate) fn parse(src: &str) -> Self {
+        let mut first_texture = None;
+        let parsed = slot_file::parse(&FILE, src, |params, items, errs| {
+            let textures = items.iter().find(|(key, _, _)| key == "textures");
+            let textures = parse_textures(textures.map(|(_, _, v)| v), params, errs);
+            first_texture = textures.first().map(|(_, at)| at.clone());
+            textures.into_iter().map(|(t, _)| t).collect()
+        })
+        .map(|d| {
+            d.map_or_else(MaterialDeclaration::default, |d| MaterialDeclaration {
+                doc: d.doc,
+                params: d.params,
+                textures: d.extra,
+            })
+        });
+        MaterialFile {
+            parsed,
+            first_texture,
+        }
+    }
+
+    pub(crate) fn declaration(self) -> Option<MaterialDeclaration> {
+        self.parsed.ok()
+    }
+
+    pub(crate) fn textures(&self) -> &[MaterialTexture] {
+        self.parsed.as_ref().map_or(&[], |d| &d.textures)
+    }
+
+    /// Compile the file `src` after `head`; `tail` = the template's GLSL after it. `textures`:
+    /// `head` has the texture functions.
+    pub(crate) fn compile(
+        self,
+        fragment_id: &str,
+        src: &str,
+        head: &Assembler,
+        textures: bool,
+        tail: impl FnOnce(&MaterialDeclaration) -> String,
+    ) -> MaterialCompile {
+        if let (false, Some(at), Ok(_)) = (textures, &self.first_texture, &self.parsed) {
+            let e = ferr(
+                "the file declares textures, but this compile has no texture bindings: compile the textured variant (option `textures`)",
+                at.clone(),
+            );
+            return MaterialCompile {
+                compile: slot_file::refused(&FILE, fragment_id, src, head, vec![e]),
+                declaration: self.declaration(),
+            };
+        }
+        let (compile, declaration) =
+            slot_file::compile(&FILE, fragment_id, src, head, self.parsed, |d| {
+                (&d.params, tail(d))
+            });
+        MaterialCompile {
+            compile,
+            declaration,
+        }
+    }
 }
 
 /// Parse only the declaration of the material file `src`: cheap (no GLSL front end).
@@ -139,7 +204,26 @@ pub fn parse_material(
     fragment_id: &str,
     src: &str,
 ) -> Result<MaterialDeclaration, Vec<LocatedDiagnostic>> {
-    parse(src).map_err(|errs| slot_file::locate_errors(fragment_id, src, errs))
+    MaterialFile::parse(src)
+        .parsed
+        .map_err(|errs| slot_file::locate_errors(fragment_id, src, errs))
+}
+
+/// The `MeshMaterial` record and the storage array of them, at `group` / `binding`: the mesh
+/// template's (per instance) and the SDF templates' (per object).
+pub(crate) fn material_records(group: u32, binding: u32) -> String {
+    format!(
+        "struct MeshMaterial {{
+    vec4 color;
+    vec4 emissive;
+    vec4 rm;
+    vec4 user[4];
+}};
+layout(std430, set = {group}, binding = {binding}) readonly buffer RrMaterials {{
+    MeshMaterial rrMaterials[];
+}};
+"
+    )
 }
 
 /// Host-owned declarations: the `surface` slot's, plus the instance's material record.
@@ -147,30 +231,27 @@ pub fn material_prelude() -> String {
     format!(
         "{}// M2a: the built-in values and the packed user params of one mesh instance.
 layout(location = {MATERIAL_INSTANCE_LOCATION}) flat in uint rrInstance;
-struct MeshMaterial {{
-    vec4 color;
-    vec4 emissive;
-    vec4 rm;
-    vec4 user[4];
-}};
-layout(std430, set = {MATERIAL_GROUP}, binding = {MATERIAL_BINDING}) readonly buffer RrMaterials {{
-    MeshMaterial rrMaterials[];
-}};
-
+{}
 ",
-        surface_prelude()
+        surface_prelude(),
+        material_records(MATERIAL_GROUP, MATERIAL_BINDING)
     )
 }
 
-fn material_main(decl: &MaterialDeclaration) -> String {
+fn material_main(decl: &MaterialDeclaration, textures: bool) -> String {
     let args = param_args(&decl.params, "m.user");
+    let (derivatives, setup, builtins) = if textures {
+        (MESH_DERIVATIVES, MESH_SETUP, mesh_builtins())
+    } else {
+        ("", "", String::new())
+    };
     format!(
         "
 void main() {{
-    MeshMaterial m = rrMaterials[rrInstance];
-    vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
+{derivatives}    MeshMaterial m = rrMaterials[rrInstance];
+{setup}    vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
     Surface s = Surface(m.color.rgb, m.rm.x, m.rm.y, m.emissive.rgb, n);
-    s = surface(s{args});
+{builtins}    s = surface(s{args});
 {SURFACE_MAIN_ENCODE}"
     )
 }
@@ -178,17 +259,29 @@ void main() {{
 /// Compile the material file `src` to a G-buffer fragment shader (entry `main`). Every location
 /// in the file carries `fragment_id` and byte offsets of the whole file.
 pub fn compile_material(fragment_id: &str, src: &str) -> MaterialCompile {
-    let main = |d: &MaterialDeclaration| format!("{GBUFFER_ENCODE_GLSL}{}", material_main(d));
-    let (compile, declaration) = slot_file::compile(
-        &FILE,
-        fragment_id,
-        src,
-        &material_prelude(),
-        parse(src),
-        |d| (&d.params, main(d)),
-    );
-    MaterialCompile {
-        compile,
-        declaration,
+    compile_mesh(fragment_id, src, false)
+}
+
+/// [`compile_material`] with bind group 3 and the uv at location [`MATERIAL_UV_LOCATION`] (M4A):
+/// the built-in textures, `vUv` and the functions of the declared ones
+/// ([`crate::material_textures`]).
+pub fn compile_material_textured(fragment_id: &str, src: &str) -> MaterialCompile {
+    compile_mesh(fragment_id, src, true)
+}
+
+fn compile_mesh(fragment_id: &str, src: &str, textures: bool) -> MaterialCompile {
+    let file = MaterialFile::parse(src);
+    let mut head = Assembler::default();
+    head.push(&material_prelude());
+    if textures {
+        let declared = file.textures();
+        head.push(&format!(
+            "layout(location = {MATERIAL_UV_LOCATION}) in vec2 rrMeshUv;\n"
+        ));
+        head.push(&texture_prelude(declared));
+        head.push(&user_functions(declared));
     }
+    file.compile(fragment_id, src, &head, textures, |d| {
+        format!("{GBUFFER_ENCODE_GLSL}{}", material_main(d, textures))
+    })
 }
