@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { play, toLayout } from './ui';
+import { activateTab, play, toLayout } from './ui';
 
 type Placed = { id: string; name: string; transform: { t: number[]; s: number[] } };
 type SceneJson = { scene: { entities: Placed[] } };
@@ -81,6 +81,8 @@ test('SV1: outside change -> edit -> notice -> Reload and Keep mine; quit loses 
         { op: 'set', id: 'particles', path: ['transform', 's'], value: [3, 3, 3] },
       ]),
     );
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Hierarchy');
     await editor.getByTestId('hierarchy-row-particles').click();
     await editor.getByTestId('inspector-keep-transform-position').click();
     await app.close();
