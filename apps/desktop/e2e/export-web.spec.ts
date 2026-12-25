@@ -24,6 +24,8 @@
 //    http(s)" text (a classic script; the module is blocked there); a GPU device request that
 //    fails after the adapter probe shows the adapter / device text after the start click, not a
 //    black canvas.
+//    PA1: a script that throws is one corner line and the picture goes on; the line about a lost GPU
+//    device goes away after the recovery.
 //    No installed Chrome: skipped with the reason.
 // 7. MD1: the same export from the File menu (folder from the e2e hook, the confirm step clicked).
 // 8. FU4 (second test): two free-particles entities on an edited vfx/freeParticles.vfx.json. VX1b:
@@ -74,6 +76,7 @@ type Report = {
   ok: boolean;
   problems: Record<string, unknown>;
   notes: string[];
+  warnings: string[];
   written: { dir: string; files: number } | null;
   size: { files: number; bytes: number; playerBytes: number; dataBytes: number };
 };
@@ -475,6 +478,74 @@ test('F6-9: export a project with a lit lane, a custom module and the free lane;
         .poll(() => fatalOf(noDevice), { timeout: 15_000 })
         .toEqual([expect.stringMatching(/adapter or device.*F6-R1 test: requestDevice refused/s)]);
       await noDevice.close();
+
+      // ---- 7. PA1: a script that throws, and a device that is lost and comes back ---------------
+      const linesOf = (pg: Page) =>
+        pg.evaluate(() =>
+          [...document.querySelectorAll('.rr-player-lines div')].map((d) => d.textContent ?? ''),
+        );
+      const boom = await browser.newPage({ viewport: { width: 480, height: 270 } });
+      const said: string[] = [];
+      boom.on('console', (m) => said.push(m.text()));
+      await boom.addInitScript(() => {
+        type Dev = { destroy(): void };
+        const g = globalThis as unknown as {
+          GPUAdapter: { prototype: { requestDevice(d?: unknown): Promise<Dev> } };
+          __devices: Dev[];
+        };
+        g.__devices = [];
+        const request = g.GPUAdapter.prototype.requestDevice;
+        g.GPUAdapter.prototype.requestDevice = async function (d) {
+          const device = await request.call(this, d);
+          g.__devices.push(device);
+          return device;
+        };
+      });
+      const json = (path: string) =>
+        JSON.parse(readFileSync(join(site, path), 'utf8')) as Record<string, unknown>;
+      await boom.route('**/export.json', (route) =>
+        route.fulfill({
+          json: { ...json('export.json'), scripts: ['scripts/boom.ts'] },
+        }),
+      );
+      await boom.route('**/scripts/boom.js', (route) =>
+        route.fulfill({
+          contentType: 'text/javascript',
+          body: `import { defineComponent } from '../rr/api/render-riff.js';
+export const Boom = defineComponent({ id: 'boom', update() { throw new Error('<b>boom</b>'); } });
+`,
+        }),
+      );
+      await boom.route(`**/scenes/${manifest.scene}.scene.json`, (route) => {
+        const scene = json(`scenes/${manifest.scene}.scene.json`) as { entities: object[] };
+        const thrower = (id: string) =>
+          testEntity({ id, components: [{ id: 'c', type: 'boom', data: {} }] });
+        return route.fulfill({
+          json: { ...scene, entities: [...scene.entities, thrower('boom-1'), thrower('boom-2')] },
+        });
+      });
+      await boom.goto(server.url);
+      await boom.locator('.rr-player-start').waitFor({ timeout: 30_000 });
+      await boom.click('.rr-player-start');
+      await expect
+        .poll(() => linesOf(boom), { timeout: 30_000 })
+        .toEqual(['Script boom: update threw: <b>boom</b>']);
+      expect(await litShare(decoder, await boom.locator('canvas').screenshot())).toBeGreaterThan(
+        LIT_FLOOR,
+      );
+      await boom.evaluate(() =>
+        (globalThis as unknown as { __devices: { destroy(): void }[] }).__devices.at(-1)!.destroy(),
+      );
+      await expect
+        .poll(() => said.some((t) => /^\[player\] The GPU device was lost/.test(t)), {
+          timeout: 15_000,
+        })
+        .toBe(true);
+      await expect
+        .poll(() => linesOf(boom), { timeout: 30_000 })
+        .toEqual(['Script boom: update threw: <b>boom</b>']);
+      expect(await fatalOf(boom)).toEqual([]);
+      await boom.close();
     } finally {
       await server.close();
     }

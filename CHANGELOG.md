@@ -6,6 +6,8 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Web player (PA1): an exception a script throws while it runs is shown on the page as one line per script (the first one); before, only the browser's console had it. The line "The GPU device was lost (...); recovering." goes away once the device is back.
+- Web player export (PA1): for a project with scripts, the warnings of `export.check`, `export.run` and File > Export Web Player... say that materials, SDF maps and other project files that only a script assigns while it runs are not exported, and name those whose id, file name or path is a string in a script. The export is not stopped.
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.

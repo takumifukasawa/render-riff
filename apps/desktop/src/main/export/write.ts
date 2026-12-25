@@ -65,6 +65,7 @@ import {
   type FileInfo,
 } from '../../shared/export/manifest';
 import type { ExportReport, ExportWindowInfo } from '../../shared/export/report';
+import { scriptAssetWarnings } from '../../shared/export/script-names';
 import { EXPORT_SHADERS_FILE, type ExportShaders } from '../../shared/export/shader-table';
 import type { FunctionFiles } from '../../shared/function-files';
 import { SCRIPTS_DIR, type ScriptModulesInfo } from '../../shared/scripts';
@@ -613,6 +614,12 @@ export async function exportWebPlayer(
     ...audioDecodeLines(
       audio.map((a) => a.path),
       timelines,
+    ),
+  );
+  report.warnings.push(
+    ...scriptAssetWarnings(
+      scriptSources,
+      listed.filter((p) => !taken.has(p) && exportedScriptPath(p) === null),
     ),
   );
   if (report.size.dataBytes > EXPORT_DATA_WARN_BYTES)

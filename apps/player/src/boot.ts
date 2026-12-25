@@ -16,6 +16,7 @@ import {
 import {
   acquireDeviceRenderHost,
   onDeviceLostRenderHost,
+  onDeviceRestoredRenderHost,
   onRecoveryFailedRenderHost,
   onUncapturedErrorRenderHost,
 } from '../../desktop/src/renderer/src/host/render-host';
@@ -160,12 +161,6 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
     endpoint.connect(engineSide);
     attachOutputSurfaces(getOutputSurfaces(), 'stage3', canvas);
 
-    onDeviceLostRenderHost(host, (l) =>
-      view.fail({ kind: 'device-lost', recovered: true, message: l.message || l.reason }),
-    );
-    onRecoveryFailedRenderHost(host, (l) =>
-      view.fail({ kind: 'device-lost', recovered: false, message: l.message || l.reason }),
-    );
     const client = createEngineClient(editorPort);
     wirePlayerFailures(
       {
@@ -175,6 +170,11 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
         // the adapter probe
         device: acquireDeviceRenderHost(host),
         noDevice: (f) => showNoWebGpu(view, f, { name: ex.manifest.fallback, base, root: o.root }),
+        onDeviceLost: (cb) => void onDeviceLostRenderHost(host, cb),
+        // after every client restored itself (a handler that throws starts another attempt)
+        onDeviceRestored: (cb) =>
+          void onDeviceRestoredRenderHost(host, cb, Number.MAX_SAFE_INTEGER),
+        onRecoveryFailed: (cb) => void onRecoveryFailedRenderHost(host, cb),
       },
       view,
     );

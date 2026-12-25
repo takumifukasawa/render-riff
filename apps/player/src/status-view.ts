@@ -8,11 +8,12 @@ import { failureMessage, type PlayerFailure } from './failures';
 const MAX_LINES = 6;
 
 export type StatusView = {
-  fail(f: PlayerFailure): void;
+  /** Returns what takes the corner line away again (nothing for a fatal text). */
+  fail(f: PlayerFailure): () => void;
   /** A fatal text (stops the player: the caller does not go on). */
   fatal(text: string): void;
-  /** A corner line (drawing goes on). */
-  line(text: string): void;
+  /** A corner line (drawing goes on). Returns what takes it away again. */
+  line(text: string): () => void;
   lines(): readonly string[];
   fatalText(): string | null;
 };
@@ -25,11 +26,20 @@ export function createStatusView(root: HTMLElement): StatusView {
   root.appendChild(corner);
   const shown: string[] = [];
   let fatal: string | null = null;
+  const draw = () =>
+    corner.replaceChildren(
+      ...shown.map((t) => {
+        const p = doc.createElement('div');
+        p.textContent = t;
+        return p;
+      }),
+    );
   const view: StatusView = {
     fail(f) {
       const m = failureMessage(f);
-      if (m.fatal) view.fatal(m.text);
-      else view.line(m.text);
+      if (!m.fatal) return view.line(m.text);
+      view.fatal(m.text);
+      return () => {};
     },
     fatal(text) {
       console.error(`[player] ${text}`);
@@ -41,17 +51,18 @@ export function createStatusView(root: HTMLElement): StatusView {
       root.appendChild(box);
     },
     line(text) {
-      if (shown.includes(text)) return;
+      const remove = () => {
+        const i = shown.indexOf(text);
+        if (i < 0) return;
+        shown.splice(i, 1);
+        draw();
+      };
+      if (shown.includes(text)) return remove;
       console.warn(`[player] ${text}`);
       shown.push(text);
       if (shown.length > MAX_LINES) shown.shift();
-      corner.replaceChildren(
-        ...shown.map((t) => {
-          const p = doc.createElement('div');
-          p.textContent = t;
-          return p;
-        }),
-      );
+      draw();
+      return remove;
     },
     lines: () => shown,
     fatalText: () => fatal,
