@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadShaderCompiler, wasmEntryPath } from '@render-riff/shader-compiler-wasm';
 import { existsSync } from 'node:fs';
+import { pairedCode } from '../shared/shader-variant';
 import { createCompileService } from './compile-service';
 
 describe('createCompileService (fake compiler)', () => {
@@ -40,6 +41,10 @@ describe('createCompileService (fake compiler)', () => {
     svc.handle({ id: 5, fragmentId: 'fragmentPass', code: 'e' });
     svc.handle({ id: 6, fragmentId: 'material.stripes', code: 'f' });
     svc.handle({ id: 7, fragmentId: 'post.scanlines', code: 'g' });
+    // M4A: the textured variant, and an SDF map with a material
+    svc.handle({ id: 8, fragmentId: 'tex:material.stripes', code: 'h' });
+    svc.handle({ id: 9, fragmentId: 'sdfMaterial:ball:wood', code: pairedCode('i', 'j') });
+    svc.handle({ id: 10, fragmentId: 'tex:map', code: 'k' });
     expect(calls).toEqual([
       ['a'],
       ['b'],
@@ -48,6 +53,16 @@ describe('createCompileService (fake compiler)', () => {
       ['e', { template: 'fragmentFull' }],
       ['f', { template: 'fragmentMaterial', fragmentId: 'material.stripes' }],
       ['g', { template: 'fragmentPost', fragmentId: 'post.scanlines' }],
+      ['h', { template: 'fragmentMaterial', fragmentId: 'material.stripes', textures: true }],
+      [
+        'i',
+        {
+          template: 'fragmentSdfMaterial',
+          fragmentId: 'map',
+          material: { fragmentId: 'material.wood', code: 'j' },
+        },
+      ],
+      ['k', { template: 'fragmentSdf', textures: true }],
     ]);
   });
 

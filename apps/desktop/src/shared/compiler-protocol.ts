@@ -3,6 +3,7 @@ import type {
   CompileResult,
   VfxModuleResult,
 } from '@render-riff/shader-compiler-wasm/types';
+import { shaderVariantOf, splitPairedCode } from './shader-variant';
 
 /** The only data the renderer sends: which fragment, its text, and a revision. */
 export interface CompileRequest {
@@ -114,4 +115,28 @@ export function compileOptionsFor(fragmentId: string): CompileOptions | undefine
     return { template: 'fragmentMaterial', fragmentId };
   if (fragmentId.startsWith(POST_FRAGMENT_PREFIX)) return { template: 'fragmentPost', fragmentId };
   return undefined;
+}
+
+/**
+ * What the compiler is called with for a request: `compileOptionsFor`, and the variants of
+ * shader-variant.ts (M4A: `tex:<id>`, `sdfMaterial:<map>:<material>`).
+ */
+export function compileCallFor(req: { fragmentId: string; code: string }): {
+  code: string;
+  options: CompileOptions | undefined;
+} {
+  const { fragmentId, textures, pair } = shaderVariantOf(req.fragmentId);
+  let code = req.code;
+  let options = compileOptionsFor(fragmentId);
+  if (pair) {
+    const files = splitPairedCode(req.code);
+    code = files.map;
+    options = {
+      template: 'fragmentSdfMaterial',
+      fragmentId: SDF_MAP_FRAGMENT_ID,
+      material: { fragmentId: MATERIAL_FRAGMENT_PREFIX + pair.material, code: files.material },
+    };
+  }
+  if (textures && !options) throw new Error(`fragment ${fragmentId} has no textured variant`);
+  return { code, options: textures ? { ...options, textures } : options };
 }
