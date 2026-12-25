@@ -50,7 +50,8 @@ export type EditorSceneRuntime = {
 
 let current: EditorSceneRuntime | null = null;
 let sceneApi: SceneApi | undefined;
-let stopPlay: () => void = () => {};
+type StopPlay = (opts?: { restartOutput?: boolean }) => void;
+let stopPlay: StopPlay = () => {};
 let booting: Promise<EditorSceneRuntime | null> | null = null;
 const readyListeners = new Set<() => void>();
 
@@ -177,6 +178,16 @@ export async function leaveEditorScene(): Promise<boolean> {
 }
 
 /**
+ * DA2: main asked before it quits (the quit is decided): the values marked "Keep after Stop" are
+ * written as a Stop writes them, so Play ends first when there are any. Not on `pagehide`: a
+ * reloaded page joins the running Play again (RV02).
+ */
+async function quitEditorScene(): Promise<boolean> {
+  if (current && current.store.keeps.length > 0) stopPlay({ restartOutput: false });
+  return leaveEditorScene();
+}
+
+/**
  * PF02 C1: the old scene's last flush right before the switch (the save IPC leaves synchronously,
  * so an edit made while `scene:load` ran reaches the old file; main serialises per file). A drag
  * opened meanwhile goes dead with the switch: it is cancelled first, never saved half-way (C3).
@@ -245,7 +256,7 @@ export function bootEditorScene(deps: {
   prepare?: (store: EditorScene) => void;
   name?: string;
   /** SV1: end Play (a Reload of the scene file while it runs). */
-  stopPlay?: () => void;
+  stopPlay?: StopPlay;
   /** TB3: the page's timeline documents (default: `getTimelineDocs()` once the scene loaded). */
   timelineDocs?: TimelineDocs | null;
 }): Promise<EditorSceneRuntime | null> {
@@ -282,7 +293,7 @@ export function bootEditorScene(deps: {
     // SV1: and when main asks before it quits (the windows are still open then)
     if (deps.api) {
       window.addEventListener('pagehide', () => void leaveEditorScene());
-      deps.api.onFlush(leaveEditorScene);
+      deps.api.onFlush(quitEditorScene);
     }
     current = { store, autosave, sync, timelineSync, loaded };
     repairProjectData(store);

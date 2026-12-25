@@ -27,7 +27,8 @@ void bootEditorScene({
   onLink: onPlayLink,
   prepare: preparePlayStore,
   // SV1: a Reload of the scene file while Play runs
-  stopPlay: () => void runPlayController(getPlayController(), 'stop'),
+  // DA2: and a quit that has values to keep
+  stopPlay: (opts) => void runPlayController(getPlayController(), 'stop', opts),
 });
 // TB2 (decision 0029 §2): the editor owns the timeline documents (undo per file, autosave)
 bootTimelineDocs();

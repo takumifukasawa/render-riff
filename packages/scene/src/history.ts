@@ -20,7 +20,7 @@
  *
  * Plain data + functions; the scenes inside are immutable (ops.ts), the doc record is mutated.
  */
-import { applySceneOps, cloneSceneOp, type SceneOp, type ScenePath } from './ops';
+import { applySceneOps, cloneSceneOp, isSceneOpError, type SceneOp, type ScenePath } from './ops';
 import type { Scene } from './types';
 import { emptyScene } from './validate';
 
@@ -147,7 +147,8 @@ export function applySceneDoc(
 /**
  * Apply scene-layer ops that stay OUT of the undo history (PB07, decision 0016 Q131: a Project
  * panel Rename rewrites references; Undo does not revert them, like UE5). All or nothing (throws
- * `SceneOpError`, nothing changes); the undo / redo stacks are not touched. Refused while a
+ * `SceneOpError`, nothing changes); the undo / redo stacks are not touched (a change that must
+ * reach the recorded steps too: `rewriteSceneHistory`, history-rewrite.ts). Refused while a
  * transaction is open (the caller checks `doc.open` first). Returns the ops as applied.
  */
 export function applySceneDocUntracked(doc: SceneDoc, ops: readonly SceneOp[]): SceneOp[] {
@@ -194,38 +195,59 @@ const inverseOf = (tx: SceneTx): SceneOp[] =>
 export const canUndoSceneDoc = (doc: SceneDoc): boolean => doc.undo.length > 0 && !doc.open;
 export const canRedoSceneDoc = (doc: SceneDoc): boolean => doc.redo.length > 0 && !doc.open;
 
+/** Told of a step that no longer applies (`reason`: the op applier's message). */
+export type SceneStepDropped = (tx: SceneTx, reason: string) => void;
+
+/**
+ * DA2: applies `ops` of a step just taken off its stack, all or nothing. A step the scene no longer
+ * takes (a script's prop got a smaller range, a rewrite outside the history) stays off the stack:
+ * put back, it would keep the older steps out of reach. Null then.
+ */
+function applyStep(
+  doc: SceneDoc,
+  tx: SceneTx,
+  ops: readonly SceneOp[],
+  stack: SceneTx[],
+  onDrop: SceneStepDropped | undefined,
+): ReturnType<typeof applyLayer> | null {
+  try {
+    return applyLayer(doc, 'scene', ops);
+  } catch (e) {
+    if (!isSceneOpError(e)) {
+      stack.push(tx);
+      throw e;
+    }
+    onDrop?.(tx, e.message);
+    return null;
+  }
+}
+
 /**
  * Undo the last step. Returns the ops applied (for the output window), or null when there is
- * nothing to undo or a transaction is open (R412: a drag in progress is not interrupted).
+ * nothing to undo or a transaction is open (R412: a drag in progress is not interrupted). A step
+ * that no longer applies is dropped (`onDrop`, null): the next undo takes the one below it.
  */
-export function undoSceneDoc(doc: SceneDoc): SceneOp[] | null {
+export function undoSceneDoc(doc: SceneDoc, onDrop?: SceneStepDropped): SceneOp[] | null {
   if (doc.open) return null;
   const tx = doc.undo.pop();
   if (!tx) return null;
   const ops = inverseOf(tx);
-  try {
-    applyLayer(doc, 'scene', ops);
-  } catch (e) {
-    doc.undo.push(tx);
-    throw e;
-  }
+  if (!applyStep(doc, tx, ops, doc.undo, onDrop)) return null;
   doc.redo.push(tx);
   return ops;
 }
 
-/** Redo the last undone step. Returns the ops applied, or null (nothing to redo / a tx is open). */
-export function redoSceneDoc(doc: SceneDoc): SceneOp[] | null {
+/**
+ * Redo the last undone step. Returns the ops applied, or null (nothing to redo / a tx is open / the
+ * step no longer applies and was dropped, as in `undoSceneDoc`).
+ */
+export function redoSceneDoc(doc: SceneDoc, onDrop?: SceneStepDropped): SceneOp[] | null {
   if (doc.open) return null;
   const tx = doc.redo.pop();
   if (!tx) return null;
   const ops = tx.entries.map((e) => e.op);
-  let r: ReturnType<typeof applyLayer>;
-  try {
-    r = applyLayer(doc, 'scene', ops);
-  } catch (e) {
-    doc.redo.push(tx);
-    throw e;
-  }
+  const r = applyStep(doc, tx, ops, doc.redo, onDrop);
+  if (!r) return null;
   // fresh inverses (the same as before for a deterministic history; recomputed to be safe)
   doc.undo.push({ label: tx.label, entries: r.entries });
   if (doc.undo.length > doc.limit) doc.undo.splice(0, doc.undo.length - doc.limit);

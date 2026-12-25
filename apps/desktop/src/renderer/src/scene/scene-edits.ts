@@ -12,6 +12,7 @@
  * (the drag owns the scene until the mouse is released).
  */
 import {
+  applySceneOps,
   componentById,
   componentDefaultData,
   componentEnabled,
@@ -26,10 +27,12 @@ import {
   primaryData,
   primaryDataPath,
   requiredComponentsOf,
+  rewriteSceneHistory,
   isSceneOpError,
   switchedKindData,
   takenComponentIds,
   type ComponentItem,
+  type Entity,
   type JsonObject,
   type Scene,
   type SceneOp,
@@ -45,6 +48,7 @@ import { roleSub, roleTypeId } from './role-def';
 import {
   applyEditorScene,
   applyEditorSceneUntracked,
+  authoredEditorScene,
   beginEditorScene,
   cancelEditorScene,
   commitEditorScene,
@@ -481,15 +485,35 @@ export function beginSceneGestureLock(s: EditorScene, label: string): SceneGestu
  * PB06 (Q124 rewrite): why the open scene's references to a renamed project file / folder cannot
  * follow it right now (a reason), or null (they can, or nothing refers to the item). Asked BEFORE
  * the rename so a refusal leaves everything as it was: a new name a reference could not load,
- * playing (the authored scene is kept aside and comes back on Stop), a drag in progress (R412).
+ * playing (the authored scene is kept aside and comes back on Stop; DA2: also when only that one
+ * names the file), a drag in progress (R412).
  */
 export function renameFileRefsProblem(s: EditorScene, item: RenamedItem): string | null {
-  const { changes, problem } = renameRefChanges(s.doc.scene, item);
+  const shown = renameRefChanges(s.doc.scene, item);
+  const authored = s.play === null ? shown : renameRefChanges(authoredEditorScene(s), item);
+  const problem = shown.problem ?? authored.problem;
   if (problem !== null) return problem;
-  if (changes.length === 0) return null;
+  if (shown.changes.length === 0 && authored.changes.length === 0) return null;
   if (s.play !== null) return 'the scene is playing: stop Play first';
   if (editorSceneBusy(s)) return 'an edit is in progress: finish it first';
   return null;
+}
+
+/** `e` with its references to `item` renamed (the same object: it has none). */
+function withRenamedRefs(e: Entity, item: RenamedItem): Entity {
+  const one: Scene = { version: 8, entities: [e] };
+  const { changes } = renameRefChanges(one, item);
+  return changes.length === 0 ? e : applySceneOps(one, renameRefOps(changes)).scene.entities[0]!;
+}
+
+/**
+ * DA2: the recorded undo / redo steps name the renamed file by its new name too (what Play keeps
+ * aside included), or an Undo / Redo would bring back a name that no file has.
+ */
+function renameHistoryRefs(s: EditorScene, item: RenamedItem): void {
+  const rewrite = (e: Entity) => withRenamedRefs(e, item);
+  rewriteSceneHistory(s.doc.scene, s.doc, rewrite);
+  if (s.play) rewriteSceneHistory(s.play.authored, s.play, rewrite);
 }
 
 /**
@@ -497,7 +521,8 @@ export function renameFileRefsProblem(s: EditorScene, item: RenamedItem): string
  * rename (SDF objects' maps, Post Process Volumes' LUTs, meshes' materials; the same ops main applies to the saved
  * scenes, shared/project-rename-refs.ts), OUTSIDE the undo history: Undo does not revert the
  * reference (UE5: a rename is not undone by Ctrl+Z; rename again to go back), so it never leaves
- * an object pointing to a file that no longer exists. The autosave still writes the file. `count`
+ * an object pointing to a file that no longer exists; the steps recorded before it follow
+ * (`renameHistoryRefs`). The autosave still writes the file. `count`
  * 0 = nothing referred to the item; `ok: false` = refused (`renameFileRefsProblem`, or the scene
  * refused the value), nothing changed.
  */
@@ -508,12 +533,12 @@ export function renameFileRefs(
   const blocked = renameFileRefsProblem(s, item);
   if (blocked !== null) return { ok: false, reason: blocked };
   const { changes } = renameRefChanges(s.doc.scene, item);
-  if (changes.length === 0) return { ok: true, count: 0 };
   try {
-    applyEditorSceneUntracked(s, renameRefOps(changes));
+    if (changes.length > 0) applyEditorSceneUntracked(s, renameRefOps(changes));
   } catch (e) {
     if (isSceneOpError(e)) return { ok: false, reason: 'the scene refused the new name' };
     throw e;
   }
+  renameHistoryRefs(s, item);
   return { ok: true, count: changes.length };
 }

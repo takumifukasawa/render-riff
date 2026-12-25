@@ -67,6 +67,49 @@ describe('applySceneDocUntracked (PB07)', () => {
   });
 });
 
+describe('a step that no longer applies (DA2)', () => {
+  /** Two older steps, then one of two entries whose second one no longer applies. */
+  const broken = () => {
+    const doc = createSceneDoc(scene(ent('a'), ent('b')));
+    applySceneDoc(doc, setX('a', 1), 'scene', 'one');
+    applySceneDoc(doc, setX('b', 2), 'scene', 'gone 1');
+    applySceneDoc(doc, [setX('b', 3), setX('a', 4)], 'scene', 'gone 2');
+    applySceneDocUntracked(doc, [{ op: 'remove', id: 'b' }]);
+    return doc;
+  };
+
+  it('undo drops it whole and names it; the next undo takes the one below', () => {
+    const doc = broken();
+    const dropped: string[] = [];
+    const undo = () => undoSceneDoc(doc, (tx, reason) => dropped.push(`${tx.label}: ${reason}`));
+    expect(undo()).toBeNull();
+    expect(xOf(doc, 'a')).toBe(4); // not half applied
+    expect(undo()).toBeNull();
+    expect(dropped).toEqual(['gone 2: no entity b', 'gone 1: no entity b']);
+    expect(doc.redo).toHaveLength(0);
+    expect(undo()).not.toBeNull();
+    expect(xOf(doc, 'a')).toBe(0);
+    expect(dropped).toHaveLength(2);
+    expect(canUndoSceneDoc(doc)).toBe(false);
+  });
+
+  it('redo does the same', () => {
+    const doc = createSceneDoc(scene(ent('a'), ent('b')));
+    applySceneDoc(doc, [setX('a', 1), setX('b', 2)], 'scene', 'both');
+    applySceneDoc(doc, setX('a', 3), 'scene', 'three');
+    undoSceneDoc(doc);
+    undoSceneDoc(doc);
+    applySceneDocUntracked(doc, [{ op: 'remove', id: 'b' }]);
+    const dropped: string[] = [];
+    const redo = () => redoSceneDoc(doc, (tx) => dropped.push(tx.label));
+    expect(redo()).toBeNull();
+    expect([dropped, xOf(doc, 'a'), doc.undo.length]).toEqual([['both'], 0, 0]);
+    expect(redo()).not.toBeNull();
+    expect(xOf(doc, 'a')).toBe(3);
+    expect(canRedoSceneDoc(doc)).toBe(false);
+  });
+});
+
 describe('transactions', () => {
   it('an apply outside a transaction is one undo step', () => {
     const doc = createSceneDoc(scene(ent('a')));

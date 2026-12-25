@@ -73,6 +73,7 @@ import {
   followRenamedFunctions,
   getFunctionRegistry,
   getFunctionSessions,
+  renameDraftProblem,
 } from '../editor/functions/app-functions';
 import { fileGoneFunctionSessions } from '../editor/functions/sessions';
 import { execCommand } from '../commands/registry';
@@ -661,7 +662,9 @@ export function ProjectPanel({
     // an open scene that cannot take the edit now, is refused before anything is renamed
     const store = sceneView?.store ?? null;
     const blocked =
-      functionRenameProblem(item, functions) ?? (store ? renameFileRefsProblem(store, item) : null);
+      functionRenameProblem(item, functions) ??
+      renameDraftProblem(getFunctionRegistry(), getFunctionSessions(), item) ??
+      (store ? renameFileRefsProblem(store, item) : null);
     if (blocked) return setEditing({ ...ed, problem: blocked });
     const run = () =>
       runOp(async () => {

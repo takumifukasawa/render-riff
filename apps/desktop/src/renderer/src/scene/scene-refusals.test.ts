@@ -19,7 +19,13 @@ import {
   setSceneRefusalsLog,
 } from './scene-refusals';
 import { cubeEntity } from './scene-tree';
-import { createEditorScene, type EditorScene } from './scene-store';
+import {
+  applyEditorSceneUntracked,
+  canUndoEditorScene,
+  createEditorScene,
+  undoEditorScene,
+  type EditorScene,
+} from './scene-store';
 import { roleDataOf, rolePathOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 
 const sdf = (id: string, map: string): Entity =>
@@ -154,5 +160,22 @@ describe('refused scene edits (R415)', () => {
       'Rename was not applied: a drag is in progress; release the mouse first',
       'Delete entity was not applied: a drag is in progress; release the mouse first',
     ]);
+  });
+});
+
+describe('an undo step that no longer applies (DA2)', () => {
+  it('is dropped with one Console line that names it; the next undo takes the older step', () => {
+    const { store, log } = make({ version: 8, entities: [sdf('a', 'm.glsl'), sdf('b', 'm.glsl')] });
+    renameEntity(store, 'a', 'A');
+    setEntityValue(store, 'b', ['transform', 't', 0], 2, 'Move b');
+    applyEditorSceneUntracked(store, [{ op: 'remove', id: 'b' }]);
+    expect(undoEditorScene(store)).toBe(false);
+    expect(messages(log)).toEqual([
+      'Undo of "Move b" was dropped, it no longer applies: the scene would not be valid (no entity b); Undo again for the next step',
+    ]);
+    expect(undoEditorScene(store)).toBe(true);
+    expect(store.doc.scene.entities.map((e) => e.name)).toEqual(['a']);
+    expect(canUndoEditorScene(store)).toBe(false);
+    expect(log.lines).toHaveLength(1);
   });
 });

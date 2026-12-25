@@ -1,15 +1,17 @@
 // SV1: a scene file changed outside the app is not overwritten: an edit brings the notice, Reload
 // takes the file (one undo step), Keep mine writes the editor's scene; a quit right after an edit
-// (inside the autosave's debounce) saves it, and with an open question keeps it in a copy.
+// (inside the autosave's debounce) saves it, and with an open question keeps it in a copy. DA2: that
+// quit happens during Play, and the copy has the value marked "Keep after Stop" (only that one).
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
-import { toLayout } from './ui';
+import { activateTab, play, toLayout } from './ui';
 
-type SceneJson = { scene: { entities: { id: string; name: string }[] } };
+type Placed = { id: string; name: string; transform: { t: number[]; s: number[] } };
+type SceneJson = { scene: { entities: Placed[] } };
 
 const rename = (editor: Page, name: string) =>
   editor.evaluate((value) => {
@@ -71,10 +73,26 @@ test('SV1: outside change -> edit -> notice -> Reload and Keep mine; quit loses 
     ({ editor } = app.hook);
     outside('theirs 3');
     await rename(editor, 'mine 3');
+    await expect(editor.locator('[data-slot="scene-notice"]')).toBeVisible();
+    await play(app.hook);
+    await editor.evaluate(() =>
+      window.__renderRiffTest!.scene!.apply!([
+        { op: 'set', id: 'particles', path: ['transform', 't'], value: [7, 0, 0] },
+        { op: 'set', id: 'particles', path: ['transform', 's'], value: [3, 3, 3] },
+      ]),
+    );
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Hierarchy');
+    await editor.getByTestId('hierarchy-row-particles').click();
+    await editor.getByTestId('inspector-keep-transform-position').click();
     await app.close();
     app = null;
     expect(nameIn(file)).toBe('theirs 3');
     expect(nameIn(`${file}.mine1`)).toBe('mine 3');
+    const mine = JSON.parse(readFileSync(`${file}.mine1`, 'utf8')) as SceneJson;
+    const kept = mine.scene.entities.find((e) => e.id === 'particles')!.transform;
+    expect(kept.t).toEqual([7, 0, 0]);
+    expect(kept.s).not.toEqual([3, 3, 3]);
     expect(readdirSync(join(root, 'scenes')).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   } finally {
     await app?.close();

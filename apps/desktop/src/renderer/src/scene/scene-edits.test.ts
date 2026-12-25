@@ -20,6 +20,7 @@ import {
   duplicateEntities,
   moveEntity,
   renameFileRefs,
+  renameFileRefsProblem,
   removeComponent,
   renameEntity,
   setActorEnabled,
@@ -661,5 +662,64 @@ describe('renameFileRefs (PB06: the open scene follows a Project panel rename)',
     });
     endPlayEditorScene(store);
     expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 1 });
+  });
+
+  it('DA2: refused during Play also when only the authored scene, or only the Play copy, names the file', () => {
+    const { store } = make(scene(sdfEntity('x', 'X', 'a.glsl'), sdfEntity('y', 'Y', 'c.glsl')));
+    beginPlayEditorScene(store);
+    expect(deleteEntities(store, ['x'])).toBe(true);
+    expect(renameFileRefsProblem(store, item)).toBe('the scene is playing: stop Play first');
+    expect(renameFileRefs(store, item)).toMatchObject({ ok: false });
+    // a name the authored reference cannot take keeps its own reason
+    expect(renameFileRefsProblem(store, { from: 'sdf/a.glsl', to: 'sdf/a b.glsl' })).toMatch(
+      /SDF object "X"/,
+    );
+    // nothing refers to it in either: not refused
+    expect(renameFileRefsProblem(store, { from: 'sdf/q.glsl', to: 'sdf/r.glsl' })).toBeNull();
+    setEntityValue(store, 'y', rolePathOf(byId(store.doc.scene, 'y'), 'map'), 'q.glsl');
+    expect(renameFileRefsProblem(store, { from: 'sdf/q.glsl', to: 'sdf/r.glsl' })).toMatch(
+      /playing/,
+    );
+    endPlayEditorScene(store);
+    expect(mapOf(store.doc.scene, 'x')).toBe('a.glsl');
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 1 });
+  });
+
+  it('DA2: undo / redo of steps made before the rename use the new name', () => {
+    const { store } = make(scene(sdfEntity('x', 'X', 'c.glsl')));
+    const path = rolePathOf(byId(store.doc.scene, 'x'), 'map');
+    setEntityValue(store, 'x', path, 'a.glsl'); // c -> a
+    const copy = duplicateEntities(store, ['x'])![0]!;
+    setEntityValue(store, 'x', path, 'd.glsl'); // a -> d
+    deleteEntities(store, [copy]);
+    undoEditorScene(store); // one step to redo
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 1 });
+    const seen: (string | null)[][] = [];
+    const maps = () =>
+      ['x', copy].map((id) =>
+        store.doc.scene.entities.some((e) => e.id === id) ? mapOf(store.doc.scene, id) : null,
+      );
+    seen.push(maps());
+    while (undoEditorScene(store)) seen.push(maps());
+    expect(seen).toEqual([
+      ['d.glsl', 'b.glsl'],
+      ['b.glsl', 'b.glsl'],
+      ['b.glsl', null],
+      ['c.glsl', null],
+    ]);
+    const back: (string | null)[][] = [maps()];
+    while (redoEditorScene(store)) back.push(maps());
+    expect(back).toEqual([...seen].reverse().concat([['d.glsl', null]]));
+  });
+
+  it('DA2: the steps follow also when no object of the scene names the file now, and across Play', () => {
+    const { store } = make(scene(sdfEntity('x', 'X', 'a.glsl')));
+    deleteEntities(store, ['x']);
+    beginPlayEditorScene(store);
+    addCube(store, null);
+    expect(renameFileRefs(store, item)).toEqual({ ok: true, count: 0 });
+    endPlayEditorScene(store);
+    undoEditorScene(store);
+    expect(mapOf(store.doc.scene, 'x')).toBe('b.glsl');
   });
 });

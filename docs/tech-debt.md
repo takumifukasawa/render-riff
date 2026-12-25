@@ -8,12 +8,7 @@ Entries below use one heading per item (date + title).
 ## 2026-12-25 Pre-push review, documents: what is left open (read in the code, not reproduced)
 Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, RQ1, MS1), except the first one here.
 - No `requestSingleInstanceLock()`: two running apps can open the same project (Windows: a second double-click; macOS: `open -n`). Since SV1 / MS1 the second save of a scene or effect file is asked about or refused; `ui-layout.json`, last-good and the project state in userData are still written by both.
-- An effect file that became invalid outside is overwritten by the next edit or undo, and no copy is kept (`renderer/src/stage3/vfx/vfx-docs.ts` `editableVfxDoc`). Materials and post passes refuse the edit; timelines keep a `.bad` copy. To repay: refuse while `problems` is not empty.
-- Undo, then redo, of a scene step made before a rename brings the old file name back (`packages/scene/src/history.ts`); a timeline's rewrite is itself an undo step.
-- A rename during Play is not refused or reported when only the authored scene, not the Play copy, names the file (`renderer/src/scene/scene-edits.ts` `renameFileRefsProblem`).
 - The undo history of effects, materials and post passes goes with a reload of the output window; the files keep every edit.
-- A trashed function's unsaved draft is dropped when another file is renamed to its name (`renderer/src/editor/functions/sessions.ts`).
-- Quit does not stop Play, so "Keep after Stop" marks are dropped (SV1).
 
 ## 2026-12-25 Pre-push review, rendering and player: what is left open (read in the code, not reproduced)
 `R/` is `apps/desktop/src/renderer/src/`.

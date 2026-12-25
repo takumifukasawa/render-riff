@@ -217,7 +217,7 @@ export function clearGoneFunctionSessions(self: FunctionSessions, id: string): v
 /**
  * PB06: function `from` is now `to` (an SDF map file renamed in the Project panel: its id comes
  * from the file name). Its editor state (text, unsaved edits, diagnostics) and its place as the
- * active function move with it.
+ * active function move with it. DA2: `to` has no unsaved text (`renameDraftProblem`).
  */
 export function renamedFunctionSessions(self: FunctionSessions, from: string, to: string): void {
   if (from === to) return;
