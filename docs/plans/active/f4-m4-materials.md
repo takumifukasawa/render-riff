@@ -1,0 +1,71 @@
+# F4 M4: SDF へのマテリアル、テクスチャ、改名と作成
+
+状態: 実装中（2026-12-25 開始）。親: [f4-materials.md](f4-materials.md)。前: [f4-m3-materials.md](f4-m3-materials.md)。
+
+## ユーザーの決定（2026-12-25）
+
+- **SDF の質感**: マテリアルを選んだ SDF は、マテリアルの GLSL の `surface()` で描く。SDF のファイルの `surface()` は、マテリアルを選んでいないときと、GLSL を持たないマテリアル（値だけ）のときに使う。落選: 両方を順に適用（名前の付け替えが増え、エラーの位置が分かりにくい）、SDF 側を優先（マテリアルを変えても見た目が変わらない）。
+- **テクスチャ**: 色 1 枚 + GLSL が宣言して読むテクスチャを先に作る。法線マップと roughness / metallic の画像も必ず要る。この slice ではできるところまで進め、残りは次に回す。
+- **改名**: undo の履歴、保存していない live 値、`remote.json` の割り当てを新しい名前へ引き継ぐ。ポストパスも同じ。
+- **作成**: Project パネルの `materials/` のメニューと、Inspector の Material の選択肢の末尾に New Material を置く。Inspector から作ると選択中のオブジェクトに付く。壊れた JSON を開くボタンも足す。
+- 試用の感想を待たずに進める（週次の利用上限までに進めるため）。
+
+## 設計
+
+### S SDF
+
+- S1 `sdf.data` に `material?` と `params?` を足す。形と検査は mesh と同じ関数を使う（写しを作らない）。**`material` の無い SDF は `default` を使わない**。今のシーンの見た目を変えないため。mesh との違いなので、Inspector と API の説明に書く。
+- S2 `sdf.data.color` は mesh と同じ「省略できる上書き」にする。省略時はマテリアルの色、マテリアルも無ければ `DEFAULT_SDF_COLOR`。新しい SDF は `color` を持たない。今あるシーンの `color` は残る。Inspector で最初にマテリアルを選んだとき、`color` が既定の色のままなら同じ undo の 1 手で消す（消さないとマテリアルの色が出ない）。
+- S3 GPU: SDF の group 2 に binding 3 = `readonly` の `MeshMaterial` の配列（112 B、[material.rs](../../../crates/shader-compiler/src/material.rs) と同じ並び）を足し、`rrObject` で引く。`Surface` の初期値は `o.color` と定数ではなくこの record から取る。これで値だけのマテリアルは新しいコンパイルなしで効く。record を詰める処理は mesh と共有する。
+- S4 マテリアルの GLSL がある SDF は、SDF のファイル + マテリアルのファイルを 1 つに組み立てたシェーダーで描く。組は（map のファイル、マテリアルの GLSL）。
+  - 両方のファイルに同じ名前の関数、定数、struct、`#define` があっても通す（`hash` や `noise` は両方が持つことが多い）。SDF のファイル側の `surface()` は使わない。
+  - エラーの位置は、元のファイルの id と行で返す。
+  - マテリアルの GLSL が使う `vNormal`、`vColor`、`vWorldPos`、`vObjectPos` は当たった点の値を入れた global として与える。
+- S5 組ごとの pipeline は新しいファイルで持つ。map とマテリアルの両方のテキストが使えるようになってから作る。どちらかが変わると作り直し、失敗したら前のものを残す。一度も成功していなければ、map だけの pipeline にマテリアルの値を入れて描く。上限を超えたら診断を 1 件出す。使われなくなった組は手放す。device lost の後に作り直す。影は map だけの depth の pipeline を使い続ける（`surface()` は影に影響しない）。
+- S6 timeline、script、MIDI、live 値、Inspector の行、`material.*` の API、改名の参照、書き出し（`manifest.ts`、`shaders.json`）を SDF にも通す。mesh 専用の名前の関数は、両方を扱うものだけ名前を変える。
+
+### T テクスチャ
+
+- T1 画像は `textures/<名前>.(png|jpg|jpeg|webp)`。`.material.json` に `"textures": {"color": "wood.png", "<宣言した名前>": "mask.png"}`。entity ごとの上書きは作らない。
+- T2 GLSL の宣言: `rr-material` に `"textures": {"mask": {"doc": "...", "colorSpace": "srgb" | "linear"}}`（既定は linear）。宣言は 4 つまで。値が無ければ白の 1x1 を読む。
+- T3 組み込みの枠: `color`（sRGB、値の色に掛ける）、後で `normal`、`roughness`、`metallic`（linear。roughness と metallic は値に掛け、roughness は G、metallic は B の成分を読む。glTF と同じ並びの 1 枚を両方に指定できる）。組み込みの枠の適用は `surface()` の前。
+- T4 GLSL から読む関数（宣言した `mask` ごとに生成する）: `tex_mask(vec2 uv)`、`texLod_mask(vec2 uv, float lod)`、`texTri_mask(vec3 p, vec3 n)`（3 方向からの投影）。**`texture()` と微分は今どおり使えない**。mip は main の先頭で 1 回だけ求めた `vUv` の勾配（mesh）か、当たった点での 1 ピクセルの大きさ（SDF）から決める。uv を利用者が拡大したときのぼけや粗さは `uvScale` で避ける。
+- T5 `vUv`: mesh は形状の uv x `uvScale`。SDF は法線の一番大きい軸から見た object 座標 x `uvScale`。SDF の組み込みの色は 3 方向からの投影で貼る。`uvScale` はマテリアルの組み込みの値（vec2、既定 [1, 1]）。record の `emissive.w` と `rm.z` / `rm.w` の空きに入れ、112 B を変えない（`color.w` は 1 のまま）。
+- T6 GPU: group 3 = sampler 1 つ（repeat、linear、mipmap linear）と texture 8 枚の枠（組み込み 4 + 宣言 4）。使わない枠は 1x1。draw は（形状、pipeline、texture の組）で分ける。テクスチャの無いシーンのフレーム時間を増やさない（計って記録する。増えるなら、使わない pipeline を分ける）。
+- T7 読み込み: main が大きさの上限つきで読む。`createImageBitmap` は色変換なし、premultiply なし。色は `rgba8unorm-srgb`、ほかは `rgba8unorm`。mip を作る。一辺 4096 を超えたら縮めて診断を出す。枚数は 32 まで。（ファイル、色空間）ごとに 1 枚を共有し、使われなくなったら手放す。外での変更は読み直す。読めない画像は前のものを残して診断を出す。device lost の後に作り直す。
+- T8 画面: マテリアルの画面に texture の行（選ぶ、外す）。Project パネルに `textures/` を出し、画像を落とすと取り込む。改名で参照を書き換え、使用中の削除は今の規則に従う。
+- T9 書き出し: 種類 `texture`。player は最初の描画の前に読み終える。
+
+### R 改名と作成
+
+- R1 改名で、doc-edit の undo / redo の履歴（中の id とファイル名も新しいものにする）、保存していない live 値、`remote.json` の param id を移す。対象は `materials/` と `post/`。
+- R2 New Material: Project のメニュー（`materials/` と、その中のファイルの上）と Inspector の Material の選択肢の末尾。名前は既存の New Shader と同じ入力の仕方。中身は `{"version": 1, "id": ..., "values": {}}`。作った後はそのマテリアルを選ぶ。Inspector から作ったときは選択中のオブジェクトすべてに付け、選択はそのまま。
+- R3 読めない `.material.json` / `.post.json` を選んだとき、エラーの文と、テキストで開くボタンを出す。
+
+## タスク
+
+同時に 2 体まで。実装は 1 タスク 1 体。Rust を触るタスクは並べない。
+
+| id | 内容 | 依存 | 状態 |
+|---|---|---|---|
+| M4A | コンパイラ: S3 と S4 の雛形、T2 / T4 / T5 の宣言と生成（mesh と SDF）。型と WASM の口 | - | |
+| M4R | R1〜R3 | - | |
+| M4S | SDF: scene の型、record、組の pipeline、描画、timeline / script / live（S1〜S5、S6 の一部） | M4A | |
+| M4T | テクスチャ: 読み込み、GPU の枠、mesh の描画、`color` と宣言したテクスチャ、API（T1〜T7） | M4A | |
+| M4U | 画面: SDF の Material の行、texture の行、`textures/` の表示と取り込み、改名（S6、T8） | M4R、M4S、M4T | |
+| M4X | 書き出しと player（S6、T9）、SDF のテクスチャ | M4S、M4T | |
+| M4N | 法線マップ、roughness / metallic の画像（T3 の残り） | M4T | |
+| - | 最終レビューと修正 | 全部 | |
+
+## 受け入れ条件の骨子
+
+- `material` の無い SDF のシーンの描画結果が、変更の前後で同じ。
+- 同じマテリアルを付けた mesh と SDF が、値も GLSL も同じ見え方の規則で描かれる。マテリアルのファイルを編集すると両方が変わる。
+- 両方のファイルに `float hash(vec2)` があっても描ける。それぞれのファイルの誤りが、そのファイルの正しい行に出る。
+- 画像 1 枚を指定しただけで GLSL を書かずに mesh に模様が出る。遠くの面がちらつかない（mip）。
+- 改名の後に undo が効き、つまみで動かした値と iPhone remote の割り当てが続けて使える。
+- 書き出した player で同じに見える。
+
+## 決定ログ
+
+- 2026-12-25: 上の「ユーザーの決定」。tech-debt のほかの項目は別セッションが並行して直す。`harness check --full` はそのセッションが最後に 1 回回す。
