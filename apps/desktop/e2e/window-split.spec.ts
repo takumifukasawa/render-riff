@@ -24,7 +24,7 @@ import {
   type Hook,
 } from './fixtures';
 import { PANIC_BYPASS_PLAYWRIGHT } from '../src/shared/panic-keys';
-import { activateTab, openSettings, toLayout } from './ui';
+import { activateTab, chooseOption, expectSelected, openSettings, toLayout } from './ui';
 import { attributeOverVsyncs, classifyVsyncs, intervalsOfTicks } from '../../../scripts/vsync.mjs';
 import { alignClocks, describeOutside } from './frame-attribution';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -504,11 +504,13 @@ test('OUT2: the Scene view shows "Start output" after the output window is close
     await toLayout(h.editor, 'production');
     await activateTab(h.editor, 'Scene view');
     const view = h.editor.getByTestId('scene-view');
-    await h.app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()
-        .find((x) => x.webContents.getURL().includes('role=output'))!
-        .close();
-    });
+    const closeOutput = () =>
+      h.app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()
+          .find((x) => x.webContents.getURL().includes('role=output'))!
+          .close();
+      });
+    await closeOutput();
     await expect(view).toHaveAttribute('data-status', 'unlinked', { timeout: 30_000 });
     // no layout shift: the button is part of the empty state, not added later
     const button = h.editor.getByTestId('start-output');
@@ -526,6 +528,33 @@ test('OUT2: the Scene view shows "Start output" after the output window is close
         { timeout: 60_000, intervals: [500] },
       )
       .toBe('applied');
+
+    // SH1: the Settings' output controls follow a close, and each of them opens the window again
+    await openSettings(h.editor);
+    const shown = h.editor.getByTestId('placement-window');
+    const fullscreen = h.editor.getByTestId('placement-fullscreen');
+    const outputVisible = () =>
+      h.app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some(
+          (x) => x.webContents.getURL().includes('role=output') && x.isVisible(),
+        ),
+      );
+    for (const open of [
+      () => shown.click(), // one click, not two
+      () => chooseOption(h.editor, 'placement-select', 'display:0'),
+      () => fullscreen.click(),
+    ]) {
+      await expect(shown).toHaveAttribute('aria-checked', 'true');
+      await closeOutput();
+      await expect(shown).toHaveAttribute('aria-checked', 'false');
+      expect(await outputVisible()).toBe(false);
+      await open();
+      await expect.poll(outputVisible, { timeout: 30_000 }).toBe(true);
+      await expect(shown).toHaveAttribute('aria-checked', 'true');
+      await expect(view).not.toHaveAttribute('data-status', 'unlinked', { timeout: 60_000 });
+    }
+    await expect(fullscreen).toHaveAttribute('aria-pressed', 'true');
+    await expectSelected(h.editor, 'placement-select', 'display:0'); // kept over the closes
   } finally {
     await app.close();
   }

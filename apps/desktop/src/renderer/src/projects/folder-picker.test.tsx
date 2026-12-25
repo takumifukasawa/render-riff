@@ -165,6 +165,32 @@ describe('FolderPicker (UI04)', () => {
     expect(m.onDone).toHaveBeenCalledWith('/work/me');
   });
 
+  it('SH1: the button goes to a typed path first, never confirming the folder listed before', async () => {
+    const m = picker('open', vi.fn().mockResolvedValue({ ok: true, path: '/work/me/show' }));
+    await render(m.node);
+    const path = q<HTMLInputElement>('[data-testid="folder-picker-path"]');
+    const button = q('[data-testid="folder-picker-choose"]');
+    for (const [typed, reason] of [
+      ['/nope', /does not exist/],
+      ['relative/dir', /full path/],
+    ] as const) {
+      await type(path, typed);
+      await click(button);
+      await flush();
+      expect(q('[data-testid="folder-picker-error"]').textContent).toMatch(reason);
+    }
+    await type(path, ' "/work/me/show" ');
+    await click(button);
+    await flush();
+    expect(m.confirm).not.toHaveBeenCalled();
+    expect(path.value).toBe('/work/me/show');
+    expect(button.textContent).toBe('Open "show"');
+    await click(button);
+    await flush();
+    expect(m.confirm).toHaveBeenCalledExactlyOnceWith('/work/me/show');
+    expect(m.onDone).toHaveBeenCalledWith('/work/me/show');
+  });
+
   it('Escape and Cancel resolve null', async () => {
     const m = picker('open');
     await render(m.node);

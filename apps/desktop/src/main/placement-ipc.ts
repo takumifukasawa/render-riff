@@ -37,6 +37,7 @@ export function savePlacementSettings(s: PlacementSettings): void {
 export function registerPlacementIpc(
   getPlacer: () => OutputPlacer | null,
   showOutput: () => PlacementState,
+  outputLive: () => boolean,
 ): void {
   const need = (): OutputPlacer => {
     const p = getPlacer();
@@ -44,9 +45,10 @@ export function registerPlacementIpc(
     return p;
   };
   guardedHandle(ipcMain, CHANNELS.placementGet, (): PlacementState => need().state());
-  guardedHandle(ipcMain, CHANNELS.placementToggleFullscreen, (): PlacementState =>
-    need().toggleFullscreen(),
-  );
+  guardedHandle(ipcMain, CHANNELS.placementToggleFullscreen, (): PlacementState => {
+    if (!outputLive()) showOutput(); // SH1: a closed window is opened again, then toggled
+    return need().toggleFullscreen();
+  });
   // P404: Play Standalone / Window > Output Window (the editor's)
   guardedHandle(ipcMain, CHANNELS.outputShow, (): PlacementState => showOutput(), ['editor']);
   guardedHandle(ipcMain, CHANNELS.outputHide, (): PlacementState => need().hide(), ['editor']);
@@ -55,7 +57,11 @@ export function registerPlacementIpc(
     CHANNELS.placementSet,
     (_e, settings: unknown): PlacementState => {
       assertPlacementSettings(settings);
-      return need().set(settings);
+      const before = need().state().settings.choice;
+      const st = need().set(settings);
+      // SH1: choosing where the output goes shows it there, a closed window too
+      const moved = JSON.stringify(st.settings.choice) !== JSON.stringify(before);
+      return moved && !outputLive() ? showOutput() : st;
     },
     ['editor'],
   ); // the picker is the editor's; the output page only reads and toggles fullscreen

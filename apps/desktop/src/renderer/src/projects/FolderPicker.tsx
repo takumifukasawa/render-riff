@@ -112,6 +112,13 @@ export function FolderPicker({ kind, start, places, confirm, onDone }: FolderPic
 
   const choose = async () => {
     if (!listing || busy) return;
+    // SH1: a path typed but not entered: go there (or say why not), never confirm the old folder
+    const p = cleanTypedPath(typed);
+    if (p !== listing.path) {
+      if (looksAbsolute(p)) await go(p, showHidden);
+      else setError('Type the full path of a folder (it starts with / or a drive letter)');
+      return;
+    }
     setBusy(true);
     try {
       const r = await confirm(listing.path);

@@ -155,3 +155,16 @@ export function showOutputWindow(d: {
   d.create();
   d.whenReady(d.show);
 }
+
+/**
+ * SH1: whether the app quits because a window was closed or hidden. The output window is created
+ * hidden and stays alive, so `window-all-closed` does not come when the user closes the editor:
+ * outside macOS (no Dock icon, and the menu was in the editor) nothing would be left to go back
+ * with. `anyShown`: some window is still shown (or minimized): it keeps the app.
+ */
+export function quitsWithoutEditor(
+  platform: NodeJS.Platform,
+  s: { editorOpen: boolean; anyShown: boolean },
+): boolean {
+  return platform !== 'darwin' && !s.editorOpen && !s.anyShown;
+}

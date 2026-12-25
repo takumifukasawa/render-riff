@@ -32,6 +32,12 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - Switching the full pass off and on in an open view keeps its old feedback picture (`packages/render-graph/src/standard/full-pass.ts`); since FP1 a change between scenes with the pass on and off does this too, so a feedback shader can fade in an older picture. To repay: drop the history when the pass goes off.
 - Shader `time` is a 32-bit float of seconds: one step is 1.95 ms after 4.5 hours and 3.9 ms after 9.1 hours. Restart sets it to 0.
 
+## 2026-12-25 Windows, menus and the folder browser: open, each needs a product decision (HUNT-shell, read in the code, not reproduced)
+- Folder browser (H3): Open confirms the listed folder also when a project's row is selected, and a folder without `project.json` is opened, and gets a new one, without a question (`R/projects/FolderPicker.tsx` `choose`, `main/project-root.ts` `ensureProjectFile`).
+- H9: Cancel at the unsaved-shader question of a project switch leaves Play stopped, its Play-time edits gone (`R/projects/switch-flow.ts` `prepareProjectSwitch`). Asking before the stop changes the order decision 0016 records.
+- H10 (macOS): with the editor window closed, File > Open Project / Open Recent / New Project and Window > Panels do nothing (`main/index.ts` `installMenu` sends to a live editor only). Open the editor first, or grey the items out?
+- H11: Edit > Undo chosen with the mouse never undoes a scene edit, though Cmd/Ctrl+Z does (`main/menu.ts`, the native `editMenu` role). Own Undo / Redo items would have to pick between the text field and the scene as the key does.
+
 ## 2026-12-25 Electron fuses are not set in the packaged app
 - `apps/desktop/electron-builder.yml` has no `electronFuses`, so the packaged app accepts `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and `--inspect`: another process of the same user can run code under RenderRiff's name. Do it when the app is first signed or distributed: `runAsNode: false`, `enableNodeOptionsEnvironmentVariable: false`, `enableNodeCliInspectArguments: false`, `onlyLoadAppFromAsar: true`; then check the packaged smoke, whose launch may use one of them.
 

@@ -7,6 +7,7 @@ import {
   linkDownNotified,
   mayNavigateSelf,
   outputWindowMenuAction,
+  quitsWithoutEditor,
   showOutputWindow,
 } from './app-windows';
 
@@ -169,5 +170,19 @@ describe('OUT2: showOutputWindow', () => {
     expect(f.calls).toEqual(['create']);
     f.fire();
     expect(f.calls).toEqual(['create', 'show']);
+  });
+});
+
+describe('SH1: quitsWithoutEditor', () => {
+  it('Windows / Linux: quits once the editor is closed and nothing is shown', () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      expect(quitsWithoutEditor(platform, { editorOpen: false, anyShown: false })).toBe(true);
+      // a shown output window keeps the app
+      expect(quitsWithoutEditor(platform, { editorOpen: false, anyShown: true })).toBe(false);
+      expect(quitsWithoutEditor(platform, { editorOpen: true, anyShown: false })).toBe(false);
+    }
+  });
+  it('macOS: the app stays (the Dock icon opens the editor again)', () => {
+    expect(quitsWithoutEditor('darwin', { editorOpen: false, anyShown: false })).toBe(false);
   });
 });

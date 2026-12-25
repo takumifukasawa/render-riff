@@ -65,6 +65,15 @@ export function DesignedTitleBar({ kind }: { kind: TitleBarKind }) {
   // the open menu's own button (a press on it is not "outside") and where the menu hangs
   const openTrigger = useRef<Element | null>(null);
   const [anchor, setAnchor] = useState<MenuProps['anchor'] | null>(null);
+  // SH1: what had the focus before the bar or its menu took it. Edit > Copy etc. act on the focused
+  // field, so it gets the focus back before an item runs
+  const focusBefore = useRef<HTMLElement | null>(null);
+  const noteFocus = (e: React.FocusEvent) => {
+    const from = e.relatedTarget;
+    if (from instanceof HTMLElement) {
+      if (!from.closest('.rr-titlebar, [data-testid="titlebar-menu"]')) focusBefore.current = from;
+    } else if (open === null) focusBefore.current = null; // else: from a menu that was replaced
+  };
 
   useEffect(() => {
     if (!chrome) return;
@@ -102,6 +111,7 @@ export function DesignedTitleBar({ kind }: { kind: TitleBarKind }) {
       className="rr-titlebar"
       data-testid="titlebar"
       data-kind={kind}
+      onFocusCapture={noteFocus} // the menu's too: React events pass through its portal
       onKeyDown={(e) => {
         if (open === null || trail.length > 0) return;
         const n = neighbourMenu(open, model.length, e.key);
@@ -185,6 +195,7 @@ export function DesignedTitleBar({ kind }: { kind: TitleBarKind }) {
             if (c.type === 'back') setTrail(trail.slice(0, -1));
             else if (c.type === 'drill') setTrail([...trail, c.index]);
             else if (c.type === 'run') {
+              focusBefore.current?.focus({ preventScroll: true });
               void chrome?.runMenu([open, ...trail, c.index]);
               close(false);
             }
