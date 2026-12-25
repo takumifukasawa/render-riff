@@ -106,6 +106,22 @@ describe('gizmo on the scene document (SC04)', () => {
     expect(gizmoTargetOf(sc, worlds, 's', 'world')!.box).toBe(true);
   });
 
+  it('SC1: a mesh that is switched off is not drawn, so it is not picked and has no box', () => {
+    const cube = (id: string, y: number, enabled?: boolean): Entity =>
+      withRole(
+        { ...cubeEntity(id, id, null), transform: { t: [0, y, 0], r: rot(), s: [1, 1, 1] } },
+        roleSpec('mesh', 'cube', enabled === undefined ? {} : { enabled }),
+      );
+    const store = createEditorScene('main', scene(cube('off', 3, false), cube('on', 0)));
+    const { scene: sc, runtime } = store.doc;
+    const worlds = sceneWorlds(sc, runtime);
+    const items = pickablesOf(sc, runtime, worlds);
+    expect(items.map((p) => p.id)).toEqual(['on']);
+    expect(pickEntity(down(0, 0), items)?.id).toBe('on'); // `off` is in front of it
+    expect(highlightOf(sc, runtime, worlds, 'off')).toBeNull();
+    expect(gizmoTargetOf(sc, worlds, 'off', 'world')).toMatchObject({ id: 'off', box: false });
+  });
+
   it('M1a: a low object on a floor plane is picked, the floor beside it; a sphere by its shape', () => {
     const mesh = (id: string, kind: string, t: V3, s: V3): Entity =>
       withRole(

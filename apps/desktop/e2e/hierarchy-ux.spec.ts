@@ -8,6 +8,7 @@
 //   lock, 720); undo / redo show the stored value.
 // - A collapsed row stays collapsed after a restart (localStorage `rr.hierarchy`, pruned of ids
 //   that are no longer in the scene).
+// - SC1: F2 in the Scene view on an entity whose row is hidden shows its row and the name field.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -211,6 +212,21 @@ test('hierarchy UX: root add, row menu, key scope, stored rotation degrees, save
       await expect.poll(async () => (await treeSetting(editor))?.collapsed[name]).toEqual([a]);
       await editor.getByTestId(`hierarchy-toggle-${a}`).click();
       await expect(row(editor, c)).toBeVisible();
+      await expect.poll(async () => (await treeSetting(editor))?.collapsed).toEqual({});
+
+      // 8) SC1: F2 in the Scene view while the row is hidden (its parent is collapsed and the
+      // Project tab is in front): the Hierarchy comes forward with the name field open
+      await row(editor, c).click();
+      await editor.getByTestId(`hierarchy-toggle-${a}`).click();
+      await expect(row(editor, c)).toHaveCount(0);
+      await activateTab(editor, 'Project');
+      await activateTab(editor, 'Scene view');
+      await editor.getByTestId('scene-view').focus();
+      await editor.keyboard.press('F2');
+      await expect(editor.getByTestId('hierarchy-rename')).toBeFocused();
+      await editor.keyboard.type('Sea');
+      await editor.keyboard.press('Enter');
+      await expect.poll(async () => (await entity(editor, c))?.name).toBe('Sea');
       await expect.poll(async () => (await treeSetting(editor))?.collapsed).toEqual({});
       // leave the shared layout as found: the Project tab in front
       await activateTab(editor, 'Project');

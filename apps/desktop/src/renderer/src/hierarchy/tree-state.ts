@@ -11,6 +11,7 @@
  * corrupt value starts from the default (all expanded). Plain data + functions.
  */
 import { useSyncExternalStore } from 'react';
+import type { Scene } from '@render-riff/scene';
 import type { StorageLike } from '../inspector/inspector-state';
 
 export const TREE_STATE_VERSION = 1;
@@ -74,6 +75,17 @@ export function setRowCollapsed(
   return withIds(s, scene, collapsed ? [...ids, id] : ids.filter((x) => x !== id));
 }
 
+/** SC1: the state with every ancestor of entity `id` expanded, so that its row is visible. */
+export function expandAncestors(s: TreeState, name: string, scene: Scene, id: string): TreeState {
+  const parentOf = new Map(scene.entities.map((e) => [e.id, e.parent] as const));
+  const above = new Set<string>();
+  for (let p = parentOf.get(id) ?? null; p !== null && !above.has(p); p = parentOf.get(p) ?? null)
+    above.add(p);
+  const ids = collapsedIds(s, name);
+  const kept = ids.filter((x) => !above.has(x));
+  return kept.length === ids.length ? s : withIds(s, name, kept);
+}
+
 /** The state without `scene`'s ids that are not in `live` (the same object when unchanged). */
 export function pruneCollapsed(s: TreeState, scene: string, live: ReadonlySet<string>): TreeState {
   const ids = collapsedIds(s, scene);
@@ -115,6 +127,10 @@ export function setTreeRowCollapsed(
   collapsed: boolean,
 ): void {
   commit(store, setRowCollapsed(store.state, scene, id, collapsed));
+}
+
+export function revealTreeRow(store: TreeStore, name: string, scene: Scene, id: string): void {
+  commit(store, expandAncestors(store.state, name, scene, id));
 }
 
 export function pruneTreeStore(store: TreeStore, scene: string, live: ReadonlySet<string>): void {

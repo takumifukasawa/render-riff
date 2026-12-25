@@ -8,10 +8,12 @@ import { invert, lookAtCameraToWorld } from '../stage3/camera/mat4';
 import {
   add,
   createViewCamera,
+  mul4,
   projectPoint,
   scale,
   screenRay,
   WORLD_BASIS,
+  xformPoint,
   type V2,
   type V3,
   type ViewCamera,
@@ -136,6 +138,28 @@ describe('quaternions (G401)', () => {
     // world rotation of the child after = parentQ * local = delta * parentQ * r
     expect(q4(quatMul(parentQ, local))).toEqual(q4(quatMul(delta, quatMul(parentQ, r))));
   });
+
+  it.each([[[-1, 1, 1]], [[1, -1, 1]], [[1, 1, -1]], [[-1, -1, -1]]] as [V3][])(
+    'SC1: rotateLocal under a parent mirrored by scale %j turns as the ring',
+    (s) => {
+      const parent = composeTRS([1, 0, 0], quatAxisAngle([0.2, 1, 0.4], 0.6), s);
+      const start = quatAxisAngle([1, 0.5, 0], 0.7);
+      const delta = quatAxisAngle([0, 0, 1], Math.PI / 6);
+      const worldAxes = (r: readonly number[]) => {
+        const m = mul4(
+          parent,
+          composeTRS([0, 0, 0], r as [number, number, number, number], [1, 1, 1]),
+        );
+        return [0, 1, 2].map((c): V3 => [m[c * 4]!, m[c * 4 + 1]!, m[c * 4 + 2]!]);
+      };
+      const turn = composeTRS([0, 0, 0], delta, [1, 1, 1]);
+      const got = worldAxes(rotateLocal(parent, start, delta));
+      worldAxes(start).forEach((axis, i) => {
+        const want = xformPoint(turn, axis);
+        for (let k = 0; k < 3; k++) expect(got[i]![k]).toBeCloseTo(want[k]!, 5);
+      });
+    },
+  );
 
   it('axis-angle rotates a vector the right-handed way', () => {
     const q = quatAxisAngle([0, 1, 0], Math.PI / 2);

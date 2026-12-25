@@ -8,7 +8,8 @@
  *   selected authored entities, while the focus is in a scene edit scope (the Hierarchy panel or
  *   the scene view, `sceneEditScopes` in hierarchy-state.ts; not in a text field, the inspector or
  *   a menu). Elsewhere the keys keep their meaning (Mod+D in the code editor, Backspace in a field).
- *   The Hierarchy's row menu runs them after moving the focus back to the tree.
+ *   The Hierarchy's row menu runs them after moving the focus back to the tree. SC1: rename brings
+ *   the Hierarchy forward and opens the entity's collapsed ancestors (the name field is in its row).
  * - `scene.addCube` (no key; the Hierarchy's Add > Cube): a cube at the root (decision 0014
  *   addendum, as Unity); selects it.
  * - `scene.addCubeChild` (no key; the row menu's "Add Cube as child"): a cube as the last child of
@@ -35,7 +36,13 @@
  * for the page's life, so the external API's `commands.list` does not depend on the open panels.
  */
 import type { KeepMark, ScenePath } from '@render-riff/scene';
-import { registerCommands, type CommandRegistry, type CommandSource } from '../commands/registry';
+import { PANEL_IDS } from '../../../shared/panels';
+import {
+  execCommand,
+  registerCommands,
+  type CommandRegistry,
+  type CommandSource,
+} from '../commands/registry';
 import { enumArgSchema, objectArgSchema } from '../commands/args-schema';
 import { appSceneRegistry } from '../scene/app-registry';
 import { startCameraCommands } from './camera-commands';
@@ -72,6 +79,7 @@ import {
   selectedEntityIds,
   setRenaming,
 } from './hierarchy-state';
+import { getTreeStore, revealTreeRow } from './tree-state';
 
 const store = () => getEditorScene()?.store ?? null;
 /** The store, when no drag holds it (R412). */
@@ -197,8 +205,13 @@ export function startSceneEditCommands(reg: CommandRegistry): () => void {
       id: 'scene.rename',
       title: 'Rename entity',
       run: () => {
+        const s = store();
         const id = selectedAuthored()[0];
-        if (id) setRenaming(getHierarchyState(), id);
+        if (!s || !id) return;
+        // the panel first: activating it can move the focus, and the field closes when it loses it
+        execCommand(reg, 'panel.show', { id: PANEL_IDS.hierarchy });
+        revealTreeRow(getTreeStore(), s.name, s.doc.scene, id);
+        setRenaming(getHierarchyState(), id);
       },
       enabled: inSceneEditWithSelection,
       disabledReason: SCOPE_REASON,

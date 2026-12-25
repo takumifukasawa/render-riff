@@ -48,7 +48,7 @@ import { inv4, mul4, translationOf, type V3 } from './gizmo-math';
 import { sceneWorlds } from './gizmo-scene';
 import { timelineLockNote, timelinePilotNote, type ScriptDrivenFields } from './scene-view-parts';
 import { GIZMO_STEP } from './gizmo-record';
-import { quatFromMatrix } from './rotate-math';
+import { isMirrored, negateColumns, quatFromMatrix } from './rotate-math';
 
 /** A piloted light's fov (vertical degrees). */
 export const PILOT_LIGHT_FOV = 60;
@@ -114,7 +114,8 @@ export function frameCameraToWorld(cam: SceneFrameCamera): Float64Array | null {
 
 /**
  * The local transform that puts entity `e` at the world pose `c2w` (rigid; `e`'s scale kept):
- * a root = c2w's translation + rotation; a child = inverse parent world x c2w.
+ * a root = c2w's translation + rotation; a child = inverse parent world x c2w. SC1: under a mirrored
+ * parent no rotation gives all three axes; forward and up are the view's, right is the mirrored one.
  */
 export function transformForPose(
   e: Entity,
@@ -128,7 +129,7 @@ export function transformForPose(
     m = mul4(inv, c2w);
   }
   const t = translationOf(m);
-  const q = quatFromMatrix(m);
+  const q = quatFromMatrix(isMirrored(m) ? negateColumns(m, 1) : m);
   if (![...t, ...q].every(Number.isFinite)) return null;
   // the stored value as `near`: a pilot drag continues past +-180 (V605)
   return {
@@ -182,6 +183,8 @@ export type Pilot = {
   stopSeq: number;
   /** The actor's world pose we last sent or wrote (to tell an edit from elsewhere). */
   last: { eye: V3; forward: V3; up: V3 } | null;
+  /** SC1: the fov we last sent (an edit of the lens moves the view too). */
+  lastFov: number | null;
   readonly listeners: Set<() => void>;
 };
 
@@ -199,6 +202,7 @@ export function createPilot(d: PilotDeps): Pilot {
     stopReason: null,
     stopSeq: 0,
     last: null,
+    lastFov: null,
     listeners: new Set(),
   };
 }
@@ -220,6 +224,12 @@ const near = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 const samePose = (a: { eye: V3; forward: V3; up: V3 }, b: { eye: V3; forward: V3; up: V3 }) =>
   near(a.eye, b.eye) && near(a.forward, b.forward) && near(a.up, b.up);
 
+function sendLook(p: Pilot, look: NonNullable<Pilot['last']>, fov: number): void {
+  p.last = look;
+  p.lastFov = fov;
+  p.deps.send({ kind: 'look', ...look, fovYDeg: fov });
+}
+
 /** Look through `id` (true: piloting it now). */
 export function startPilot(p: Pilot, id: string): boolean {
   const s = p.deps.store();
@@ -231,8 +241,7 @@ export function startPilot(p: Pilot, id: string): boolean {
   if (p.id !== null && p.id !== id) finishGesture(p, true);
   p.id = id;
   p.stopReason = null;
-  p.last = look;
-  p.deps.send({ kind: 'look', ...look, fovYDeg: check.fov });
+  sendLook(p, look, check.fov);
   notify(p);
   return true;
 }
@@ -356,7 +365,7 @@ export function framePilot(p: Pilot, cam: SceneFrameCamera | null): void {
 
 /**
  * The scene changed (not by our gesture): the piloted actor gone = leave; moved from elsewhere
- * (undo, the inspector) = the view follows.
+ * (undo, the inspector) or another lens fov (SC1) = the view follows.
  */
 export function scenePilot(p: Pilot): void {
   if (p.id === null) return;
@@ -377,9 +386,8 @@ export function scenePilot(p: Pilot): void {
     stopPilot(p);
     return;
   }
-  if (p.last && samePose(look, p.last)) return;
-  p.last = look;
-  p.deps.send({ kind: 'look', ...look, fovYDeg: check.fov });
+  if (p.last && samePose(look, p.last) && p.lastFov === check.fov) return;
+  sendLook(p, look, check.fov);
 }
 
 /** What Align to View needs of the timeline (RR2, decision 0031 B2-2 / D5). */
