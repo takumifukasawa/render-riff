@@ -59,7 +59,9 @@ import type {
 import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
 import { idleDocEdit } from '../doc-edit/store';
+import { createMaterialFile, freeMaterialName } from '../material-editor/new-material';
 import { pageMaterialEdit } from '../material-editor/page';
+import { materialPath } from '../../../shared/project-material-refs';
 import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
@@ -100,6 +102,7 @@ import { flushEditorScene } from '../scene/scene-boot';
 import {
   dropDeletedMaterial,
   followRenamedMaterial,
+  materialIdOfPath,
   selectMaterial,
 } from '../selection/material-selection';
 import { getAppSelection, getSelection } from '../selection/selection';
@@ -113,6 +116,7 @@ import {
   functionFileRefs,
   goneFunctionFiles,
   mergeFileRefs,
+  nameStemLength,
   newItemFolder,
   renameOutcome,
   renameProblem,
@@ -439,8 +443,7 @@ export function ProjectPanel({
     const el = renameRef.current;
     if (!el || editingPath === null) return;
     el.focus();
-    const dot = el.value.lastIndexOf('.');
-    el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
+    el.setSelectionRange(0, nameStemLength(el.value));
   }, [editingPath]);
 
   const toggleCollapsed = (path: string) =>
@@ -768,6 +771,15 @@ export function ProjectPanel({
         if (!r.ok) return setOpError(r.reason);
         setQuery('');
         await settle(r.path, { edit: true, show: true });
+      });
+    } else if (action === 'new-material') {
+      void runOp(async () => {
+        const name = freeMaterialName(entries.flatMap((e) => materialIdOfPath(e.path) ?? []));
+        const r = await createMaterialFile(getEngineClient(), name);
+        if (!r.ok) return setOpError(r.reason);
+        selectMaterial(getAppSelection(), name);
+        setQuery('');
+        await settle(materialPath(name), { edit: true, show: true });
       });
     } else if (action === 'new-scene') {
       setOpError(null);

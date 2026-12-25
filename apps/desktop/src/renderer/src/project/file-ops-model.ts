@@ -10,6 +10,7 @@
  * (main/project-files.ts, reached through `window.api.project.files`). Vitest: file-ops-model.test.ts.
  */
 import {
+  MATERIALS_DIR,
   POST_LUT_PATH_ID,
   findByPrimary,
   primaryData,
@@ -43,11 +44,21 @@ import { RECORDINGS_FOLDER, SCENE_SUFFIX, type ProjectItem } from './project-mod
 /** PF03 (completeness F8): scenes live in `scenes/<name>.scene.json` (the scene IPC's shape). */
 export const SCENES_FOLDER = 'scenes';
 
-/** PF03 F8: whether "New Scene" applies here (scenes/: the folder, its contents, an item in it). */
-export function sceneFolderTarget(target: MenuTarget): boolean {
-  if (target.kind === 'folder') return target.folder === SCENES_FOLDER;
+/** The target is the project folder `folder`, its contents area or an item in it. */
+function inFolder(target: MenuTarget, folder: string): boolean {
+  if (target.kind === 'folder') return target.folder === folder;
   const it = target.item;
-  return it.folder === SCENES_FOLDER || (it.kind === 'dir' && it.path === SCENES_FOLDER);
+  return it.folder === folder || (it.kind === 'dir' && it.path === folder);
+}
+
+/** PF03 F8: whether "New Scene" applies here. */
+export const sceneFolderTarget = (target: MenuTarget): boolean => inFolder(target, SCENES_FOLDER);
+
+/** M4R: how much of a file name the rename field selects: not the ending that says what it is. */
+export function nameStemLength(name: string): number {
+  const kind = /\.(scene|material|post|vfx)\.json$/i.exec(name);
+  const end = kind ? kind.index : name.lastIndexOf('.');
+  return end > 0 ? end : name.length;
 }
 
 /** PF03 (completeness F7): why "Place in Scene" does not apply (null = it does). */
@@ -66,6 +77,7 @@ export type MenuTarget =
 export type FileMenuAction =
   | 'new-folder'
   | 'new-shader'
+  | 'new-material'
   | 'new-scene'
   | 'place'
   | 'rename'
@@ -170,6 +182,15 @@ export function fileMenuEntries(
   return [
     entry('new-folder', 'New Folder', newIn === null ? newReason : undefined),
     entry('new-shader', 'New Shader', newIn === null ? newReason : undefined),
+    entry(
+      'new-material',
+      'New Material',
+      newIn === null
+        ? newReason
+        : inFolder(target, MATERIALS_DIR)
+          ? undefined
+          : 'materials are created in materials/ (right-click the materials folder)',
+    ),
     entry(
       'new-scene',
       'New Scene',
