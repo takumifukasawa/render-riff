@@ -238,6 +238,17 @@ describe('per-entity overrides (VI1c)', () => {
     expect(s.warn).toHaveBeenCalledTimes(3);
   });
 
+  it('a removed lane leaves nothing behind; added again it is warned about as a new one (RA1)', () => {
+    const bad = { params: { nope: { x: 1 } } };
+    const s = start([particles('a', 'trails', bad), particles('b', 'trails')]);
+    warnDroppedOverrides(s.lanes, s.layer);
+    s.sync([particles('b', 'trails')]);
+    expect([...s.lanes.dropped.keys()]).toEqual(['b']);
+    s.sync([particles('a', 'trails', bad), particles('b', 'trails')]);
+    warnDroppedOverrides(s.lanes, s.layer);
+    expect(s.warn).toHaveBeenCalledTimes(2);
+  });
+
   it('no warning while the effect file is not built yet; a rebuild that drops one is warned', async () => {
     let settled = false;
     const s = start([particles('a', 'trails', { params: { extra: { coefficient: 0.1 } } })], {

@@ -252,6 +252,12 @@ export function destroyOutlineGpu(g: OutlineGpu | null): void {
   g?.mask?.destroy();
 }
 
+/** Free the mask (the size of the picture); the next frame that draws an outline makes it again. */
+export function releaseOutlineMask(g: OutlineGpu | null): void {
+  g?.mask?.destroy();
+  if (g) g.mask = null;
+}
+
 /** Upload this frame's selected mesh matrices and the edge parameters. */
 export function prepareOutlineGpu(
   g: OutlineGpu,

@@ -24,6 +24,9 @@ import { effectDiffersFromBuiltin } from './lane-effects';
 let layer: AppVfxLayer | null = null;
 /** G0d: per effect, the definition read from the project's `vfx/<id>.vfx.json` (+ its modules). */
 const effects = new Map<string, { def: EffectDef; modules: CustomModules }>();
+/** RA1: per effect, the number of the edit `effects` holds (`rebuildEffectLanes` counts them). */
+const heldEdits = new Map<string, number>();
+let editCount = 0;
 const effectListeners = new Set<(effectId: string) => void>();
 /** VI1c: per lane, its latest rebuild (`revision`: staged, live once the lane runs it). */
 const builds = new Map<string, { done: boolean; revision: number | null }>();
@@ -67,7 +70,16 @@ function applyEffectToLane(
   def: EffectDef,
   modules: CustomModules,
 ): void {
-  if (!effectDiffersFromBuiltin(def)) return;
+  if (effectDiffersFromBuiltin(def)) handToLane(target, laneId, def, modules);
+}
+
+/** Rebuild lane `laneId` on `def` without an answer; a failure is a warning. */
+function handToLane(
+  target: AppVfxLayer,
+  laneId: string,
+  def: EffectDef,
+  modules: CustomModules,
+): void {
   void buildLane(target, laneId, def, modules).then((r) => {
     if (r.status === 'failed')
       console.warn(
@@ -179,6 +191,8 @@ function whenLaneLive(
  * `whenEffectLanesLive` waits for it; G-R1 F6: never here, so an edit queue does not stall).
  * G-R1 F5: `def` becomes the definition new lanes start from only when no lane failed to build it
  * (FU2: not for `freeParticles`: its definition is the Engine's, `goLiveFreeEffect`).
+ * RA1: a build that Stage 3's closing or a lost device interrupted is `stale`; when the view is
+ * open again by then, its lanes get `def` too. An edit that ends after a newer one changes nothing.
  */
 export async function rebuildEffectLanes(
   effectId: string,
@@ -186,6 +200,7 @@ export async function rebuildEffectLanes(
   modules: CustomModules = new Map(),
 ): Promise<VfxLaneRebuild[]> {
   const target = layer;
+  const edit = ++editCount;
   const out = target
     ? await Promise.all(
         lanesOfEffectVfxLayer(target, effectId).map(async (id): Promise<VfxLaneRebuild> => {
@@ -198,7 +213,13 @@ export async function rebuildEffectLanes(
       )
     : [];
   if (out.every((r) => r.status !== 'failed')) {
-    if (effectId !== FREE_PARTICLES_EFFECT_ID) effects.set(effectId, { def, modules });
+    if (effectId !== FREE_PARTICLES_EFFECT_ID && edit > (heldEdits.get(effectId) ?? 0)) {
+      heldEdits.set(effectId, edit);
+      effects.set(effectId, { def, modules });
+      if (layer && layer !== target)
+        for (const id of lanesOfEffectVfxLayer(layer, effectId))
+          handToLane(layer, id, def, modules);
+    }
     for (const f of effectListeners) f(effectId); // a scene lane may wait for this effect
   }
   return out;
@@ -240,5 +261,6 @@ export function resetActiveVfxLayer(): void {
   layer = null;
   builds.clear();
   effects.clear();
+  heldEdits.clear();
   effectListeners.clear();
 }

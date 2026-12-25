@@ -490,6 +490,104 @@ describe('rebuildLaneVfxLayer (G1a)', () => {
     expect(bad).toMatchObject({ revision: 2, status: 'failed' });
   });
 
+  describe('a rebuild the GPU went away from (RA1)', () => {
+    /** A layer on a device whose async pipelines wait for `built`, and that can be lost. */
+    const held = () => {
+      const { l, dev } = gpuLayer();
+      let built!: () => void;
+      let fail!: (e: Error) => void;
+      const wait = new Promise<void>((r, j) => ((built = r), (fail = j)));
+      wait.catch(() => {});
+      Object.assign(dev, {
+        createComputePipelineAsync: async (x: { label?: string }) => {
+          await wait;
+          return { label: x.label };
+        },
+      });
+      return { l, dev, built, fail };
+    };
+    const frame = (l: ReturnType<typeof createVfxLayer>, dev: GPUDevice) =>
+      simulateVfxLayer(l, fakeEncoder().encoder, sim(dev, 1));
+
+    it('the view closes during the build: stale, no error', async () => {
+      const { l, built } = held();
+      const r = rebuildLaneVfxLayer(l, 'pointcloud', edited());
+      disposeVfxLayer(l);
+      built();
+      expect(await r).toEqual({ revision: 1, status: 'stale' });
+      expect(rebuildStateVfxLayer(l, 'pointcloud').error).toBeNull();
+    });
+
+    it('the view closes during the build of a broken edit: still failed', async () => {
+      const { l, built } = held();
+      const r = rebuildLaneVfxLayer(l, 'pointcloud', edited(), {
+        patchShaders: (s) => ({ ...s, post: `${s.post}\nBROKEN_TOKEN` }),
+      });
+      disposeVfxLayer(l);
+      built();
+      expect(await r).toMatchObject({ status: 'failed' });
+    });
+
+    it('the lane is removed during the build: stale', async () => {
+      const { l, built } = held();
+      const r = rebuildLaneVfxLayer(l, 'pointcloud', edited());
+      removeLaneVfxLayer(l, 'pointcloud');
+      built();
+      expect((await r).status).toBe('stale');
+    });
+
+    it('a new device comes during the build: stale, and the lane gets the edit there', async () => {
+      const { l, built } = held();
+      const r = rebuildLaneVfxLayer(l, 'pointcloud', edited());
+      const next = fakeDevice();
+      frame(l, next);
+      built();
+      expect((await r).status).toBe('stale');
+      await flush();
+      frame(l, next);
+      expect(laneDefVfxLayer(l, 'pointcloud').update[0]!.id).toBe('drag');
+    });
+
+    it('the build fails because the device is lost: stale, and the next device gets the edit', async () => {
+      const { l, dev, fail } = held();
+      let lose!: () => void;
+      Object.assign(dev, { lost: new Promise<void>((r) => (lose = r)) });
+      const r = rebuildLaneVfxLayer(l, 'pointcloud', edited());
+      fail(new Error('device lost'));
+      lose();
+      expect((await r).status).toBe('stale');
+      expect(rebuildStateVfxLayer(l, 'pointcloud').error).toBeNull();
+      const next = fakeDevice();
+      frame(l, next);
+      await flush();
+      frame(l, next);
+      expect(laneDefVfxLayer(l, 'pointcloud').update[0]!.id).toBe('drag');
+    });
+
+    it('a built edit whose frame never came is built again on the next device', async () => {
+      const { l } = gpuLayer();
+      expect((await rebuildLaneVfxLayer(l, 'pointcloud', edited())).status).toBe('staged');
+      const next = fakeDevice();
+      frame(l, next);
+      await flush();
+      frame(l, next);
+      expect(laneDefVfxLayer(l, 'pointcloud').update[0]!.id).toBe('drag');
+    });
+
+    it('an edit made after the interrupted one wins', async () => {
+      const { l, built } = held();
+      const r = rebuildLaneVfxLayer(l, 'pointcloud', edited());
+      const next = fakeDevice();
+      frame(l, next);
+      const r2 = rebuildLaneVfxLayer(l, 'pointcloud', edited({ capacity: 2048 }));
+      built();
+      await Promise.all([r, r2]);
+      await flush();
+      frame(l, next);
+      expect(laneDefVfxLayer(l, 'pointcloud').capacity).toBe(2048);
+    });
+  });
+
   it('latest wins: a rebuild superseded before the frame boundary is discarded', async () => {
     const { l, dev } = gpuLayer();
     const old = lane(l, 'pointcloud').gpu!;

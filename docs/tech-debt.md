@@ -17,16 +17,10 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 
 ## 2026-12-25 Pre-push review, rendering and player: what is left open (read in the code, not reproduced)
 `R/` is `apps/desktop/src/renderer/src/`.
-- A valid VFX edit counts as failed when Stage 3 closes or the device goes during its build; after reopening, the lanes run the definition from before the edit until the file is edited again (`packages/vfx/src/vfx-layer.ts`, `R/stage3/vfx/active-layer.ts`). To repay: answer `stale`.
 - A device loss during the Engine's first init can install objects of the lost device (`R/engine/engine.ts` `doInitEngine` has no epoch check after its await).
 - Two grade LUT loads can land out of order (`R/host/user-passes.ts`): the older file wins. To repay: a request counter.
-- Closing the Scene tab keeps its gizmo layer and outline mask allocated, about 70 MB at 1080p, until Stage 3 closes (`R/stage3/view/helper-pass.ts`, `selection-outline.ts`: no `releaseView`).
-- Each Stage 3 open leaves a `device.lost` reaction that keeps the closed runtime alive, and the HUD's error line is never cleared (`R/stage3/view/stage3-view.ts`; it has no unit test, so RD1 left both).
 - A throw from the game monitor canvas drops the game view for that frame (`R/host/render-host.ts`).
 - Bind groups, texture views and small arrays are made on every frame in grade, fxaa, user-fragment and full-pass. Cost not measured.
-- The view-throttle follower keeps the ParamSet of a pointcloud lane that was removed and added again (`R/stage3/stage3-runtime.ts`): changing to the free view does not fade it until Restart.
-- `SceneLanes.dropped` keeps the ids of removed lanes (`R/stage3/vfx/scene-lanes.ts`).
-- An apply of `fieldUpdate` during a regrid answers `disposed` (`packages/field/src/field-pass.ts`); applying again works.
 - A material whose GLSL file is missing reads the folder again each time it is referenced again (`R/host/file-slots.ts`).
 - Player: a script's exception on the page names the component type, not the file and line (the output maps only `rr-script:` stack frames, `shared/scripts.ts` `FRAME_RE`; an exported script runs from an http URL). A material only a timeline keys while it runs is not exported either, and the report names only what scripts assign.
 - Switching the full pass off and on in an open view keeps its old feedback picture (`packages/render-graph/src/standard/full-pass.ts`); since FP1 a change between scenes with the pass on and off does this too, so a feedback shader can fade in an older picture. To repay: drop the history when the pass goes off.

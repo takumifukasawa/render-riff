@@ -110,6 +110,19 @@ export function updateViewThrottleFollower(
   if (s >= 1) self.active = false;
 }
 
+/**
+ * RA1: the follower for the lane's ParamSet of now (null: no such lane): `self` while it is that
+ * set's, else a new one (a lane removed and added again has another set). Called every frame.
+ */
+export function followerOfSet(
+  self: ViewThrottleFollower | null,
+  set: ParamSet | null,
+): ViewThrottleFollower | null {
+  if ((self?.set ?? null) === set) return self;
+  if (self) disposeViewThrottleFollower(self);
+  return set ? createViewThrottleFollower(set) : null;
+}
+
 export function disposeViewThrottleFollower(self: ViewThrottleFollower): void {
   self.off();
 }

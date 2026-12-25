@@ -279,9 +279,23 @@ describe('the helper pass on a device change (SV02R)', () => {
       expect(onA).toContain(l);
     expect(all.every((r) => !r.destroyed)).toBe(true);
 
-    frameOn(fakeDevice('B', all)); // a device loss / reset: a new device
+    const b = fakeDevice('B', all);
+    frameOn(b); // a device loss / reset: a new device
     expect(all.filter((r) => r.device === 'A' && !r.destroyed)).toEqual([]);
     expect(labels('B')).toEqual(onA);
+
+    // RA1: the Scene tab closes: what has the size of its picture is freed, and made again
+    const screenSized = ['scene gizmo depth', 'scene gizmo layer', 'scene gizmo msaa'];
+    screenSized.push('selection mask');
+    const gone = () => all.filter((r) => r.device === 'B' && r.destroyed).map((r) => r.label);
+    p.releaseView!('game');
+    expect(gone()).toEqual([]);
+    p.releaseView!('scene');
+    expect(gone().sort()).toEqual(screenSized);
+    p.releaseView!('scene');
+    frameOn(b);
+    expect(gone().sort()).toEqual(screenSized);
+    expect(labels('B')).toEqual([...onA, ...screenSized].sort());
 
     p.destroy!();
     expect(all.filter((r) => !r.destroyed)).toEqual([]);

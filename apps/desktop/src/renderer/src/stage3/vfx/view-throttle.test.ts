@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createVfxLayer, paramsVfxLayer } from '@render-riff/vfx';
+import {
+  addLaneVfxLayer,
+  createVfxLayer,
+  laneDefVfxLayer,
+  paramsVfxLayer,
+  removeLaneVfxLayer,
+} from '@render-riff/vfx';
 import {
   createViewThrottleFollower,
+  followerOfSet,
   updateViewThrottleFollower,
   followingViewThrottleFollower,
 } from './view-throttle';
@@ -82,6 +89,27 @@ describe('PointCloud throttle follows the view transition', () => {
     updateViewThrottleFollower(f, 'free', 1);
     updateViewThrottleFollower(f, 'free', 0);
     expect(thr()).toBeCloseTo(1); // would stay 0 if a self-write had been counted as manual
+  });
+
+  it('RA1: a lane removed and added again is followed with its new params', () => {
+    const layer = createVfxLayer();
+    const def = laneDefVfxLayer(layer, 'pointcloud');
+    const old = paramsVfxLayer(layer, 'pointcloud');
+    const first = followerOfSet(null, old)!;
+    updateViewThrottleFollower(first, 'phone', 1);
+    expect(followerOfSet(first, old)).toBe(first);
+    removeLaneVfxLayer(layer, 'pointcloud');
+    const none = followerOfSet(first, null);
+    expect(none).toBeNull();
+    const set = addLaneVfxLayer(layer, { id: 'pointcloud', def });
+    const f = followerOfSet(none, set)!;
+    updateViewThrottleFollower(f, 'phone', 1);
+    updateViewThrottleFollower(f, 'free', 1);
+    updateViewThrottleFollower(f, 'free', 0);
+    expect(getParam(set, 'throttle')).toBeCloseTo(1);
+    expect(getParam(old, 'throttle')).toBe(0);
+    setParamAny(old, 'throttle', 0.5); // the old set is not listened to any more
+    expect(first.manual).toBe(false);
   });
 
   it('reversing mid-way keeps the original return value', () => {

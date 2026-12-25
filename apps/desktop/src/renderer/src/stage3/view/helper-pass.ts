@@ -61,6 +61,7 @@ import {
   destroyOutlineGpu,
   encodeOutlineGpu,
   prepareOutlineGpu,
+  releaseOutlineMask,
   type OutlineGpu,
   type SelectionOutlineShapes,
 } from './selection-outline';
@@ -601,6 +602,13 @@ export function createHelperPass(o: HelperPassInputs): GraphPass<Stage3Inputs<Ca
         if (s.icons > 0) encodeLinesAndIcons(encoder, ctx, color, depth, false, true);
       }
       if (gizmo > 0) encodeGizmo(encoder, ctx, color);
+    },
+    /** RA1: the view closed (Scene tab hidden): free what has the size of its picture. */
+    releaseView(view) {
+      if (!o.views.includes(view)) return;
+      destroyLayer(s.layer);
+      s.layer = null;
+      releaseOutlineMask(s.outline);
     },
     destroy() {
       reset(null);
