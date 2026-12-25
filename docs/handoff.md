@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、未 push。VFX とポストの側に動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）と push の判断（0b）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、push 済み。VFX とポストの側に動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
 
 ## 状態
 
@@ -16,7 +16,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
 | F1 | slice A / B / C 完了・push 済み（slice C は b6a6887、2026-12-09）。slice C: `render-riff/iphone`・`render-riff/midi`（plugin、`project.json` の `settings.modules` で無効化、Inspector の Modules セクション）、`render-riff/vfx` の `burst`、MIDI の keyboard device（Inspector の MIDI、既定 off、keymap は localStorage）、デモ `sketches/scenes/f1-demo.scene.json` + e2e。最終レビュー 4 観点（high 0）→ RC01 / RC02。slice D（spawn）は A〜C の試用後に決める | plans/active/f1-scripts.md |
-| push | `stage4` は 09c14865 まで push 済み、以後は未 push。push の前の作業は NEXT 0b | `git log --oneline origin/stage4..HEAD` |
+| push | `stage4` は 788753b1 まで push 済み（2026-12-25、ユーザー了承） | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | テスト方法の見直し | 完了（TS01〜TS11、2026-12-20）。近傍 1 段・channels は型の規則（決定 0027 の追記）、T テストは perf の範囲だけ・`--full` は 2 段（決定 0040）。全体の秒は `node scripts/e2e-report.mjs` と `.reports/last-perf-report.json` | plans/completed/test-strategy.md |
@@ -27,10 +27,10 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 ## NEXT（依存順）
 
-- **2026-12-25 の作業（push 前レビューの修正と見た目）は `stage4` に取り込み済み、未 push**: RQ1（改名・削除と保存）、VR1（ダブルクリックで effect の値に戻す）、PL1（player の post）、SV1（シーンファイルの外部変更の確認）、RD1（描画の後始末）、MS1（終了・再読み込み・閉じる前の確認ほか）、UD1（ヘッダー 32 px、行間 2 px、タブ 22 px）、FP1（full pass の設定を Post Process Volume に保存）。内容は CHANGELOG の [Unreleased]、直さなかった指摘は tech-debt の 2026-12-25 の項目。
+- **2026-12-25 の作業（push 前レビューの修正と見た目）は `stage4` に取り込み、push 済み**: RQ1（改名・削除と保存）、VR1（ダブルクリックで effect の値に戻す）、PL1（player の post）、SV1（シーンファイルの外部変更の確認）、RD1（描画の後始末）、MS1（終了・再読み込み・閉じる前の確認ほか）、UD1（ヘッダー 32 px、行間 2 px、タブ 22 px）、FP1（full pass の設定を Post Process Volume に保存）。内容は CHANGELOG の [Unreleased]、直さなかった指摘は tech-debt の 2026-12-25 の項目。
 - **ユーザーの目視待ち**: macOS のウィンドウのボタンが 32 px のヘッダーの中央に見えるか（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。シーンファイルを外で変えたときの帯（Reload / Keep mine）と、保存していないシェーダーがあるときの終了の確認の見え方。
-- **未 push の履歴を 2026-12-25 に書き換えた**（公開しない情報を 2 つの文書から除くため、ユーザー了承）。docs の hash は新しいものに直した。それより前の会話やレポートにある hash は、`.harness/state/private/map.txt`（git 管理外）で引く。元の先頭は手元だけの ref `refs/backup/stage4-before-redact` にあり、push しない。
-- **最後の `harness check --full` は 4e5ff2cb で pass=24 fail=1**（2026-12-25）。落ちたのは e2e の 1 件（`project-open.spec.ts`、ほか 350 件と perf の 17 件は通過）。製品の不具合で、Remove Missing Projects の遅い読み直しが Clear Recent の後に古い一覧をメニューへ戻していた。直して単独で通過。その後 MT1（マテリアルとポストパスの値の不具合 3 件）と MT2（`wt-merge.sh` の WASM の再ビルド、マテリアル画面のテスト）を取り込んだ。push の前に `--full` を回し直す。
+- **push の前に履歴を 2026-12-25 に書き換えた**（公開しない情報を 2 つの文書から除くため、ユーザー了承）。docs の hash は新しいものに直した。それより前の会話やレポートにある hash は、`.harness/state/private/map.txt`（git 管理外）で引く。元の先頭は手元だけの ref `refs/backup/stage4-before-redact` にあり、push しない。
+- **最後の `harness check --full` は 788753b1 で pass=25 fail=0**（2026-12-25、MT1 と MT2 の取り込み後。push した先端と同じ）。その前の 4e5ff2cb では `project-open.spec.ts` が落ち、Clear Recent の後に古い一覧がメニューへ戻る製品の不具合だったので直した。
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中の worktree は `git worktree list`。`.harness/state/stages.json` の status は取り込み後に更新していないものが多く、`todo` のままでも済んでいる。済みかどうかは計画の表と git log で見る。
 
 
@@ -45,7 +45,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
    - MIDI も試す: MIDI パネル → 空いている Slot の「unbound」ボタン → 複製した entity の Throttle を選ぶ → つまみを動かす。テストは仮想の MIDI 入力だけで、実機の MIDI では未確認。
    - 負荷（FU3 の前 → 後、1M 粒子 + 3 レーン、1080p）: 約 75 fps → 約 104 fps。2 つ置いたときは未計測。詳細は tech-debt の「Free particles as lanes: frame cost」。
 0a. **F5 の実機の手順（ユーザー）** F5-0（実機の spike）と F5-9b（実機の遅延: 撮影中 p50 35 / p95 60 ms、止めている間 p95 25 ms）。手順: iPhone を USB で接続 → 出力ウィンドウ（Stage 3）を開く → `render-riff/remote` を有効（`modules.set` か project.json の `settings.modules`）→ 左のドックの Remote タブ → iPhone でリモートを開き、撮影中と停止中に 1 分ずつ操作。画面の Latency は直前 1 回だけなので、p50 / p95 は統括が `remote.get` の `latencyMs` を 100 ms ごとに集めて出す。測った値は plans/active/f5-iphone-control.md の進捗に書く。済めば F5 の計画を completed/ へ。
-0b. **push の準備（ユーザー了承、2026-12-25）** `.githooks/pre-push` は harness の関門と leak-audit の両方を呼ぶ。残りは順に、`harness check --full`、未登録の固有名詞の候補をユーザーに見せて判断を受ける、`bash .harness/scripts/pre-push.sh --reviewed` で記録を付ける、push。
+0b. **push は済み（2026-12-25、788753b1 まで）** 次の push でも、まだ push していない範囲のセキュリティのレビューと `push-gate.sh --stamp`、未登録の固有名詞をユーザーに見せてからの `pre-push.sh --reviewed` が要る。前に見た語は、push 済みの履歴に無い候補だけに絞ると確認しやすい。
 0c. **残りの負債** docs/tech-debt.md の 2026-12-22 の項目: メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明。2026-12-23 の項目: free-particles を 2 つ置いたときの負荷は未計測、sdf.spec A5 が全検査で 1 回だけ基準を下回った。
 0. **デザインガイドライン / DG6（完了、目視待ち）** ユーザーが desktop を触って 18 px の見た目と操作を確かめる（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。ui-lab の Guidelines ページの下の方と 240 px の列はまだ目視していない。後に回すもの（vernia-ui の Tooltip などの部品、18 px で窮屈な所）は plans/completed/dg6-vernia-kit.md の進捗の末尾。
 1. **slice C の試用（ユーザー、2026-12-20 開始）と次の slice の計画** 指摘（plans/active/f2-timeline.md の決定ログ 2026-12-20）: (1) Cmd+C / Cmd+V の clip の貼り付けが「select a track row first」で断られる → CP1 で直した（コピー元の track に貼る、断る文は「click a track row ... then paste」。未 push）。(2) keyframe のコピペがほしい → 次の slice に入れる（ユーザー了承）。(3) f1-demo の開き方 → Project パネルでダブルクリックか、パレットの Open Scene。その後の KC（key のコピー / 貼り付け / Duplicate）、EE（独自 easing の編集）、LS（clip のループ / 速度）は 2026-12-22 までに済み（backlog-sweep.md の表）。残りはアプリでの試用（ユーザー）。
