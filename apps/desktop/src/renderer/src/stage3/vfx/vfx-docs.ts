@@ -118,8 +118,10 @@ export type VfxDoc = {
   text: string | null;
   /** The last valid document (null: the file never validated in this session). */
   history: DocHistory | null;
-  /** The file's problems when it does not validate (else []). */
+  /** The file's problems, or those of a module file it names (else []). */
   problems: string[];
+  /** DA2: `text` is no valid effect, so `history` is not what the file holds: no edit until it is. */
+  invalid?: boolean;
   /** G2a: the compiled custom module files of the document (by stack entry id). */
   modules: CustomModules;
   /** G3-1a: the last rebuild of the lanes in this session (null: none yet). */
@@ -218,6 +220,7 @@ async function takeText(
 ): Promise<{ def: EffectDef; modules: CustomModules } | null> {
   const d = docOf(self, name);
   d.text = text;
+  d.invalid = true;
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -230,6 +233,7 @@ async function takeText(
     d.problems = r.errors;
     return null;
   }
+  d.invalid = false;
   d.problems = [];
   d.modules = r.modules;
   if (!d.history) d.history = createDocHistory({ doc: json });
@@ -332,7 +336,11 @@ function settle(
 const refused = (message: string, path: (string | number)[], data: Record<string, unknown> = {}) =>
   createApiError('invalid', message, { path, ...data });
 
-/** The valid document of `name` (refused when unknown or never valid). */
+/**
+ * The valid document of `name` (refused when unknown, never valid, or while its file is not valid:
+ * an edit would write the document over what somebody is changing there). A broken module file
+ * alone does not refuse it: the edit may be the one that takes the module out.
+ */
 export function editableVfxDoc(self: VfxDocs, name: string): DocHistory {
   const d = self.files.get(name);
   if (!d)
@@ -346,6 +354,10 @@ export function editableVfxDoc(self: VfxDocs, name: string): DocHistory {
       ['name'],
       { problems: d.problems.slice(0, 5) },
     );
+  if (d.invalid)
+    throw refused(`${d.problems.slice(0, 3).join('; ')}; correct the file itself first`, ['name'], {
+      problems: d.problems.slice(0, 5),
+    });
   return d.history;
 }
 
@@ -594,7 +606,8 @@ export const redoVfxDoc = (self: VfxDocs, name: string) => stepVfxDoc(self, name
 /**
  * `vfx.create`: a new file `vfx/<name>.vfx.json`, a copy of `from` (default `pointcloud`) under
  * the new id: a project effect (its valid document, module files included) or a built-in. An
- * existing file is refused.
+ * existing file is refused, also one whose name differs only in case: macOS and Windows have one
+ * file for both (as `createFolderDoc` compares).
  */
 export async function createVfxDoc(
   self: VfxDocs,
@@ -608,8 +621,13 @@ export async function createVfxDoc(
   }
   await loadVfxDocs(self);
   return serial(self, name, async () => {
-    if (self.files.has(name) || PROJECT_SEEDED_EFFECT_IDS.includes(name))
-      throw refused(`effect "${name}" already exists (vfx.apply edits it)`, ['name']);
+    const exists = (has: string) =>
+      refused(`effect "${has}" already exists (vfx.apply edits it)`, ['name']);
+    const onDisk = (await self.deps.sketch.list(VFX_EFFECTS_DIR)).map(effectIdOfFile);
+    const has = [...self.files.keys(), ...PROJECT_SEEDED_EFFECT_IDS, ...onDisk].find(
+      (n) => n?.toLowerCase() === name.toLowerCase(),
+    );
+    if (has) throw exists(has);
     const src = from !== undefined ? self.files.get(from) : undefined;
     let def: unknown;
     if (src) {
@@ -635,7 +653,8 @@ export async function createVfxDoc(
     }
     const r = await checkWithModules(self, name, def);
     if (!r.ok) throw new Error(r.errors.join('; '));
-    await self.deps.sketch.save(VFX_EFFECTS_DIR, r.text, fileOf(name));
+    const saved = await self.deps.sketch.replace(VFX_EFFECTS_DIR, fileOf(name), r.text, null);
+    if (!saved.ok) throw exists(name); // it appeared since the list
     // read it back through the load: main watches a file from its first load by this window
     await takeText(self, name, await self.deps.sketch.load(VFX_EFFECTS_DIR, fileOf(name)));
     // a scene entity may already name it: its lane starts from this definition
@@ -732,7 +751,7 @@ async function fileDocOf(
  * module file's line (`d.problems`) and the lanes keep running. `errors` = every problem found.
  * RX1: an effect that never validated in this session (its module file was already broken when it
  * was first read) is checked from its file, so the problem is reported and a fixed module makes it
- * the document.
+ * the document. DA2: so is one whose file became invalid outside (it may be this module's fault).
  */
 async function recheckModuleUsers(
   self: VfxDocs,
@@ -744,14 +763,16 @@ async function recheckModuleUsers(
   const errors: string[] = [];
   let users = 0;
   for (const d of [...self.files.values()]) {
-    const unread = d.history ? null : await fileDocOf(self, d.name);
-    if (!effectUsesModuleFile(d.history?.doc ?? unread?.doc, file)) continue;
+    const unread = d.history && !d.invalid ? null : await fileDocOf(self, d.name);
+    if (!effectUsesModuleFile(unread?.doc ?? d.history?.doc, file)) continue;
     users++;
     await serial(self, d.name, async () => {
-      const doc = d.history?.doc ?? unread?.doc; // the document after the effect's earlier edits
+      const taken = !d.history || d.invalid ? unread : null;
+      const doc = taken?.doc ?? d.history?.doc; // the document after the effect's earlier edits
+      const fileProblems = d.invalid && !taken ? d.problems : null; // not this module's
       const r = await checkWithModules(self, d.name, doc, override);
       if (!r.ok) {
-        d.problems = r.errors;
+        d.problems = fileProblems ?? r.errors;
         errors.push(...r.errors);
         self.deps.log(
           'warn',
@@ -760,11 +781,13 @@ async function recheckModuleUsers(
         changed(self, d.name);
         return;
       }
-      d.problems = [];
+      d.problems = fileProblems ?? [];
       d.modules = r.modules;
-      if (!d.history) {
-        d.history = createDocHistory({ doc });
-        d.text = unread?.text ?? null;
+      if (taken) {
+        if (d.history) takeoverDoc(d.history, taken.doc);
+        else d.history = createDocHistory({ doc: taken.doc });
+        d.text = taken.text;
+        d.invalid = false;
       }
       const rebuilt = await rebuildAfterChange(self, d.name, file, r.def, r.modules);
       for (const f of rebuilt) if (f.status === 'failed') errors.push(...f.errors);

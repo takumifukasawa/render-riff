@@ -37,6 +37,7 @@ import {
 } from '@render-riff/scene';
 // A401: registers the built-in extensions' scene types before any edit is validated
 import { appSceneRegistry } from './app-registry';
+import { reportDroppedStep } from './scene-refusals';
 
 export type SceneChange =
   | { kind: 'ops'; layer: SceneLayer; ops: SceneOp[] }
@@ -140,8 +141,12 @@ export function cancelEditorScene(s: EditorScene): void {
   emit(s, { kind: 'commit' });
 }
 
+/**
+ * Undo / redo one step. False: nothing moved (nothing to undo, a drag is open, or DA2: the step no
+ * longer applies; it is dropped with a Console line and the next call takes the one after it).
+ */
 export function undoEditorScene(s: EditorScene): boolean {
-  const ops = undoSceneDoc(s.doc);
+  const ops = undoSceneDoc(s.doc, (tx, why) => droppedStep(s, 'Undo', tx.label, why));
   if (!ops) return false;
   emit(s, { kind: 'ops', layer: 'scene', ops });
   emit(s, { kind: 'commit' });
@@ -149,11 +154,16 @@ export function undoEditorScene(s: EditorScene): boolean {
 }
 
 export function redoEditorScene(s: EditorScene): boolean {
-  const ops = redoSceneDoc(s.doc);
+  const ops = redoSceneDoc(s.doc, (tx, why) => droppedStep(s, 'Redo', tx.label, why));
   if (!ops) return false;
   emit(s, { kind: 'ops', layer: 'scene', ops });
   emit(s, { kind: 'commit' });
   return true;
+}
+
+function droppedStep(s: EditorScene, dir: 'Undo' | 'Redo', label: string, why: string): void {
+  reportDroppedStep(s, dir, label, why);
+  emit(s, { kind: 'commit' }); // canUndo / canRedo may have changed
 }
 
 export const canUndoEditorScene = (s: EditorScene): boolean => canUndoSceneDoc(s.doc);

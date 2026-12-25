@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fieldFunction,
   followRenamedFunctions,
+  renameDraftProblem,
   syncSdfMapFunctions,
   syncVfxModuleFunctions,
   type FunctionRoute,
@@ -17,6 +18,7 @@ import {
   adoptedFunctionSessions,
   createFunctionSessions,
   editedFunctionSessions,
+  fileGoneFunctionSessions,
   goneFunctionSessions,
   isDirtyFunctionSessions,
   selectFunctionSessions,
@@ -133,5 +135,23 @@ describe('followRenamedFunctions', () => {
       followRenamedFunctions(registry, sessions, { from: 'luts/a.cube', to: 'luts/b.cube' }),
     ).toEqual([]);
     expect(paths(registry)).toEqual(before);
+  });
+
+  it('DA2: a rename to the name of a deleted function with an unsaved draft is refused, the draft stays', () => {
+    const { registry, sessions } = setup();
+    const item = { from: 'sdf/sphere.glsl', to: 'sdf/blob.glsl' };
+    adoptedFunctionSessions(sessions, 'sdf.blob', 'saved');
+    fileGoneFunctionSessions(sessions, 'sdf.blob', 'sdf/blob.glsl was moved to the trash');
+    expect(renameDraftProblem(registry, sessions, item)).toBeNull(); // nothing unsaved
+    editedFunctionSessions(sessions, 'sdf.blob', 'draft');
+    expect(renameDraftProblem(registry, sessions, item)).toMatch(
+      /^sdf\/blob\.glsl: .*unsaved text.*another name/,
+    );
+    expect(textFunctionSessions(sessions, 'sdf.blob')).toBe('draft');
+    // a rename to another name, and one that no function's file takes part in, are not
+    expect(renameDraftProblem(registry, sessions, { ...item, to: 'sdf/ball.glsl' })).toBeNull();
+    expect(
+      renameDraftProblem(registry, sessions, { from: 'luts/a.cube', to: 'luts/b.cube' }),
+    ).toBeNull();
   });
 });

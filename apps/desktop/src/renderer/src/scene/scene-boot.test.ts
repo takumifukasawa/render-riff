@@ -23,7 +23,11 @@ const scene = (...ids: string[]): Scene => ({
 });
 
 /** A fresh scene-boot module (it holds the page's one scene) with fake main + output. */
-async function boot(open: { name: string; problem?: string }, files: Record<string, Scene>) {
+async function boot(
+  open: { name: string; problem?: string },
+  files: Record<string, Scene>,
+  stopPlay?: (opts?: { restartOutput?: boolean }) => void,
+) {
   vi.resetModules();
   const mod = await import('./scene-boot');
   const store = await import('./scene-store');
@@ -54,7 +58,7 @@ async function boot(open: { name: string; problem?: string }, files: Record<stri
     },
     on: () => () => {},
   } as unknown as EngineClient;
-  const rt = await mod.bootEditorScene({ api, client, onLink: (cb) => cb(true) });
+  const rt = await mod.bootEditorScene({ api, client, onLink: (cb) => cb(true), stopPlay });
   return { mod, store, autosave, consoleLog, rt: rt!, saves, sent, api, flush };
 }
 
@@ -95,6 +99,47 @@ describe('scene boot + open (PB03)', () => {
     await autosave.flushSceneAutosave(rt.autosave!);
     expect(saves.map((s) => s.name)).toEqual(['main', 'two']);
     expect(old.pending).toBe(false);
+  });
+
+  it('DA2: a quit during Play writes the values marked "Keep after Stop"; the other Play edits go', async () => {
+    let onStop: (opts?: { restartOutput?: boolean }) => void = () => {};
+    const stops: unknown[] = [];
+    const { store, rt, saves, flush } = await boot(
+      { name: 'main' },
+      { main: scene('m', 'n') },
+      (opts) => onStop(opts),
+    );
+    onStop = (opts) => {
+      stops.push(opts);
+      store.endPlayEditorScene(rt.store);
+    };
+    const x = (id: string, v: number) =>
+      store.applyEditorScene(rt.store, {
+        op: 'set',
+        id,
+        path: ['transform', 't', 0],
+        value: v,
+      });
+    store.beginPlayEditorScene(rt.store);
+    x('m', 5);
+    x('n', 6);
+    // nothing marked: Play is left alone and nothing is written
+    expect(await flush()).toBe(true);
+    expect([stops, saves]).toEqual([[], []]);
+    store.setKeepEditorScene(rt.store, { id: 'm', path: ['transform', 't'] }, true);
+    expect(await flush()).toBe(true);
+    expect(stops).toEqual([{ restartOutput: false }]);
+    expect(saves).toHaveLength(1);
+    expect(saves[0]!.scene.entities.map((e) => e.transform.t[0])).toEqual([5, 0]);
+  });
+
+  it('DA2: a page that goes away without a quit (a reload) does not end Play', async () => {
+    const stop = vi.fn();
+    const { store, rt } = await boot({ name: 'main' }, { main: scene('m') }, stop);
+    store.beginPlayEditorScene(rt.store);
+    store.setKeepEditorScene(rt.store, { id: 'm', path: ['transform', 't'] }, true);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(stop).not.toHaveBeenCalled();
   });
 
   it('an unreadable scene opens without an autosave (never saved over)', async () => {

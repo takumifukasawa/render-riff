@@ -261,6 +261,36 @@ describe('G1c vfx docs', () => {
     });
   });
 
+  it('DA2: create refuses a name that differs from an effect only in case (one file on macOS / Windows)', async () => {
+    const { docs, disk, saves } = setup();
+    await createVfxDoc(docs, 'sparks');
+    const before = new Map(disk);
+    const writes = saves.length;
+    for (const [name, has] of [
+      ['Sparks', 'sparks'],
+      ['MINE', 'mine'],
+      ['PointCloud', 'pointcloud'],
+    ] as const)
+      await expect(createVfxDoc(docs, name)).rejects.toMatchObject({
+        message: expect.stringContaining(`effect "${has}" already exists`),
+        apiError: { code: 'invalid', data: { path: ['name'] } },
+      });
+    expect(new Map(disk)).toEqual(before);
+    expect(saves).toHaveLength(writes);
+  });
+
+  it('DA2: create never writes over a file that appeared meanwhile', async () => {
+    const { docs, disk } = setup();
+    await loadVfxDocs(docs);
+    const { replace } = docs.deps.sketch;
+    docs.deps.sketch.replace = (...args) => {
+      disk.set('late.vfx.json', 'theirs');
+      return replace(...args);
+    };
+    await expect(createVfxDoc(docs, 'late')).rejects.toThrow(/already exists/);
+    expect(disk.get('late.vfx.json')).toBe('theirs');
+  });
+
   it.skipIf(!existsSync(wasmEntryPath))(
     'G2a: a module file is compiled with the effect; a change of it rebuilds; a broken one keeps the lanes',
     async () => {
@@ -432,6 +462,8 @@ describe('G3-1a vfx docs: serial edits, redo, change notices, last build', () =>
     expect(seen.map((c) => c.rev)).toEqual([...seen.map((c) => c.rev)].sort((x, y) => x - y));
     expect(seen.at(-1)!.rev).toBe(docs.rev);
     off();
+    disk.set('mine.vfx.json', serializeEffectFile(next)); // DA2: edited again once it is valid
+    await vfxFileChanged(docs, 'mine.vfx.json', serializeEffectFile(next));
     await applyVfxOps(docs, 'mine', [setCapacity]);
     expect(seen).toHaveLength(5);
   });
@@ -549,16 +581,109 @@ describe('G-R1 vfx docs: review fixes', () => {
     expect(h.redo).toHaveLength(1);
   });
 
-  it('F4: a successful write clears the problems of an invalid outside edit', async () => {
-    const { docs, disk } = setup();
+  // DA2: this test let the edit overwrite the invalid file (the defect of the pre-push review)
+  it('F4 / DA2: an effect whose file became invalid outside is not edited until the file is valid', async () => {
+    const { docs, disk, saves } = setup();
     await loadVfxDocs(docs);
+    const valid = disk.get('mine.vfx.json')!;
+    await applyVfxOps(docs, 'mine', [setLifeMax]);
+    await applyVfxOps(docs, 'mine', [{ ...setLifeMax, value: 0.25 }]);
+    await undoVfxDoc(docs, 'mine'); // a step to undo and one to redo
     disk.set('mine.vfx.json', '{ nope');
     await vfxFileChanged(docs, 'mine.vfx.json', '{ nope');
-    expect(docs.files.get('mine')!.problems.length).toBeGreaterThan(0);
-    const r = await applyVfxOps(docs, 'mine', [setLifeMax]);
-    expect(r.status).toBe('applied');
+    const h = docs.files.get('mine')!.history!;
+    const [doc, writes] = [h.doc, saves.length];
+    const refusal = {
+      message: expect.stringMatching(
+        /^vfx\/mine\.vfx\.json: not JSON.*correct the file itself first$/,
+      ),
+      apiError: { code: 'invalid', data: { problems: [expect.stringMatching(/not JSON/)] } },
+    };
+    await expect(applyVfxOps(docs, 'mine', [setLifeMax])).rejects.toMatchObject(refusal);
+    await expect(checkVfxOps(docs, 'mine', [setLifeMax])).rejects.toMatchObject(refusal);
+    await expect(undoVfxDoc(docs, 'mine')).rejects.toMatchObject(refusal);
+    await expect(redoVfxDoc(docs, 'mine')).rejects.toMatchObject(refusal);
+    expect(disk.get('mine.vfx.json')).toBe('{ nope');
+    expect(saves).toHaveLength(writes);
+    expect(h.doc).toBe(doc);
+    // valid again: it is edited again
+    disk.set('mine.vfx.json', valid);
+    await vfxFileChanged(docs, 'mine.vfx.json', valid);
     expect(docs.files.get('mine')!.problems).toEqual([]);
+    expect((await applyVfxOps(docs, 'mine', [setLifeMax])).status).toBe('applied');
+    expect((await undoVfxDoc(docs, 'mine'))!.status).toBe('applied');
+    expect(disk.get('mine.vfx.json')).toBe(valid);
   });
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'DA2: a broken module file: the edit that takes it out still works; an outside text that names it waits for the module',
+    async () => {
+      const mod = (k: string) => `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += ${k} * deltaTime;
+}
+`;
+      const plain = serializeEffectFile(effectTemplate('mine'));
+      const def = effectTemplate('mine');
+      def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+      const lifted = serializeEffectFile(def);
+
+      // the effect file is what the document holds, only its module broke: nothing is overwritten
+      const a = setup({ compile: true });
+      a.disk.set('lift.glsl', mod('1.0'));
+      a.disk.set('mine.vfx.json', lifted);
+      await loadVfxDocs(a.docs);
+      a.disk.set('lift.glsl', mod('nope'));
+      await vfxFileChanged(a.docs, 'lift.glsl', mod('nope'));
+      expect(a.docs.files.get('mine')!.problems).not.toEqual([]);
+      const drop = { op: 'remove' as const, path: ['update', 'lift'] };
+      expect((await applyVfxOps(a.docs, 'mine', [drop])).status).toBe('applied');
+      expect(a.docs.files.get('mine')!.problems).toEqual([]);
+
+      // the outside text names a broken module: refused, and taken over once the module compiles
+      const b = setup({ compile: true });
+      await loadVfxDocs(b.docs);
+      expect(b.disk.get('mine.vfx.json')).toBe(plain);
+      b.disk.set('lift.glsl', mod('nope'));
+      b.disk.set('mine.vfx.json', lifted);
+      await vfxFileChanged(b.docs, 'mine.vfx.json', lifted);
+      await expect(applyVfxOps(b.docs, 'mine', [setLifeMax])).rejects.toThrow(/lift\.glsl:5:/);
+      b.disk.set('lift.glsl', mod('1.0'));
+      expect(await vfxFileChanged(b.docs, 'lift.glsl', mod('1.0'))).toHaveLength(1);
+      expect(b.docs.files.get('mine')!.problems).toEqual([]);
+      expect(vfxDocModuleFilesOf(b.docs, 'mine')).toEqual(['lift.glsl']);
+      expect((await applyVfxOps(b.docs, 'mine', [setLifeMax])).status).toBe('applied');
+      expect(b.disk.get('mine.vfx.json')).toContain('lift.glsl');
+    },
+  );
+
+  it.skipIf(!existsSync(wasmEntryPath))(
+    'DA2: a module that compiles does not make an effect editable whose own file is still invalid',
+    async () => {
+      const { docs, disk, rebuilds } = setup({ compile: true });
+      const mod = `/* rr-module
+{ "reads": ["particle.velocity"], "writes": ["particle.velocity"] }
+*/
+void module(inout Particle particle, inout Ctx ctx, float time, float deltaTime) {
+    particle.velocity.y += deltaTime;
+}
+`;
+      const def = effectTemplate('mine');
+      def.update = [{ id: 'lift', module: 'lift.glsl' }, ...def.update];
+      disk.set('lift.glsl', mod);
+      disk.set('mine.vfx.json', serializeEffectFile(def));
+      await loadVfxDocs(docs);
+      disk.set('mine.vfx.json', '{ nope');
+      await vfxFileChanged(docs, 'mine.vfx.json', '{ nope');
+      await vfxFileChanged(docs, 'lift.glsl', mod);
+      expect(rebuilds).toHaveLength(1); // the lanes follow the module as before
+      expect(docs.files.get('mine')!.problems[0]).toMatch(/not JSON/);
+      await expect(applyVfxOps(docs, 'mine', [setLifeMax])).rejects.toThrow(/not JSON/);
+      expect(disk.get('mine.vfx.json')).toBe('{ nope');
+    },
+  );
 
   it('F8: two reads of one effect at once take the file in once (one notice, no undo step)', async () => {
     const { docs } = setup();

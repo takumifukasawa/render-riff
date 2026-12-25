@@ -105,7 +105,12 @@ import {
   retargetFunctionRegistry,
   unregisterFunctionRegistry,
 } from './registry';
-import { FunctionSessions, createFunctionSessions, renamedFunctionSessions } from './sessions';
+import {
+  FunctionSessions,
+  createFunctionSessions,
+  isDirtyFunctionSessions,
+  renamedFunctionSessions,
+} from './sessions';
 
 /**
  * Register a function for every module file in `files` not registered yet (the editor calls it
@@ -277,6 +282,25 @@ export type FollowedFunction = {
   from: string;
   to: string;
 };
+
+/**
+ * DA2: why `item` must not take its new name now, or null: a function whose file is gone (deleted
+ * in the Project panel, or outside) keeps its Code tab, and the unsaved text there would give way to
+ * the renamed function's. Asked before anything is renamed, as `functionRenameProblem`.
+ */
+export function renameDraftProblem(
+  registry: FunctionRegistry,
+  sessions: FunctionSessions,
+  item: RenamedItem,
+): string | null {
+  for (const fn of registry.fns) {
+    const to = fileIsIdentity(fn.id) ? renamedPath(`${fn.sketch}/${fn.file}`, item) : null;
+    const next = to === null ? null : renamedFileFunction(fn.id, to);
+    if (next !== null && next.id !== fn.id && isDirtyFunctionSessions(sessions, next.id))
+      return `${to}: the Code tab "${next.label}" still holds unsaved text of the deleted file of that name; choose another name`;
+  }
+  return null;
+}
 
 /**
  * PB06 (Q124 rewrite): `item` (a file / folder of the project) was renamed. Every editable

@@ -130,6 +130,20 @@ export function reportOpRefusal(
   return refusal;
 }
 
+/** DA2: `dir` came to the step `label`, which no longer applies: the history dropped it. */
+export function reportDroppedStep(
+  store: EditorScene,
+  dir: 'Undo' | 'Redo',
+  label: string,
+  message: string,
+): void {
+  appendConsoleLog(getSceneRefusals(store).log, {
+    level: 'warn',
+    source: 'scene',
+    message: `${dir} of "${label}" was dropped, it no longer applies: ${explainSceneOpError(message).reason}; ${dir} again for the next step`,
+  });
+}
+
 /**
  * An edit went through: the last refusal no longer applies when the edit was on its entity, or
  * structural (`entity` null: add / delete / duplicate / move change what the scene holds).

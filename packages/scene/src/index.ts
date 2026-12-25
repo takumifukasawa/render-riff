@@ -20,6 +20,7 @@ export * from './keep';
 export * from './validate';
 export * from './ops';
 export * from './history';
+export * from './history-rewrite';
 export * from './file';
 export * from './defaults';
 export * from './registry';

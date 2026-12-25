@@ -6,6 +6,11 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- VFX effect files, fix (DA2): while `vfx/<name>.vfx.json` is not valid after a change outside the app, `vfx.apply`, `vfx.check`, `vfx.undo`, `vfx.redo` and the VFX panel's edits are refused (`invalid`, `data.problems`) as for materials and post passes; before, the next edit wrote over the file. Edits work again once the file is valid.
+- API `vfx.create`, fix (DA2): a name that differs from an existing or built-in effect only in case is refused (`invalid`), and a file that appears during the call is not written over; before, on macOS and Windows the existing effect was replaced by the new copy.
+- Scene undo, fixes (DA2): Undo and Redo of steps made before a file was renamed in the Project panel use the new file name; before, they brought the old name back. A step that no longer applies (a script prop whose range got smaller, for example) is dropped with a Console line that names it, and the next Undo / Redo takes the step after it; before, Undo stopped there for good.
+- Rename in the Project panel, fixes (DA2): it is refused during Play also when only the scene as it was before Play names the file, and when the new name is that of a deleted function file whose Code tab still holds unsaved text (the text was lost).
+- Quit during Play (DA2): the values marked "Keep after Stop" are written to the scene, as Stop does; before, they were dropped.
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.
