@@ -14,7 +14,14 @@ import {
   type PropertyTrack,
   type TimelineAsset,
 } from '@render-riff/timeline';
-import { applyValid, gestureAsset, key, retimedAsset, TPF } from './gesture-fixtures';
+import {
+  applyValid,
+  customEaseAsset,
+  gestureAsset,
+  key,
+  retimedAsset,
+  TPF,
+} from './gesture-fixtures';
 import {
   clipAtTick,
   fieldTrackIndex,
@@ -758,5 +765,15 @@ describe('second ids of a param (FU3 `aliasOf`): one track, one marker', () => {
     expect(stateAt(a, f, start(a), OK_ENV, { aliases }).state).toBe('untracked');
     const moved = new Map([[OLD, 'vfx.other.throttle']]);
     expect(stateAt(a, f, start(a), OK_ENV, { aliases: moved }).state).not.toBe('untracked');
+  });
+});
+
+describe('TF1: custom easings', () => {
+  it('a marker key in a custom-ease segment takes the value the evaluator shows', () => {
+    const a = customEaseAsset();
+    const r = run(keyInput({ index: indexInput({ asset: a }), tick: 4000, shown: [0, 0, 0] }));
+    const c = clipOf(r.doc, 'mv', 'c1');
+    expect(keysOf(c, 'transform.t:0')).toContainEqual([4000, 0]);
+    expect(keysOf(c, 'transform.t:1')).toContainEqual([4000, 0]);
   });
 });

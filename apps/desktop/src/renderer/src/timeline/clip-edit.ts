@@ -28,8 +28,6 @@
  *   a loop change keeps the length (the loop fills the clip). Curve clips only (Q-LS6 a).
  */
 import {
-  bindCurve,
-  bindEasings,
   createClipSample,
   curveKeyIndex,
   curveSlopeAt,
@@ -39,12 +37,12 @@ import {
   localTickAt,
   speedMilliOf,
   type BoundCurve,
-  type BoundEasings,
   type DocOp,
   type TimelineAsset,
   type TimelineKey,
   type TrackKind,
 } from '@render-riff/timeline';
+import { assetCurve } from './curve-view';
 import { uniqueFileId } from './edit-tracks';
 import { RETIMED_START_MESSAGE } from './key-clip';
 import {
@@ -231,15 +229,14 @@ function frozen(keys: readonly TimelineKey[], b: BoundCurve, i: number): Timelin
 
 /** Split one curve at clip-relative `cut`: the left keys and the right keys (re-based). */
 function splitCurve(
+  asset: TimelineAsset,
   c: AnyCurve,
   cut: number,
-  tickResolution: number,
-  easings: BoundEasings,
 ): { left: TimelineKey[]; right: TimelineKey[] } {
   const keys = c.keys;
   const n = keys.length;
   if (n === 0) return { left: [], right: [] };
-  const b = bindCurve(keys, tickResolution, easings);
+  const b = assetCurve(asset, keys);
   const number = isNumberCurve(c);
   let j = 0; // first key at / after the cut
   while (j < n && keys[j]!.tick < cut) j++;
@@ -317,8 +314,7 @@ export function splitClip(
     right.preExtrapolation = 'hold';
   }
   if (curves) {
-    const easings = bindEasings(asset.easings);
-    const parts = curves.map((c) => ({ c, ...splitCurve(c, cut, asset.tickResolution, easings) }));
+    const parts = curves.map((c) => ({ c, ...splitCurve(asset, c, cut) }));
     left.curves = parts.map(({ c, left: keys }) => ({ ...c, keys }) as AnyCurve);
     right.curves = parts.map(({ c, right: keys }) => ({ ...c, keys }) as AnyCurve);
   }
@@ -349,16 +345,11 @@ const holdKey = (value: TimelineKey['value']): TimelineKey => ({
 });
 
 /** The curves of `src` sampled at its relative `r` (its local `u`), each as one key. */
-function heldCurves(
-  asset: TimelineAsset,
-  src: GestureClip,
-  r: number,
-  easings: BoundEasings,
-): AnyCurve[] {
+function heldCurves(asset: TimelineAsset, src: GestureClip, r: number): AnyCurve[] {
   return (src.curves ?? [])
     .filter((c) => c.keys.length > 0)
     .map((c) => {
-      const b = bindCurve(c.keys, asset.tickResolution, easings);
+      const b = assetCurve(asset, c.keys);
       const u = localTickAt(src, r);
       const v = isNumberCurve(c) ? clean(evalCurve(b, u)) : c.keys[curveKeyIndex(b, u)]!.value;
       return { ...copyJson(c), keys: [holdKey(v)] } as AnyCurve;
@@ -399,12 +390,11 @@ export function addClipInGap(
   const id = newClipId(asset, track.id);
   const clip: GestureClip = { id, start, duration };
   if (isCurveTrack(track)) {
-    const easings = bindEasings(asset.easings);
     const s = createClipSample();
     const shown = sampleClips(clips, start, s, track.kind === 'property' ? 'hold' : 'none');
-    if (shown) clip.curves = heldCurves(asset, clips[s.index]!, s.r, easings);
-    else if (prevClip) clip.curves = heldCurves(asset, prevClip, prevClip.duration, easings);
-    else clip.curves = nextClip ? heldCurves(asset, nextClip, 0, easings) : [];
+    if (shown) clip.curves = heldCurves(asset, clips[s.index]!, s.r);
+    else if (prevClip) clip.curves = heldCurves(asset, prevClip, prevClip.duration);
+    else clip.curves = nextClip ? heldCurves(asset, nextClip, 0) : [];
     clip.preExtrapolation = shown ? 'hold' : 'none';
     clip.postExtrapolation = shown ? 'hold' : 'none';
   }

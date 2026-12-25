@@ -21,7 +21,6 @@ import {
   type SceneRegistry,
 } from '@render-riff/scene';
 import {
-  bindCurve,
   evalCurve,
   localTickAt,
   type DocOp,
@@ -35,7 +34,9 @@ import {
 } from '@render-riff/timeline';
 import type { DeclaredParam } from '../host/protocol';
 import { animatableProps } from './animatable-props';
+import { assetCurve } from './curve-view';
 import { addKeyOps, addTrackOps, removeTracksOps, shapeKeptKeyOps } from './gesture';
+import { clipAt } from './gesture-keys';
 import { ensureClipAt } from './key-clip';
 import {
   curveIdOf,
@@ -480,7 +481,7 @@ export function rowKeyTargets(asset: TimelineAsset, row: Row): KeyTarget[] {
   return [...out.values()];
 }
 
-/** The value the curve shows at absolute `tick` (null: no clip there or no keys). */
+/** The value the curve shows at absolute `tick` in the clip a key goes to (`clipAt`; null: no clip there or no keys). */
 export function curveValueAt(
   asset: TimelineAsset,
   target: KeyTarget,
@@ -488,9 +489,9 @@ export function curveValueAt(
 ): KeyValue | null {
   const t = asset.tracks.find((x) => x.id === target.trackId);
   if (!t || (t.kind !== 'property' && t.kind !== 'param')) return null;
-  const clip = (t.clips as { start: number; duration: number; curves: AnyCurve[] }[]).find(
-    (c) => c.start <= tick && tick <= c.start + c.duration,
-  );
+  const clip = (t.clips as { start: number; duration: number; curves: AnyCurve[] }[])[
+    clipAt(t.clips, tick)
+  ];
   const id = curveIdOf(target.curve);
   const curve = clip?.curves.find((c) => curveIdOf(c) === id);
   if (!clip || !curve || curve.keys.length === 0) return null;
@@ -502,7 +503,7 @@ export function curveValueAt(
     for (const k of curve.keys) if (k.tick <= rel) v = k.value;
     return v;
   }
-  const v = evalCurve(bindCurve(curve.keys, asset.tickResolution), rel);
+  const v = evalCurve(assetCurve(asset, curve.keys), rel);
   return Number.isFinite(v) ? v : null;
 }
 

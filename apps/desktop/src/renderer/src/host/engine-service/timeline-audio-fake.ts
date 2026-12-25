@@ -25,10 +25,17 @@ export function fakeAudioContext(sinkNone: boolean) {
       return this.ts;
     },
     createGain(): FakeGain {
+      let value = 1;
       const g: FakeGain = {
         ramps: [],
         gain: {
-          value: 1,
+          // an AudioParam holds a float32
+          get value() {
+            return value;
+          },
+          set value(v: number) {
+            value = Math.fround(v);
+          },
           setValueAtTime: () => undefined,
           cancelScheduledValues: () => undefined,
           linearRampToValueAtTime: (v: number, t: number) => {

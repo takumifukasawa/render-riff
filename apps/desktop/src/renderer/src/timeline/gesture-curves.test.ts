@@ -33,7 +33,7 @@ import {
   type GestureMods,
   type KeyRef,
 } from './gesture';
-import { applyValid } from './gesture-fixtures';
+import { applyValid, cutAsset, key, TPF } from './gesture-fixtures';
 
 /**
  * CE3 (decision 0033 D3 / D4 / D7 / D8, U4): Curves gestures as file JSON, at several zooms and
@@ -405,5 +405,23 @@ describe.each(TIME_MODELS)('shape-kept insert (U4) (%i ticks/s, %i fps)', (tr, f
     // The second curve of the clip is addressed by its own index.
     const ry = shapeKeptKeyOps(a, tpf, { trackId: 'mv', curve: 'transform.t:1' }, 30 * tpf);
     expect(ry.ok && ry.ops[0]!.path).toEqual(['tracks', 'mv', 'clips', 'c1', 'curves', 1, 'keys']);
+  });
+});
+
+describe('TF1: shape-kept insert on the cut between two touching clips', () => {
+  const X = { trackId: 'mv', curve: 'transform.t:0' };
+
+  it('keys the clip that is shown (the right one)', () => {
+    const r = shapeKeptKeyOps(cutAsset(), TPF, X, 4000);
+    expect(r).toMatchObject({ ok: true, key: { clipId: 'R', tick: 0 } });
+    expect(r.ok && r.ops[0]).toMatchObject({ op: 'insert', value: { tick: 0, value: 50 } });
+  });
+
+  it('a key on the left end does not make it a no-op', () => {
+    const a = cutAsset();
+    xKeys(a, 0).push(key(4000, 1));
+    const r = shapeKeptKeyOps(a, TPF, X, 4000);
+    expect(r).toMatchObject({ ok: true, key: { clipId: 'R', tick: 0 } });
+    expect(r.ok && r.ops).toHaveLength(1);
   });
 });

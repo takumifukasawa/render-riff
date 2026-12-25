@@ -16,7 +16,14 @@ import {
   type TimelineAsset,
   type TimelineKey,
 } from '@render-riff/timeline';
-import { applyValid, gestureAsset, key, retimedAsset, TPF } from './gesture-fixtures';
+import {
+  applyValid,
+  customEaseAsset,
+  gestureAsset,
+  key,
+  retimedAsset,
+  TPF,
+} from './gesture-fixtures';
 import {
   beginRecord,
   changedChannels,
@@ -568,5 +575,16 @@ describe('LS2c: Record into a clip with loop / speed', () => {
     const a = retimedAsset({ speed: 1.001 });
     const t = begin({ asset: a, path: X0, playheadTick: 4000 + 1600 });
     expect(record(a, t, 9, 1).keys).toContain('mv/c1/transform.t:0@1602');
+  });
+});
+
+describe('TF1: custom easings', () => {
+  it('a one-channel write keys the other channels at the value the evaluator shows', () => {
+    const a = customEaseAsset();
+    const t = begin({ asset: a, path: X0, playheadTick: 4000 });
+    const c = clipOf(record(a, t, 7, 0).doc, 'mv', 'c1');
+    const at = (id: string) => curveKeys(c, id).find((k) => k[0] === 4000)?.[1];
+    expect(at('transform.t:0')).toBe(7);
+    expect(at('transform.t:1')).toBe(0);
   });
 });

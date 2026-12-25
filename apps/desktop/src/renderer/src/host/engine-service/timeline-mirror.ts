@@ -27,12 +27,14 @@ import {
   type TimelineAsset,
 } from '@render-riff/timeline';
 import type { TimelineFileEntry } from '../../../../shared/timeline-files';
-import { replaceTimelineFiles, type TimelineCore } from './timeline-core';
+import { replaceTimelineFiles, setTimelineCoreScene, type TimelineCore } from './timeline-core';
 
 /** The part of the scene mirror the timeline batches share (the one seq series). */
 export type TimelineMirrorSeq = {
   seq: number | null;
   source: 'none' | 'last-good' | 'editor';
+  /** The scene's name (TF1: another one forgets the timeline's mutes). */
+  name?: string | null;
 };
 
 export type TimelineDocSnapshotMessage = {
@@ -85,13 +87,15 @@ export function snapshotTimelineMirror(
 
 /**
  * RB3: the timeline files a link / resync scene snapshot carries (applied right after the scene
- * part, in the same task: no frame sees its seq with the old files). Absent: nothing to do.
+ * part, in the same task: no frame sees its seq with the old files). Absent: the files stay. Every
+ * scene snapshot comes through here, so the core learns the open scene from it (TF1).
  */
 export function sceneSnapshotTimelineMirror(
   core: TimelineCore,
   m: TimelineMirrorSeq,
   snap: { seq: number; timelines?: TimelineFileEntry[] | null },
 ): 'applied' | 'resync' {
+  if (m.source === 'editor' && m.name) setTimelineCoreScene(core, m.name);
   if (snap.timelines === undefined) return 'applied';
   return snapshotTimelineMirror(core, m, { seq: snap.seq, files: snap.timelines });
 }

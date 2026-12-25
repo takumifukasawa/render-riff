@@ -73,6 +73,66 @@ export function gestureAsset(): TimelineAsset {
   return a;
 }
 
+/**
+ * TF1: `mv`: clip c1 [0, 8000) with x and y 0 -> 100 through `custom:slow`, which stays at 0 until
+ * 90 % (at tick 4000 the curve is 0, a linear one 50).
+ */
+export function customEaseAsset(): TimelineAsset {
+  const a = createTimelineAsset(240_000);
+  a.easings = {
+    slow: {
+      keys: [
+        { x: 0, y: 0, interpolation: 'linear' },
+        { x: 0.9, y: 0, interpolation: 'linear' },
+        { x: 1, y: 1, interpolation: 'linear' },
+      ],
+    },
+  };
+  const keys = (): TimelineKey[] => [
+    { tick: 0, value: 0, interpolation: 'ease', ease: 'custom:slow' },
+    key(8000, 100),
+  ];
+  a.tracks = [
+    {
+      id: 'mv',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [
+        {
+          id: 'c1',
+          start: 0,
+          duration: 8000,
+          curves: [
+            { property: 'transform.t', channel: 0, keys: keys() },
+            { property: 'transform.t', channel: 1, keys: keys() },
+          ],
+        },
+      ],
+    },
+  ];
+  return a;
+}
+
+/** TF1: x in two touching clips: L [0, 4000) holds 1, R [4000, 8000) holds 50 (key at local 2000). */
+export function cutAsset(): TimelineAsset {
+  const a = createTimelineAsset(240_000);
+  const clip = (id: string, start: number, k: TimelineKey) => ({
+    id,
+    start,
+    duration: 4000,
+    curves: [{ property: 'transform.t' as const, channel: 0, keys: [k] }],
+  });
+  a.tracks = [
+    {
+      id: 'mv',
+      kind: 'property',
+      binding: 'Cam',
+      clips: [clip('L', 0, key(0, 1)), clip('R', 4000, key(2000, 50))],
+    },
+  ];
+  return a;
+}
+
 /** Apply ops and assert the result is a valid timeline (throws otherwise). */
 export function applyValid(a: TimelineAsset, ops: readonly DocOp[]): TimelineAsset {
   const r = applyTimelineOps(a, ops);

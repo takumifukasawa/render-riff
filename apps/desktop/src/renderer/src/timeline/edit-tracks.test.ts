@@ -30,7 +30,14 @@ import {
   type TrackChoice,
 } from './edit-tracks';
 import { shownFieldValue } from './record-session';
-import { applyValid, gestureAsset, TPF, retimedAsset } from './gesture-fixtures';
+import {
+  applyValid,
+  customEaseAsset,
+  cutAsset,
+  gestureAsset,
+  TPF,
+  retimedAsset,
+} from './gesture-fixtures';
 import type { CurveSpec } from './gesture-refs';
 import { removeTracksOps } from './gesture';
 import { buildRows, flattenRows } from './view-model';
@@ -647,5 +654,42 @@ describe('LS2c: K in a clip with loop / speed', () => {
     const b = applyValid(a, r.ops);
     const c = b.tracks[0]!.kind === 'property' ? b.tracks[0]!.clips[0]!.curves[0]! : null;
     expect(c!.keys.find((k) => k.tick === 200)!.value).toBeCloseTo(0.5);
+  });
+});
+
+describe('TF1: custom easings and touching clips', () => {
+  const X = 'binding:Cam/prop:transform.t/ch:0';
+  const target = (a: TimelineAsset) => rowKeyTargets(a, rowById(a, X))[0]!;
+
+  it('curveValueAt reads a custom-ease segment as the evaluator does', () => {
+    const a = customEaseAsset();
+    expect(curveValueAt(a, target(a), 4000)).toBe(0);
+  });
+
+  it('K on the cut keys the clip that is shown (the right one)', () => {
+    const a = cutAsset();
+    expect(curveValueAt(a, target(a), 4000)).toBe(50);
+    const r = addKeysAtPlayhead(a, TPF, [target(a)], 4000, () => 99);
+    expect(r.problems).toEqual([]);
+    expect(r.keys).toEqual([{ trackId: 'mv', clipId: 'R', curve: 'transform.t:0', tick: 0 }]);
+    const mv = applyValid(a, r.ops).tracks[0] as unknown as {
+      clips: { curves: { keys: { tick: number; value: unknown }[] }[] }[];
+    };
+    expect(mv.clips[0]!.curves[0]!.keys).toHaveLength(1);
+    expect(mv.clips[1]!.curves[0]!.keys[0]).toMatchObject({ tick: 0, value: 50 });
+  });
+
+  it('K on the cut when the right clip has no such curve: the scene value, in the right clip', () => {
+    const a = cutAsset();
+    const t = target(a);
+    (a.tracks[0] as { clips: { curves: unknown[] }[] }).clips[1]!.curves = [];
+    expect(curveValueAt(a, t, 4000)).toBeNull();
+    const r = addKeysAtPlayhead(a, TPF, [t], 4000, () => 99);
+    expect(r.keys).toEqual([{ trackId: 'mv', clipId: 'R', curve: 'transform.t:0', tick: 0 }]);
+  });
+
+  it('the end of the last clip still reads that clip', () => {
+    const a = cutAsset();
+    expect(curveValueAt(a, target(a), 8000)).toBe(50);
   });
 });
