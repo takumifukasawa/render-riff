@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- The app has its own icon: the packaged desktop app, the iOS app and the web player's favicon. Before, the first two had the default icons of Electron and Capacitor.
 - Renaming a `.material.json` or `.post.json` in the Project panel (M4R): its undo and redo steps go on under the new name, values moved live and not saved stay, and the controls and presets of `remote.json` that name `material.<old>.*` / `post.<old>.*` get the new ids. A `remote.json` that cannot be read is left as it is, and the rename says so.
 - New Material (M4R): in the Project panel's menu for `materials/`, and as the last item of a mesh's Material select, where the new file goes to every selected mesh in one undo step.
 - A `.material.json` that does not parse has a button in the Inspector that opens its text in the system's editor; a selected `.post.json` shows its state and problems with the same button (M4R).

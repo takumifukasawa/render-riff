@@ -28,6 +28,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 ## NEXT（依存順）
 
 - **不具合の修正 12 件分を `stage4` に取り込み済み、未 push（2026-12-25）**: DA1 / DA2（ファイルの改名・保存・undo）、RA1 / RA2（Stage 3、VFX、描画）、TF1（Timeline）、PA1（Web player）、CF1（撮影と MIDI）、AF1（外部 API）、SH1 / SH2（ウィンドウ、メニュー、IME、キー）、SC1（シーン編集）、VS1（スクリプトと VFX）。内容は CHANGELOG の [Unreleased]、調査の報告は `.harness/state/reports/HUNT-*.md`（git 管理外）。
+- **アプリのアイコンを組み込み済み（2026-12-25、ユーザーが高架橋案の 50% を採用）**: 元は `apps/desktop/resources/icon/render-riff.svg`。直したら `npm run gen:icons` で macOS / Windows / iOS / Web player の画像を作り直す。`npm run dev` の Dock は Electron のアイコンのまま。
 - **ユーザーが決めること（直していない）**: 切り替えをキャンセルしても Play が止まる（H9）、エディタを閉じた macOS の File メニューが効かない（H10）、マウスで選ぶ Edit > Undo がシーンに効かない（H11）、フォルダ一覧で行を選んで Open すると親フォルダが開く（H3 の残り）、Timeline が動かす値の Keep（S6）、動かした親の下へドロップすると位置が飛ぶ。どれも tech-debt の 2026-12-25 の項目。
 - **決めて実装したこと（変えられる）**: 複製した範囲の中への参照は複製先を指す（SC1）。Apply した VFX モジュールは保存か外部の変更まで使い続ける（VS1）。macOS 以外は、エディタを閉じて見えるウィンドウが無くなったら終了する（SH1、Windows では未確認）。適用できない undo は捨てて Console に出す（DA2）。値の変わらない `set` は undo に入れない（AF1）。
 - **`harness check --full` は ca8fedfc で pass=24 fail=1**（2026-12-25）。落ちたのは `sdf.spec` A5 だけで、RA1 が計時の marker を 1 つ減らしたのが原因だった。直した後は `sdf.spec` A5 が 2 回通過、`--since` の結果は pass=21 fail=0 skipped=4（e4f55bc8）。push の前に `--full` をもう 1 回回す。

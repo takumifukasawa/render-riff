@@ -39,7 +39,10 @@ extraResources:
   - from: ../player/dist
     to: player
 npmRebuild: false
+# The icons are made from resources/icon/render-riff.svg by `npm run gen:icons`.
+icon: resources/icon/icon.png
 mac:
+  icon: resources/icon/icon.icns
   target:
     - target: dir
       arch: arm64
