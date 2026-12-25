@@ -517,11 +517,19 @@ export const Boom = defineComponent({ id: 'boom', update() { throw new Error('<b
         }),
       );
       await boom.route(`**/scenes/${manifest.scene}.scene.json`, (route) => {
-        const scene = json(`scenes/${manifest.scene}.scene.json`) as { entities: object[] };
+        const file = json(`scenes/${manifest.scene}.scene.json`) as {
+          scene: { entities: object[] };
+        };
         const thrower = (id: string) =>
           testEntity({ id, components: [{ id: 'c', type: 'boom', data: {} }] });
         return route.fulfill({
-          json: { ...scene, entities: [...scene.entities, thrower('boom-1'), thrower('boom-2')] },
+          json: {
+            ...file,
+            scene: {
+              ...file.scene,
+              entities: [...file.scene.entities, thrower('boom-1'), thrower('boom-2')],
+            },
+          },
         });
       });
       await boom.goto(server.url);
