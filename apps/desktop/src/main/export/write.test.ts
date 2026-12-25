@@ -275,6 +275,31 @@ describe('exportWebPlayer: check', () => {
     expect(none.problems.scripts).toEqual([]);
   });
 
+  it('PA1: says that files only a script assigns are not exported, names those it finds, and goes on', async () => {
+    const s = setup();
+    const material = (id: string) => JSON.stringify({ version: 1, id, values: {} });
+    s.data.set(`${PROJECT}/materials/gold.material.json`, material('gold'));
+    s.data.set(`${PROJECT}/materials/unused.material.json`, material('unused'));
+    s.data.set(`${PROJECT}/sdf/blob.glsl`, 'float map(vec3 p) { return 1.0; }\n');
+    // exported (a shipped effect the project has a copy of): not named
+    s.data.set(
+      `${PROJECT}/scripts/util.ts`,
+      "export const K = 1;\nexport const M = ['gold', 'blob.glsl', 'trails'];\n",
+    );
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.ok, JSON.stringify(r.problems)).toBe(true);
+    expect(r.written).not.toBeNull();
+    const text = r.warnings.join('\n');
+    expect(text).toMatch(/only a script assigns while it runs are not exported/);
+    expect(text).toMatch(/materials\/gold\.material\.json is not exported.*scripts\/util\.ts/);
+    expect(text).toMatch(/sdf\/blob\.glsl is not exported/);
+    expect(text).not.toMatch(/unused|trails/);
+    // no scripts: nothing to say
+    for (const p of [...s.data.keys()]) if (p.startsWith(`${PROJECT}/scripts/`)) s.data.delete(p);
+    const none = await exportWebPlayer(s.deps, info(), null);
+    expect(none.warnings.join('\n')).not.toContain('only a script');
+  });
+
   it('scripts that were never loaded, a missing player build and a player collision stop it', async () => {
     const s = setup();
     const r = await exportWebPlayer({ ...s.deps, modules: () => null }, info(), null);

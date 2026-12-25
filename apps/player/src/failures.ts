@@ -17,7 +17,7 @@ export type PlayerFailure =
   | { kind: 'diagnostics'; id: string; message: string }
   /** F6-R1: an uncaptured WebGPU error (the browser's WGSL compiler, pipeline validation). */
   | { kind: 'gpu-error'; message: string }
-  /** F6-R1: a project script that failed to load (404, import error). */
+  /** F6-R1: a project script that failed to load (404, import error) or (PA1) threw while it ran. */
   | { kind: 'script'; file: string; line: number | null; message: string };
 
 export type LimitShortfall = { name: string; need: number; have: number };
