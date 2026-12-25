@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-25 04:30
+最終更新: 2026-12-25 17:40
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、push 済み。VFX とポストの側に動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、788753b1 まで push 済み。その後の不具合の修正（NEXT の先頭）は未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
 
 ## 状態
 
@@ -16,7 +16,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
 | F1 | slice A / B / C 完了・push 済み（slice C は b6a6887、2026-12-09）。slice C: `render-riff/iphone`・`render-riff/midi`（plugin、`project.json` の `settings.modules` で無効化、Inspector の Modules セクション）、`render-riff/vfx` の `burst`、MIDI の keyboard device（Inspector の MIDI、既定 off、keymap は localStorage）、デモ `sketches/scenes/f1-demo.scene.json` + e2e。最終レビュー 4 観点（high 0）→ RC01 / RC02。slice D（spawn）は A〜C の試用後に決める | plans/active/f1-scripts.md |
-| push | `stage4` は 788753b1 まで push 済み（2026-12-25、ユーザー了承） | `git log --oneline origin/stage4..HEAD` |
+| push | `stage4` は 788753b1 まで push 済み（2026-12-25、ユーザー了承）。その後の不具合の修正 12 件分と M4A / M4R は未 push で、push はユーザーの指示を待つ | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | テスト方法の見直し | 完了（TS01〜TS11、2026-12-20）。近傍 1 段・channels は型の規則（決定 0027 の追記）、T テストは perf の範囲だけ・`--full` は 2 段（決定 0040）。全体の秒は `node scripts/e2e-report.mjs` と `.reports/last-perf-report.json` | plans/completed/test-strategy.md |
@@ -27,10 +27,14 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 ## NEXT（依存順）
 
+- **不具合の修正 12 件分を `stage4` に取り込み済み、未 push（2026-12-25）**: DA1 / DA2（ファイルの改名・保存・undo）、RA1 / RA2（Stage 3、VFX、描画）、TF1（Timeline）、PA1（Web player）、CF1（撮影と MIDI）、AF1（外部 API）、SH1 / SH2（ウィンドウ、メニュー、IME、キー）、SC1（シーン編集）、VS1（スクリプトと VFX）。内容は CHANGELOG の [Unreleased]、調査の報告は `.harness/state/reports/HUNT-*.md`（git 管理外）。
+- **ユーザーが決めること（直していない）**: 切り替えをキャンセルしても Play が止まる（H9）、エディタを閉じた macOS の File メニューが効かない（H10）、マウスで選ぶ Edit > Undo がシーンに効かない（H11）、フォルダ一覧で行を選んで Open すると親フォルダが開く（H3 の残り）、Timeline が動かす値の Keep（S6）、動かした親の下へドロップすると位置が飛ぶ。どれも tech-debt の 2026-12-25 の項目。
+- **決めて実装したこと（変えられる）**: 複製した範囲の中への参照は複製先を指す（SC1）。Apply した VFX モジュールは保存か外部の変更まで使い続ける（VS1）。macOS 以外は、エディタを閉じて見えるウィンドウが無くなったら終了する（SH1、Windows では未確認）。適用できない undo は捨てて Console に出す（DA2）。値の変わらない `set` は undo に入れない（AF1）。
+- **`harness check --full` は ca8fedfc で pass=24 fail=1**（2026-12-25）。落ちたのは `sdf.spec` A5 だけで、RA1 が計時の marker を 1 つ減らしたのが原因だった。直した後は `sdf.spec` A5 が 2 回通過、`--since` の結果は pass=21 fail=0 skipped=4（e4f55bc8）。push の前に `--full` をもう 1 回回す。
 - **2026-12-25 の作業（push 前レビューの修正と見た目）は `stage4` に取り込み、push 済み**: RQ1（改名・削除と保存）、VR1（ダブルクリックで effect の値に戻す）、PL1（player の post）、SV1（シーンファイルの外部変更の確認）、RD1（描画の後始末）、MS1（終了・再読み込み・閉じる前の確認ほか）、UD1（ヘッダー 32 px、行間 2 px、タブ 22 px）、FP1（full pass の設定を Post Process Volume に保存）。内容は CHANGELOG の [Unreleased]、直さなかった指摘は tech-debt の 2026-12-25 の項目。
 - **ユーザーの目視待ち**: macOS のウィンドウのボタンが 32 px のヘッダーの中央に見えるか（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。シーンファイルを外で変えたときの帯（Reload / Keep mine）と、保存していないシェーダーがあるときの終了の確認の見え方。
 - **push の前に履歴を 2026-12-25 に書き換えた**（公開しない情報を 2 つの文書から除くため、ユーザー了承）。docs の hash は新しいものに直した。それより前の会話やレポートにある hash は、`.harness/state/private/map.txt`（git 管理外）で引く。元の先頭は手元だけの ref `refs/backup/stage4-before-redact` にあり、push しない。
-- **最後の `harness check --full` は 788753b1 で pass=25 fail=0**（2026-12-25、MT1 と MT2 の取り込み後。push した先端と同じ）。その前の 4e5ff2cb では `project-open.spec.ts` が落ち、Clear Recent の後に古い一覧がメニューへ戻る製品の不具合だったので直した。
+- **push した 788753b1 の `harness check --full` は pass=25 fail=0**（2026-12-25、MT1 と MT2 の取り込み後。push した先端と同じ）。その前の 4e5ff2cb では `project-open.spec.ts` が落ち、Clear Recent の後に古い一覧がメニューへ戻る製品の不具合だったので直した。
 - **いまの作業は docs/plans/active/backlog-sweep.md の表が正**（2026-12-21〜）。進行中の worktree は `git worktree list`。`.harness/state/stages.json` の status は取り込み後に更新していないものが多く、`todo` のままでも済んでいる。済みかどうかは計画の表と git log で見る。
 
 
