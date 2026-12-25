@@ -29,6 +29,7 @@ import {
   disposePostPasses,
   framePostPasses,
   pendingPostPasses,
+  renamePostPassLive,
   restartPostPasses,
   savePostPassValue,
   statePostPass,
@@ -746,6 +747,30 @@ describe('post passes (G5P3)', () => {
     await t.settle();
     expect(t.value('post.b.amount')).toBe(2);
   });
+
+  it.each(['before', 'between', 'after'] as const)(
+    'M4R: a rename heard of %s the folder watch: values moved live stay, the file has the others',
+    async (when) => {
+      const t = setup({ 'a.post.json': json('a', { mix: 0.5 }), 's.glsl': AMOUNT });
+      await t.settle();
+      t.params.set('post.a.amount', 7);
+      const rename = () => renamePostPassLive(t.p, 'a', 'b');
+      if (when === 'before') rename();
+      t.remove('a.post.json');
+      await t.settle();
+      if (when === 'between') rename();
+      t.write('b.post.json', json('b', { mix: 0.25 }));
+      await t.settle();
+      if (when === 'after') rename();
+      expect([t.value('post.b.amount'), t.value('post.b.mix')]).toEqual([7, 0.25]);
+      // a new pass of the old name is a new one
+      t.write('a.post.json', json('a'));
+      await t.settle();
+      expect(t.value('post.a.amount')).toBe(2);
+      restartPostPasses(t.p);
+      expect(t.value('post.b.amount')).toBe(2);
+    },
+  );
 
   it('a folder that cannot be watched is read once', async () => {
     vi.spyOn(console, 'warn').mockImplementationOnce(() => {});

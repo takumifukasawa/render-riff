@@ -430,6 +430,12 @@ export interface EngineRequests {
    */
   'function.rename': { req: { from: string; to: string }; res: { moved: boolean } };
   /**
+   * M4R: a file `materials/<id>.material.json` or `post/<id>.post.json` was renamed in the Project
+   * panel (project paths): its undo steps and its live values that are not saved go on under the new
+   * name (host/doc-rename.ts). Another file: nothing.
+   */
+  'doc.rename': { req: { from: string; to: string }; res: { steps: boolean } };
+  /**
    * F6-3: the shader table of what the output runs now (key -> WGSL, from the compiles it sent)
    * and the problems that keep it from being exported (a failed latest compile, a function file
    * that differs from the applied text). `shared/export/shader-table.ts`.

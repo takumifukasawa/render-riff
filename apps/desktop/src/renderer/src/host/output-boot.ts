@@ -28,6 +28,7 @@ import type { CaptureStatus } from '../../../shared/capture';
 import { scriptUrl } from '../../../shared/scripts';
 import { getAppHost } from './app-host';
 import { setEngineClient } from './engine-client';
+import { renameProjectDoc } from './doc-rename';
 import { createEditorLink } from './editor-link';
 import { onEnginePort } from './engine-port';
 import { startEngineService, type EngineService } from './engine-service';
@@ -167,6 +168,17 @@ export function bootOutput(): void {
         })
       : null;
   // M3b: the same documents for the editor (`doc.call` / `doc.changed`)
+  endpoint.handle('doc.rename', (item) =>
+    renameProjectDoc(
+      {
+        material: materialDocs,
+        post: postDocs,
+        materials: () => service?.materialsHandle() ?? null,
+        passes: () => service?.postPassesHandle() ?? null,
+      },
+      item,
+    ),
+  );
   serveDocCalls({ endpoint, events: local, sketch, docs: { material: materialDocs } });
   bootOutputApi(
     {

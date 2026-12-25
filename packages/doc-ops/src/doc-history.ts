@@ -263,6 +263,39 @@ export function redoDoc(h: DocHistory): DocOp[] | null {
 }
 
 /**
+ * M4R: the document got another name, which it also says in its top-level `key`: `from` is `to` in
+ * the document and in every step, so no undo or redo brings the old name back. No step is added.
+ */
+export function renameInDocHistory(h: DocHistory, key: string, from: string, to: string): void {
+  const inDoc = <T>(doc: T): T =>
+    typeof doc === 'object' &&
+    doc !== null &&
+    !Array.isArray(doc) &&
+    (doc as Record<string, unknown>)[key] === from
+      ? { ...doc, [key]: to }
+      : doc;
+  const inOps = (ops: readonly DocOp[]): DocOp[] =>
+    ops.map((op) => {
+      if (!('value' in op)) return op;
+      if (op.path.length === 0) return { ...op, value: inDoc(op.value) };
+      const own = op.path.length === 1 && op.path[0] === key && op.value === from;
+      return own ? { ...op, value: to } : op;
+    });
+  const inStep = (s: DocStep): DocStep => makeStep(s.label, s.kind, inOps(s.ops), inOps(s.inverse));
+  h.doc = inDoc(h.doc);
+  h.undo = h.undo.map(inStep);
+  h.redo = h.redo.map(inStep);
+  h.bytes = [...h.undo, ...h.redo].reduce((n, s) => n + s.bytes, 0);
+  if (h.tx)
+    h.tx = {
+      ...h.tx,
+      start: inDoc(h.tx.start),
+      ops: inOps(h.tx.ops),
+      inverse: inOps(h.tx.inverse),
+    };
+}
+
+/**
  * Take over an outside change: `next` (owned, immutable: e.g. a freshly parsed file) replaces the
  * whole document as one step, merged with the previous step when that was a takeover too.
  * Refused while a transaction is open (the editor's version wins then, decision 0029 §2). A

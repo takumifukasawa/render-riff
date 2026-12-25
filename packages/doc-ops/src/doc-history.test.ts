@@ -10,6 +10,7 @@ import {
   DOC_HISTORY_MAX_BYTES,
   DOC_HISTORY_MAX_STEPS,
   redoDoc,
+  renameInDocHistory,
   replaceDocTx,
   takeoverDoc,
   TAKEOVER_LABEL,
@@ -346,6 +347,28 @@ describe('doc history: outside-change takeover', () => {
     };
     expect(takeoverDoc(h, bad)).toMatchObject({ ok: false, error: { reason: 'invalid' } });
     expect(h.undo).toHaveLength(0);
+  });
+});
+
+describe('renameInDocHistory (M4R)', () => {
+  it('the new name is in the document and in every step: undo, redo, a further edit', () => {
+    const h = createDocHistory({ doc: { id: 'a', n: 0, deep: { id: 'a' } } });
+    applyDoc(h, [{ op: 'set', path: ['n'], value: 1 }]);
+    takeoverDoc(h, { id: 'a', n: 2, deep: { id: 'a' } });
+    applyDoc(h, [{ op: 'set', path: ['n'], value: 3 }]);
+    undoDoc(h);
+    renameInDocHistory(h, 'id', 'a', 'b');
+    const now = () => h.doc as { id: string; n: number };
+    expect(h.doc).toEqual({ id: 'b', n: 2, deep: { id: 'a' } });
+    expect([h.undo.length, h.redo.length]).toEqual([2, 1]);
+    const seen: unknown[] = [];
+    while (undoDoc(h)) seen.push([now().id, now().n]);
+    while (redoDoc(h)) seen.push([now().id, now().n]);
+    expect(seen).toEqual([1, 0, 1, 2, 3].map((n) => ['b', n]));
+    applyDoc(h, [{ op: 'set', path: ['n'], value: 4 }]);
+    undoDoc(h);
+    expect(now()).toMatchObject({ id: 'b', n: 3 });
+    expect(h.bytes).toBe([...h.undo, ...h.redo].reduce((n, s) => n + s.bytes, 0));
   });
 });
 

@@ -58,6 +58,8 @@ import type {
 } from 'react';
 import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
+import { idleDocEdit } from '../doc-edit/store';
+import { pageMaterialEdit } from '../material-editor/page';
 import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
@@ -91,6 +93,7 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
 import { newSceneNameProblem } from '../scene/scene-open';
 import { moveRenamedFunctions } from './rename-functions';
+import { moveRenamedDoc } from './rename-docs';
 import { renameTimelines, timelineRefs } from './rename-timelines';
 import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
 import { flushEditorScene } from '../scene/scene-boot';
@@ -654,6 +657,7 @@ export function ProjectPanel({
       runOp(async () => {
         // the open scene's file is written first, so what main reads and switches is current
         await flushEditorScene();
+        await idleDocEdit(pageMaterialEdit()); // M4R: its edits go out under the old name
         const r = await files.rename(ed.path, ed.value, fixedFunctionFiles(getFunctionRegistry()));
         if (!r.ok) {
           setEditing({ ...ed, problem: r.reason });
@@ -662,6 +666,10 @@ export function ProjectPanel({
         }
         setEditing(null);
         const to = { from: ed.path, to: r.path };
+        // M4R: first, so that no frame and no screen has the new name without its values and steps
+        await moveRenamedDoc(to, getEngineClient(), (message) =>
+          appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message }),
+        );
         followRenamedMaterial(getAppSelection(), to);
         // the open scene follows in memory: one undo step, saved by the autosave (flushed now)
         const open = store ? renameFileRefs(store, to) : { ok: true as const, count: 0 };

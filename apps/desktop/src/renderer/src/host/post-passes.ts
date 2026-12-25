@@ -83,6 +83,8 @@ import { movedFileSlot } from './file-slot-rename';
 import { reportMisnamed } from './misnamed-files';
 import {
   dropFileParams,
+  moveFileValues,
+  movedValues,
   resumeFileParam,
   takeFileParams,
   type FileParams,
@@ -126,8 +128,8 @@ type PostEntry = FileParams & {
   readonly options: UserPostPassOptions;
   /** The pass in the graph: how to take it out, where it is, whether it is on. */
   pass: { remove: () => void; place: PostPlace; on: boolean } | null;
-  /** It was there at the start: the previous page's live values are its own. */
-  readonly fromStart: boolean;
+  /** `saved` has values of its own: it was there at the start (the previous page's), or was renamed. */
+  resumes: boolean;
   /** Its file was deleted: `drawn` one frame more unless another file came in (a rename). */
   gone: false | 'new' | 'drawn';
   /** Why the file is not used as it is (its text). */
@@ -173,6 +175,10 @@ export type PostPasses = {
   readonly gone: Map<string, boolean>;
   /** Live values of the previous page whose params are not declared yet. */
   readonly saved: Map<string, ParamValue>;
+  /** M4R: the live values (not the file's) of passes whose file went, by id: a rename may follow. */
+  readonly left: Map<string, ReadonlyMap<string, ParamValue>>;
+  /** The new names of renamed passes whose files were not seen yet. */
+  readonly renamedTo: Set<string>;
   /** The GLSL files last told to `onShaders` (joined). */
   named: string;
   /** The files of the start are known. */
@@ -220,6 +226,8 @@ export function createPostPasses(d: PostPassesDeps): PostPasses {
     shaders,
     gone: new Map(),
     saved: new Map(),
+    left: new Map(),
+    renamedTo: new Set(),
     named: '',
     listed: d.sketch === undefined,
     dirty: false,
@@ -375,7 +383,7 @@ function createEntry(self: PostPasses, id: string, fromStart: boolean): PostEntr
       mix: () => (e.params?.vals['mix'] as number | undefined) ?? 1,
     },
     pass: null,
-    fromStart,
+    resumes: self.renamedTo.delete(id) || fromStart,
     gone: false,
     problem: null,
     ignored: [],
@@ -399,6 +407,10 @@ function packParams(e: PostEntry): Float32Array {
 function removeEntry(self: PostPasses, e: PostEntry): void {
   e.pass?.remove();
   removePostHistory(self.histories, e.id);
+  const values = e.params ? movedValues(e.params) : new Map<string, ParamValue>();
+  self.left.delete(e.id);
+  if (values.size > 0) self.left.set(e.id, values);
+  if (self.left.size > MAX_POST_FILES) self.left.delete(self.left.keys().next().value!);
   const gone = dropFileParams(e);
   if (gone.length > 0) self.d.onParamsGone?.(gone);
   showProblems(self, e, []);
@@ -554,7 +566,7 @@ function makeParams(
   const schema = defineParams(`post.${e.id}`, decls);
   const { set, added, lost } = takeFileParams(self.d.params, e, schema);
   if (lost.length > 0) self.d.onParamsGone?.(lost);
-  if (e.fromStart) for (const id of added) resumeFileParam(self.saved, set, id);
+  if (e.resumes) for (const id of added) resumeFileParam(self.saved, set, id);
   e.madeOf = { live, declaration };
   e.slots = slots;
   e.packed.fill(0);
@@ -637,9 +649,25 @@ export function savePostPassValue(self: PostPasses, id: string, value: ParamValu
   return true;
 }
 
+/**
+ * M4R: the file of pass `from` is that of `to` now: the live values that are not the file's go on as
+ * `to`'s. The folder watch may have told of the old file, the new one, or neither yet.
+ */
+export function renamePostPassLive(self: PostPasses, from: string, to: string): void {
+  if (from === to) return;
+  const old = self.entries.get(from)?.params;
+  const values = old ? movedValues(old) : (self.left.get(from) ?? new Map<string, ParamValue>());
+  self.left.delete(from);
+  const e = self.entries.get(to);
+  if (e) e.resumes = true;
+  else self.renamedTo.add(to);
+  moveFileValues(self.saved, `post.${from}`, `post.${to}`, values, e?.params ?? null);
+}
+
 /** Scene restart: the live values go back to the files'. */
 export function restartPostPasses(self: PostPasses): void {
   self.saved.clear();
+  self.left.clear();
   for (const e of self.entries.values()) if (e.params) resetParams(e.params);
 }
 

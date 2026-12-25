@@ -264,6 +264,34 @@ describe('references (Q124: a Rename rewrites them, PB06)', () => {
     );
   });
 
+  it('M4R: remote.json: its params count as references; one that could not be read is named', () => {
+    const outcome = (remote: { ids: string[]; problem: string | null }) =>
+      renameOutcome({
+        from: 'post/a.post.json',
+        to: 'post/b.post.json',
+        openCount: 0,
+        openProblem: null,
+        refs: {
+          updated: [],
+          openReferrers: [],
+          failed: [],
+          notChecked: null,
+          functionFiles: { moved: [], problem: null },
+          remote,
+        },
+        sceneName: 'main',
+      });
+    expect(outcome({ ids: ['post.a.mix', 'post.a.enabled'], problem: null })).toEqual({
+      status: 'Renamed post/a.post.json to post/b.post.json: 2 references updated (remote.json)',
+      problems: [],
+    });
+    const bad = outcome({ ids: [], problem: 'not JSON' });
+    expect(bad.status).toBe('Renamed post/a.post.json to post/b.post.json');
+    expect(bad.problems).toEqual([
+      expect.stringMatching(/^remote\.json was not checked \(not JSON\)/),
+    ]);
+  });
+
   it('asks before deleting a folder, several items or a referenced file; not a lone unused file', () => {
     expect(deleteQuestion([{ path: 'a.txt', dir: false }], refs)).toBeNull();
     expect(deleteQuestion([{ path: 'sdf', dir: true }], refs)).toMatch(

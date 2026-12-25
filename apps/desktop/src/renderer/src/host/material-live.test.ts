@@ -43,7 +43,7 @@ import {
   syncMaterials,
 } from './material-files';
 import { dragFileParams, liveFileValues } from './file-param-sets';
-import { restartMaterials, resumeMaterialValue } from './material-live';
+import { renameMaterialLive, restartMaterials, resumeMaterialValue } from './material-live';
 import { stateMaterial } from './material-state';
 import { createPostParams } from './post-params';
 import type { MaterialsReport } from './protocol/material-report';
@@ -469,6 +469,31 @@ describe('live params of the materials (M3a)', () => {
     t.place(mesh('1', { material: 'a' }));
     await t.settle();
     expect(t.frame()).toEqual({ roughness: 0.8, user: [6, 0, 0, 0] });
+  });
+
+  it('M4R: a rename: the live values go on under the new id, a new file of the old name has none', async () => {
+    const t = setup(FILES);
+    t.place(mesh('1', { material: 'a' }));
+    await t.settle();
+    t.set('a.roughness', 0.6);
+    t.set('a.width', 9);
+    const text = FILES['a.material.json'];
+    t.remove('a.material.json');
+    t.write('c.material.json', text.replace('"id":"a"', '"id":"c"'));
+    renameMaterialLive(t.m, 'a', 'c');
+    expect(t.frame()).toEqual({ roughness: 0.6, user: [9, 0, 0, 0] }); // the scene still says a
+    t.place(mesh('1', { material: 'c' }));
+    await t.settle();
+    expect(t.frame()).toEqual({ roughness: 0.6, user: [9, 0, 0, 0] });
+    expect(t.ids().filter((x) => x.startsWith('a.'))).toEqual([]);
+    t.write('a.material.json', text);
+    t.place(mesh('1', { material: 'a' }));
+    await t.settle();
+    expect(t.frame()).toEqual(A);
+    // back to a name that is loaded: what that one had live is not the renamed file's
+    t.set('a.roughness', 0.1);
+    renameMaterialLive(t.m, 'c', 'a');
+    expect(t.frame()).toEqual({ roughness: 0.6, user: [9, 0, 0, 0] });
   });
 
   it('a restart before the shader is compiled drops the value that waited for it', async () => {

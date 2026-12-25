@@ -41,6 +41,8 @@ import {
 import { BUILTIN_MATERIAL, type MeshMaterial } from '../stage3/scene/mesh-material-source';
 import {
   dropFileParams,
+  moveFileValues,
+  movedValues,
   resumeFileParam,
   takeFileParams,
   type FileParams,
@@ -184,6 +186,23 @@ function withLive({ now, liveSet: { params, slots } }: MaterialEntry): MeshMater
 export function dropMaterialParams(self: Materials, e: MaterialEntry): void {
   const gone = dropFileParams(e.liveSet);
   if (gone.length > 0) self.d.onParamsGone?.(gone);
+}
+
+/**
+ * M4R: the file of material `from` is that of `to` now: the live values that are not the file's go on
+ * as `to`'s, whether its file was read yet or not. The params of `from` go as soon as no mesh is
+ * drawn with it (`dropRenamedMaterials`).
+ */
+export function renameMaterialLive(self: Materials, from: string, to: string): void {
+  if (from === to) return;
+  const old = self.entries.get(from)?.liveSet.params;
+  const set = self.entries.get(to)?.liveSet.params ?? null;
+  const values = old ? movedValues(old) : new Map<string, ParamValue>();
+  moveFileValues(self.saved, `${NAMESPACE}.${from}`, `${NAMESPACE}.${to}`, values, set);
+  // (before the first sync nothing was dropped yet)
+  if (self.resumed) self.resumed = new Set([...self.resumed, to]);
+  self.renamed.delete(to);
+  if (self.entries.has(from)) self.renamed.add(from);
 }
 
 /** Restart, another scene: the live values go back to the files'. */

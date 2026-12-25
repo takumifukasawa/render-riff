@@ -24,6 +24,7 @@ import {
   canUndoDoc,
   createDocHistory,
   redoDoc,
+  renameInDocHistory,
   takeoverDoc,
   undoDoc,
   type DocEditError,
@@ -102,6 +103,8 @@ export type FolderDocs<T> = {
   readonly family: FolderDocFamily<T>;
   readonly deps: FolderDocsDeps<T>;
   readonly docs: Map<string, FolderDoc<T>>;
+  /** Documents whose file went, newest last: a rename says later which one it was (`renameFolderDoc`). */
+  readonly gone: Map<string, FolderDoc<T>>;
   /** Grows with every change of a document or a file seen. */
   rev: number;
   readonly queues: Map<string, Promise<void>>;
@@ -128,6 +131,7 @@ export function createFolderDocs<T>(
     family,
     deps,
     docs: new Map(),
+    gone: new Map(),
     rev: 0,
     queues: new Map(),
     listeners: new Set(),
@@ -152,6 +156,23 @@ function tell<T>(self: FolderDocs<T>, name: string): void {
       console.warn(`[${self.family.api}] a change listener of ${name} threw: ${errorText(e)}`);
     }
   }
+}
+
+/** At most this many of `gone` are kept. */
+const MAX_GONE = 8;
+
+/** The file of document `name` is gone. False: it was not known. */
+function dropDoc<T>(self: FolderDocs<T>, name: string): boolean {
+  const { docs, gone } = self;
+  const d = docs.get(name);
+  if (!d) return false;
+  docs.delete(name);
+  gone.delete(name);
+  if (d.history) gone.set(name, d);
+  if (gone.size > MAX_GONE) gone.delete(gone.keys().next().value!);
+  self.rev++;
+  tellText(self, name);
+  return true;
 }
 
 /** The text of document `name` is another one than the listeners know. */
@@ -230,10 +251,7 @@ async function refresh<T>(self: FolderDocs<T>, name: string): Promise<FolderDoc<
   }
   let d = docs.get(name);
   if (text === null) {
-    if (docs.delete(name)) {
-      self.rev++;
-      tellText(self, name);
-    }
+    dropDoc(self, name);
     return null;
   }
   if (d?.text === text) return d;
@@ -269,13 +287,38 @@ function checkName(self: Any, name: string): void {
 export async function listFolderDocs<T>(self: FolderDocs<T>): Promise<FolderDoc<T>[]> {
   const files = await self.deps.sketch.list(self.family.folder);
   const names = files.map(self.family.nameOf).filter((n): n is string => n !== null);
-  for (const gone of [...self.docs.keys()].filter((n) => !names.includes(n))) {
-    self.docs.delete(gone);
-    self.rev++;
-    tellText(self, gone);
-  }
+  for (const name of [...self.docs.keys()]) if (!names.includes(name)) dropDoc(self, name);
   const docs = await Promise.all(names.sort().map((n) => serial(self, n, () => refresh(self, n))));
   return docs.filter((d) => d !== null);
+}
+
+/**
+ * M4R: the file of document `from` is that of `to` now, with `id: to` in it (a Rename in the Project
+ * panel). The steps go on under the new name. The folder watch may have told both sides already.
+ * False: no steps were known.
+ */
+export async function renameFolderDoc<T>(
+  self: FolderDocs<T>,
+  from: string,
+  to: string,
+): Promise<boolean> {
+  const { docs, gone } = self;
+  if (from === to) return false;
+  // what was asked before under the old name ends first
+  return serial(self, from, () =>
+    serial(self, to, async () => {
+      const old = docs.get(from) ?? gone.get(from);
+      dropDoc(self, from);
+      gone.delete(from);
+      const { history } = old ?? {};
+      if (!old || !history) return false;
+      renameInDocHistory(history, 'id', from, to);
+      const build = docs.get(to)?.build ?? old.build;
+      docs.set(to, { name: to, text: '', file: null, problem: null, history, build });
+      await refresh(self, to);
+      return true;
+    }),
+  );
 }
 
 /**

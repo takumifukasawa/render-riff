@@ -443,6 +443,18 @@ async function pump<G extends DocCopy>(s: DocEditStore<G>): Promise<void> {
   setState(s, { busy: false });
 }
 
+/** Settles when no edit is on its way or waiting (at once when there is none). */
+export function idleDocEdit<G extends DocCopy>(s: DocEditStore<G>): Promise<void> {
+  if (!s.state.busy) return Promise.resolve();
+  return new Promise((resolve) => {
+    const off = subscribeDocEdit(s, () => {
+      if (s.state.busy) return;
+      off();
+      resolve();
+    });
+  });
+}
+
 type Failure = { notice: string; errors?: readonly string[]; refused?: Job<never>['kind'] };
 
 /** Say why `job` failed: where the document is shown, else with its name, and in the Console. */

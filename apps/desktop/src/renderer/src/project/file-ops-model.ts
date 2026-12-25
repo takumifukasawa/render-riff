@@ -355,6 +355,7 @@ export function renameOutcome(i: {
   const updated = r?.updated.map((u) => u.scene) ?? [];
   const isPath = (name: string) => name.includes('/'); // an effect / post file, else a scene
   const midi = r?.midi?.problem === null ? r.midi.slots.map((s) => s + 1) : [];
+  const remote = r?.remote?.ids ?? [];
   const timelines = i.timelines?.updated ?? [];
   const group = (one: string, list: readonly (string | number)[]) =>
     list.length === 0 ? [] : [`${one}${list.length === 1 ? '' : 's'} ${list.join(', ')}`];
@@ -365,13 +366,14 @@ export function renameOutcome(i: {
     ]),
     ...updated.filter(isPath),
     ...group('MIDI slot', midi),
+    ...(remote.length > 0 ? ['remote.json'] : []),
     ...group(
       'timeline',
       timelines.map((t) => t.name),
     ),
   ];
   const sum = (list: readonly { count: number }[]) => list.reduce((n, u) => n + u.count, 0);
-  const total = i.openCount + sum(r?.updated ?? []) + midi.length + sum(timelines);
+  const total = i.openCount + sum(r?.updated ?? []) + midi.length + remote.length + sum(timelines);
   const status =
     total === 0
       ? `Renamed ${i.from} to ${i.to}`
@@ -394,6 +396,10 @@ export function renameOutcome(i: {
   if (r?.midi?.problem)
     problems.push(
       `The MIDI slots on the params of ${i.from} could not be moved to the new name (${r.midi.problem}): assign them again.`,
+    );
+  if (r?.remote?.problem)
+    problems.push(
+      `remote.json was not checked (${r.remote.problem}): an iPhone remote control or preset on the params of ${i.from} keeps the old name.`,
     );
   problems.push(...(i.timelines?.problems ?? []));
   if (r?.functionFiles.problem)
