@@ -12,6 +12,7 @@
  * `timeline.seek` and every transport call answer `TimelineState`; its `seq` is the scene seq of
  * the frame that evaluated the call, usable as `afterSeq` of `scene.get` / `capture`. Pure TS.
  */
+import { OP_COUNT } from './doc-schemas';
 import type { ApiMethodSpec } from './protocol';
 
 /** `timeline.state` (the same shape as the engine protocol's). */
@@ -285,7 +286,7 @@ export const TIMELINE_API_METHODS: readonly ApiMethodSpec[] = [
     result: {
       type: 'object',
       required: ['seq', 'opCount'],
-      properties: { seq: { type: 'integer' }, opCount: { type: 'integer' } },
+      properties: { seq: { type: 'integer' }, opCount: OP_COUNT },
     },
   },
   {

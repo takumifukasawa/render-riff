@@ -2,7 +2,7 @@
  * One inspector row generated from a param declaration (U03): bool = toggle, enum = one button per
  * option, float / int = slider + readout, color / vec = one slider per component. Every change is
  * `param.set` (the same message MIDI and the keys use); the shown value follows the 4 Hz
- * `hud.tick` except while a slider is dragged, and briefly after a key / release until the HUD
+ * `hud.tick` except while a slider is dragged, and briefly after a key / release / toggle until the HUD
  * reports the sent value (`held-value.ts`): a focused slider still shows MIDI / external changes. Test ids: `param-<id with . -> ->` (+ `-<option>`
  * for an enum, `-r|g|b` / `-x|y|z` for a component).
  */
@@ -51,10 +51,10 @@ function Label({ row }: { row: ParamRowSpec }) {
 }
 
 /**
- * A slider's shown value: `external` (the engine's, from the HUD) unless the user's change is held
+ * A control's shown value: `external` (the engine's, from the HUD) unless the user's change is held
  * (pointer drag, or until the HUD reports it / `HOLD_MS`). `raw` is the HUD value as received.
  */
-function useHeldValue<T extends number | number[]>(raw: unknown, external: T) {
+function useHeldValue<T extends number | number[] | boolean>(raw: unknown, external: T) {
   const [held, setHeld] = useState<HeldValue | null>(null);
   const pointer = useRef(false);
   // A new HUD value may end the hold (adjusted during render, not in an effect).
@@ -202,19 +202,27 @@ function VectorControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
   );
 }
 
+function BoolControl({ row, value }: { row: ParamRowSpec; value: unknown }) {
+  // held like a slider's: a second press before the next HUD tick toggles back
+  const { shown, change } = useHeldValue(value, value === true);
+  return (
+    <Toggle
+      on={shown}
+      testId={`param-${paramKey(row.id)}`}
+      title={`${row.decl.label} on / off (${row.id})`}
+      onClick={() => {
+        change(!shown);
+        send(row.id, !shown);
+      }}
+    />
+  );
+}
+
 export function ParamRow({ row, value }: { row: ParamRowSpec; value: unknown }) {
   const d = row.decl;
   let control;
   if (d.type === 'bool') {
-    const on = value === true;
-    control = (
-      <Toggle
-        on={on}
-        testId={`param-${paramKey(row.id)}`}
-        title={`${d.label} on / off (${row.id})`}
-        onClick={() => send(row.id, !on)}
-      />
-    );
+    control = <BoolControl row={row} value={value} />;
   } else if (d.type === 'enum') {
     control = (
       <Segmented

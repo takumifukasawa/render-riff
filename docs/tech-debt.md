@@ -54,7 +54,6 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 
 ## 2026-12-24 Post passes, MIDI and the resting stage-1 view: small open items (G5, VX, S1H)
 - Creating a file through the API uses a hard link (`main/sketch-files.ts`, `main/timeline-files.ts` `writeAtomic`), so it presumably fails on disks without them (exFAT). Not tried.
-- `graph.get` returns point and priority of a post pass and the shader files of a pass, but the method's result schema and summary (`shared/api/methods-graph.ts`) do not describe them, so an AI client does not learn about them.
 - The MIDI panel says "No MIDI" for a param that lost its `range` (`inspector/MidiRows.tsx`); the faders of the Show deck do not.
 - S1H (`host/view-rest.ts`): the first stage-1 frame after the stage-3 view closes allocates its targets again; its cost, and the GPU memory freed while resting, are not measured.
 - `post.*` through a real MCP process (rr-mcp) is not tested; the e2e calls the API directly.

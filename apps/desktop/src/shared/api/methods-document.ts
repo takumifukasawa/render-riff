@@ -61,6 +61,8 @@ export type ConsoleReadResult = {
   next: number;
   /** Lines the 500-line window already dropped between `after` and the oldest one kept. */
   dropped: number;
+  /** AF1: `after` is from before an editor reload: `lines` starts at the reload. */
+  reloaded?: true;
 };
 
 export type GlslDiagnostic = {
@@ -124,6 +126,7 @@ const OP_SCHEMA = {
             'JSON; absent deletes the key. ["components", "<new id>"] + {id, type, data} adds a component; absent removes it.',
         },
       },
+      additionalProperties: false,
     },
     {
       type: 'object',
@@ -133,11 +136,13 @@ const OP_SCHEMA = {
         entities: { type: 'array', minItems: 1, items: { type: 'object' } },
         at: { type: 'array', items: { type: 'integer' } },
       },
+      additionalProperties: false,
     },
     {
       type: 'object',
       required: ['op', 'id'],
       properties: { op: { const: 'remove' }, id: { type: 'string' } },
+      additionalProperties: false,
     },
     {
       type: 'object',
@@ -148,6 +153,7 @@ const OP_SCHEMA = {
         parent: { type: ['string', 'null'] },
         index: { type: 'integer' },
       },
+      additionalProperties: false,
     },
   ],
 } as const;
@@ -187,7 +193,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     target: 'editor',
     traits: { access: 'write', undo: 'app', effects: ['live'] },
     summary:
-      'Apply scene ops as ONE undo step (same validation as the inspector); refused with busy (a drag is open), invalid (+ data.path) or a cap. A set of a field the timeline holds (Play / Edit Preview) is refused (data.refusal timeline-driven, data.command timeline.keyField + data.commandArgs, data.hint timeline.apply): the API never records keys; key the field with commands.run timeline.keyField {entity, path, value?}, or edit the timeline with timeline.apply. Returns the scene revision seq.',
+      'Apply scene ops as ONE undo step (same validation as the inspector); refused with busy (a drag is open), invalid (+ data.path; also for a key the op does not take) or a cap. A set that changes nothing is no undo step (seq stays). A set of a field the timeline holds (Play / Edit Preview) is refused (data.refusal timeline-driven, data.command timeline.keyField + data.commandArgs, data.hint timeline.apply): the API never records keys; key the field with commands.run timeline.keyField {entity, path, value?}, or edit the timeline with timeline.apply. Returns the scene revision seq.',
     params: {
       type: 'object',
       required: ['ops'],
@@ -209,7 +215,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     // a mark; Stop writes the marked values as one undo step
     traits: { access: 'write', undo: 'app', effects: [] },
     summary:
-      'Play only: mark (default) or unmark (keep: false) a value to be written to the authored scene when Play stops, as one undo step "Keep after Stop"; other Play edits are dropped as always. A script-driven value is kept at its value at Stop. id + path as a scene.apply set op (e.g. ["transform","t"], ["components","<component id>","data","color"], ["components","<component id>","data"]). invalid (+ data.path) when not playing or the value does not exist. Returns every mark held.',
+      'Play only: mark (default) or unmark (keep: false) a value to be written to the authored scene when Play stops, as one undo step "Keep after Stop"; other Play edits are dropped as always. A script-driven value is kept at its value at Stop. id + path as a scene.apply set op (e.g. ["transform","t"], ["components","<component id>","data","color"], ["components","<component id>","data"]). invalid (+ data.path) when not playing (keep: false too) or the value to mark does not exist. Returns every mark held.',
     params: {
       type: 'object',
       required: ['id', 'path'],
@@ -242,7 +248,8 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     name: 'selection.get',
     target: 'editor',
     traits: { access: 'read' },
-    summary: 'The editor selection (kind + entity id, in selection order).',
+    summary:
+      'The editor selection (kind + id, in selection order); an entity that is gone is left out.',
     params: { type: 'object', properties: {}, additionalProperties: false },
     result: {
       type: 'object',
@@ -264,7 +271,7 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
     target: 'editor',
     traits: { access: 'read' },
     summary:
-      'Console lines newer than the cursor `after` (a line id), at least `level`; `dropped` counts lines that fell out of the 500-line window.',
+      'Console lines newer than the cursor `after` (a line id), at least `level`; `dropped` counts lines that fell out of the 500-line window. reloaded: true = the cursor is from before an editor reload: every line since the reload is returned, and lines written between the cursor and the reload are lost (not in dropped, their number is unknown). Omit after (or 0) to read from the start.',
     params: {
       type: 'object',
       properties: { after: { type: 'integer', minimum: 0 }, level: LEVEL },
@@ -290,6 +297,10 @@ export const DOCUMENT_API_METHODS: readonly ApiMethodSpec[] = [
         },
         next: { type: 'integer' },
         dropped: { type: 'integer' },
+        reloaded: {
+          const: true,
+          description: 'Only when `after` is from before an editor reload.',
+        },
       },
     },
   },

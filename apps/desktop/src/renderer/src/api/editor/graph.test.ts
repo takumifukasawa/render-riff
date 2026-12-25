@@ -100,6 +100,19 @@ const hud: GraphGetHud = {
 };
 
 describe('graphGet', () => {
+  it('a pass of post/ says its point and priority and its files; other passes say null (AF1)', () => {
+    const g = graph();
+    const post = { point: 'final', priority: 20, state: 'waiting' as const, reason: 'compiling' };
+    const source = {
+      shaders: [{ language: 'glsl', path: 'post/rise.glsl' }],
+      files: ['post/rise.post.json'],
+    };
+    Object.assign(g.passes[1]!, { post, source });
+    const r = graphGet(g, hud, {});
+    expect(r.passes[1]).toMatchObject({ post, source });
+    expect(r.passes[0]!.post).toBeNull();
+  });
+
   it('answers passes with per-view state and gpu means, compute time, errors and warnings', () => {
     const r = graphGet(graph(), hud, {});
     expect(r.version).toBe(1);

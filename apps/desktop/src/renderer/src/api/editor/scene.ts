@@ -6,10 +6,12 @@
  */
 import {
   applySceneOp,
+  changingSceneOps,
   sceneOpsShapeProblem,
   isSceneOpError,
   type KeepMark,
   type SceneOp,
+  type SceneOpOptions,
   type ScenePath,
 } from '@render-riff/scene';
 import type { EngineCommand } from '../../host/protocol';
@@ -21,7 +23,7 @@ import type {
 import { createApiError } from '../../../../shared/api/protocol';
 import { appSceneRegistry } from '../../scene/app-registry';
 import { keepProblem, setKeepAfterStop } from '../../scene/scene-keep';
-import { scriptDrivenOpIndex } from '../../scripts/script-overrides';
+import { idAddressedPath, scriptDrivenOpIndex } from '../../scripts/script-overrides';
 import type { EditorSceneRuntime } from '../../scene/scene-boot';
 import {
   BUSY_REASON,
@@ -78,16 +80,19 @@ export function parseSceneApplyParams(params: unknown): { ops: SceneOp[]; label:
   };
 }
 
+/** What the applier knows besides the scene (scene-store.ts applies with the same). */
+function opOptions(store: EditorScene): SceneOpOptions {
+  const other = new Set(store.doc.runtime.entities.map((e) => e.id));
+  return { reserved: (id) => other.has(id), registry: appSceneRegistry };
+}
+
 /** Which op of the list the applier refuses (the document is back to before them). */
 function refusedOpIndex(store: EditorScene, ops: readonly SceneOp[]): number {
-  const other = new Set(store.doc.runtime.entities.map((e) => e.id));
+  const opts = opOptions(store);
   let cur = store.doc.scene;
   for (let i = 0; i < ops.length; i++) {
     try {
-      cur = applySceneOp(cur, ops[i]!, {
-        reserved: (id) => other.has(id),
-        registry: appSceneRegistry,
-      }).scene;
+      cur = applySceneOp(cur, ops[i]!, opts).scene;
     } catch {
       return i;
     }
@@ -156,7 +161,9 @@ export function sceneApply(
     }
   }
   try {
-    applyEditorScene(store, ops, 'scene', label);
+    // AF1: sets that change nothing are left out; nothing left = success without an undo step
+    const changing = changingSceneOps(store.doc.scene, ops, opOptions(store));
+    if (changing.length > 0) applyEditorScene(store, changing, 'scene', label);
   } catch (e) {
     if (!isSceneOpError(e)) throw e;
     const r = reportOpRefusal(store, label, e.message, null);
@@ -174,7 +181,9 @@ export function sceneApply(
 /**
  * SA07 `scene.keep {id, path, keep?}`: mark (default) or unmark a value to be written to the
  * authored scene when Play stops (the inspector's "Keep after Stop"; one undo step on Stop).
- * Play only; the entity and path must exist in the Play scene. Returns the marks now held.
+ * Play only; to mark, the entity and path must exist in the Play scene. A component addressed by
+ * index is held by its id, so either way of writing the path finds the mark (AF1). Returns the
+ * marks now held.
  */
 export function sceneKeep(
   rt: EditorSceneRuntime | null,
@@ -201,11 +210,13 @@ export function sceneKeep(
   const keep = p['keep'];
   if (keep !== undefined && typeof keep !== 'boolean')
     throw createApiError('invalid', 'keep must be a boolean', { path: ['keep'] });
-  const mark: KeepMark = { id, path: path as KeepMark['path'] };
-  if (keep !== false) {
-    const problem = keepProblem(store, mark);
-    if (problem) throw createApiError('invalid', problem, { path: ['path'], refusal: 'keep' });
-  }
+  const mark: KeepMark = {
+    id,
+    path: idAddressedPath(store.doc.scene, id, path as KeepMark['path']),
+  };
+  // unmarking needs Play too, but not the value (it may be gone since)
+  const problem = keep !== false || !playingEditorScene(store) ? keepProblem(store, mark) : null;
+  if (problem) throw createApiError('invalid', problem, { path: ['path'], refusal: 'keep' });
   const keeps = setKeepAfterStop(store, mark, keep !== false, send);
   return { keeps: keeps.map((m) => ({ id: m.id, path: [...m.path] })) };
 }

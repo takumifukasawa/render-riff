@@ -15,6 +15,24 @@ describe('graph.get in the catalogue (F3-6)', () => {
       expect(r.required).toContain(k);
     expect(Object.keys(r.properties)).toContain('postFallback');
   });
+  it('describes the place of a post pass and the files of a pass (AF1)', () => {
+    type S = { properties: Record<string, S>; items: S; required?: string[] };
+    const pass = (m.result as unknown as S).properties['passes']!.items;
+    expect(pass.required).toContain('post');
+    expect(Object.keys(pass.properties['post']!.properties)).toEqual([
+      'point',
+      'priority',
+      'state',
+      'reason',
+    ]);
+    expect(Object.keys(pass.properties['source']!.properties)).toEqual([
+      'shaders',
+      'functions',
+      'files',
+    ]);
+    for (const w of ['post {point, priority, state, reason?}', 'shaders', 'files'])
+      expect(m.summary).toContain(w);
+  });
   it('the text says what the fields mean (rolling mean, no total, Scene never scaled, compute, no polling, refusal)', () => {
     const s = m.summary;
     expect(s).toContain('ROLLING MEAN');

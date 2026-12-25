@@ -17,6 +17,14 @@ export function nameOf(p: unknown): string {
   return name;
 }
 
+/** The keys each op takes. */
+const OP_KEYS: Record<DocOp['op'], readonly string[]> = {
+  set: ['op', 'path', 'value'],
+  insert: ['op', 'path', 'index', 'value'],
+  remove: ['op', 'path'],
+  test: ['op', 'path', 'value'],
+};
+
 /** The ops of an `apply` / `check` call; throws `invalid` + `data.path`. */
 export function parseDocOps(raw: unknown, max: number): DocOp[] {
   if (!Array.isArray(raw) || raw.length === 0) throw bad('ops must be a non-empty array', ['ops']);
@@ -37,6 +45,11 @@ export function parseDocOps(raw: unknown, max: number): DocOp[] {
         i,
         'path',
       ]);
+    // a mistyped key (`at` for `index`) would be another edit
+    const keys = OP_KEYS[kind];
+    const extra = Object.keys(o).find((k) => !keys.includes(k));
+    if (extra !== undefined)
+      throw bad(`${kind} does not take "${extra}" (keys: ${keys.join(', ')})`, ['ops', i, extra]);
     if (kind !== 'remove' && kind !== 'test' && !('value' in o))
       throw bad(`${kind} needs a value`, ['ops', i, 'value']);
     return o as unknown as DocOp;

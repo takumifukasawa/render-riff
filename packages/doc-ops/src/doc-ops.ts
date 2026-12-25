@@ -9,7 +9,8 @@
  *
  * - `set {path, value}` replaces the value at `path` (or creates an object key). `path: []`
  *   replaces the whole document (outside-change takeover only; callers taking ops from users
- *   refuse it). An array item addressed by id must keep that id.
+ *   refuse it). An array item addressed by id must keep that id. A value deep-equal to the one
+ *   there changes nothing: like `test`, it is not in the normalized ops / inverse.
  * - `insert {path, index?, value}` inserts into the array at `path` (default: appended).
  * - `remove {path}` removes an array item or an object key: the only delete.
  * - `test {path, value?}` changes nothing: the batch fails unless the value at `path` is
@@ -154,6 +155,11 @@ export function jsonEqual(a: unknown, b: unknown): boolean {
   return ak.every((k) => hasOwn(bo, k) && jsonEqual(ao[k], bo[k]));
 }
 
+/** `node` has `key` with a value deep-equal to `value`. */
+const holdsEqual = (node: Container, key: string | number, value: unknown): boolean =>
+  (Array.isArray(node) || hasOwn(node, key as string)) &&
+  jsonEqual((node as Obj)[key as string], value);
+
 /** `test {path, value?}`: the document unchanged, or why the precondition fails. */
 function testOne(doc: unknown, op: { path: DocPath; value?: unknown }): Applied {
   let node: unknown = doc;
@@ -242,6 +248,9 @@ function applyOne(doc: unknown, op: DocOp, trusted: boolean): Applied {
     const r = resolveSegment(node, seg, op.op === 'set');
     if ('message' in r) return { path, message: r.message };
     const parentPath = path.slice(0, -1);
+    // the equal value sits there already, so the id rules below hold for it
+    if (op.op === 'set' && !trusted && holdsEqual(node as Container, r.key, value))
+      return { doc, inverse: [], op: null };
     if (Array.isArray(node)) {
       const i = r.key as number;
       const old = node[i];

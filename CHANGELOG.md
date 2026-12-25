@@ -6,6 +6,13 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- API ops (AF1): a key an op does not take (`val` for `value`, `at` for `index`) is refused with `invalid`, a message that names the key and `data.path`, in `scene.apply`, `vfx.*`, `post.*` and `material.*` (`timeline.apply` did so already); before, it was ignored and the op did something else (a `set` with `val` deleted the value). The schema of every scene op says `additionalProperties: false`.
+- API ops (AF1): a `set` to the value already there makes no undo step and keeps redo; the call still answers success, `opCount` does not count it, and the `seq` of `scene.apply` stays when nothing changed. Edits of the panels of timelines, effects, materials and post passes follow the same rule.
+- `console.read` (AF1): line ids go on rising across an editor reload, and a cursor from before one returns every line since the reload with `reloaded: true` (lines between the cursor and the reload are lost); before, new lines were skipped without a word.
+- `scene.keep` (AF1): `keep: false` removes a mark whichever way its path was written (component index or id; marks are listed by id), and is refused outside Play as `keep: true` is.
+- `selection.get` (AF1): entities that are gone are left out.
+- `graph.get` (AF1): each pass has `post` (`{point, priority, state, reason?}` for a pass of `post/`, else null), and the result schema describes it and `source` (`shaders`, `functions`, `files`).
+- Inspector (AF1): two quick presses of an on / off param toggle it twice; before, the second press sent the same value again.
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.

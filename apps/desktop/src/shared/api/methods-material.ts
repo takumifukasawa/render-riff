@@ -9,6 +9,7 @@ import {
   DOC_APPLY_TIMEOUT_MS,
   DOC_LABEL,
   DOC_OPS,
+  OP_COUNT,
   STEP_PROPERTIES,
   STEP_REQUIRED,
   STEP_RESULT,
@@ -209,7 +210,7 @@ export const MATERIAL_API_METHODS: readonly ApiMethodSpec[] = [
     result: {
       type: 'object',
       required: [...STEP_REQUIRED, 'opCount'],
-      properties: { ...STEP_PROPERTIES, opCount: { type: 'integer' } },
+      properties: { ...STEP_PROPERTIES, opCount: OP_COUNT },
     },
     timeoutMs: DOC_APPLY_TIMEOUT_MS,
   },

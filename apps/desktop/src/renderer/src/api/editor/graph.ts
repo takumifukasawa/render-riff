@@ -83,6 +83,7 @@ export function graphGet(
       : null,
     warnings: r.warnings,
     source: rawPass.get(r.name)?.source ?? null,
+    post: rawPass.get(r.name)?.post ?? null,
   }));
   const decl = new Map(json.resources.map((r) => [r.name, r]));
   const resources: ApiGraphResource[] = model.columns.map((c) => {

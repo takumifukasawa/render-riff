@@ -35,8 +35,20 @@ export type ApiGraphPass = {
   error: { phase: string; message: string; count: number } | null;
   /** validateGraph warnings about this pass (e.g. reads before any pass writes it). */
   warnings: string[];
-  /** Built-in shader files / editable functions the pass runs. */
-  source: { shaders?: Array<{ language: string; path: string }>; functions?: string[] } | null;
+  /** Shader files / editable functions the pass runs; `files` = the project files defining it. */
+  source: {
+    shaders?: Array<{ language: string; path: string }>;
+    functions?: string[];
+    files?: string[];
+  } | null;
+  /** A pass of the project's `post/` folder: its place and whether it is in the graph; else null. */
+  post: {
+    point: string;
+    priority: number;
+    state: 'on' | 'off' | 'waiting' | 'failed';
+    /** With `waiting` / `failed`: why. */
+    reason?: string;
+  } | null;
 };
 
 export type ApiGraphResource = {
@@ -110,7 +122,8 @@ export const GRAPH_API_METHODS: readonly ApiMethodSpec[] = [
     traits: { access: 'read' },
     summary:
       "The output's render graph, as the Render Graph panel shows it: {version, view, gpu, panic, postFallback, views, queues, passes, resources, errors, warnings}. " +
-      'passes (graph order; the graph is linear, no reordering): {name, queue, reads, writes, enabled, failed, phases, views: [{view, state, reason, gpuMs}], computeGpuMs, error, warnings, source}. state is ran, not-targeted (pass.views), queue-off, exclude (view exclude list; bypass panic excludes the post passes), off, failed or not-run (not in the last frame); reason says why when it did not run. ' +
+      'passes (graph order; the graph is linear, no reordering): {name, queue, reads, writes, enabled, failed, phases, views: [{view, state, reason, gpuMs}], computeGpuMs, error, warnings, source, post}. state is ran, not-targeted (pass.views), queue-off, exclude (view exclude list; bypass panic excludes the post passes), off, failed or not-run (not in the last frame); reason says why when it did not run. ' +
+      'source (null = not described): {shaders?: [{language, path}] (the shader files the pass runs), functions? (editable functions), files? (the project files that define it, e.g. post/<id>.post.json)}. post (null for a pass that is not of the post/ folder): post {point, priority, state, reason?}: point = where it runs (beforeBloom, afterTonemap, final), lower priority first within a point; state on (in the graph), off (its enabled), waiting (for its shader) or failed, reason with the last two. ' +
       'gpuMs is the 16-frame ROLLING MEAN of "<view>/<pass>" in ms (null when not running there, not measured or no timestamp-query: see gpu.source); computeGpuMs is "compute/<pass>" (once per frame, not part of the per-view time). No total is given: the sum over-counts on TBDR GPUs, so add nothing up. ' +
       'resources: {name, kind, format, size ({scale} of the view render size, {width, height} or {bytes}), mips, usage, scope, external, writers, readers, span {from, to} (pass names: first write .. last read among passes that run; a usage interval, not memory reuse, there is no aliasing), views: [{view, allocated, size, active}]}. Buffers only with includeBuffers. ' +
       'views: {name, ranLastFrame, renderSize, scale, divisor, dynamic (on / off / not-applicable), activeScale?, active? (drawn rect under dynamic resolution), queues, exclude}; the Scene view is never dynamically scaled (dynamic: not-applicable). ' +
@@ -190,6 +203,7 @@ export const GRAPH_API_METHODS: readonly ApiMethodSpec[] = [
               'error',
               'warnings',
               'source',
+              'post',
             ],
             properties: {
               name: { type: 'string' },
@@ -203,7 +217,31 @@ export const GRAPH_API_METHODS: readonly ApiMethodSpec[] = [
               computeGpuMs: { type: ['number', 'null'] },
               error: { type: ['object', 'null'] },
               warnings: STRINGS,
-              source: { type: ['object', 'null'] },
+              source: {
+                type: ['object', 'null'],
+                properties: {
+                  shaders: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: ['language', 'path'],
+                      properties: { language: { type: 'string' }, path: { type: 'string' } },
+                    },
+                  },
+                  functions: STRINGS,
+                  files: STRINGS,
+                },
+              },
+              post: {
+                type: ['object', 'null'],
+                required: ['point', 'priority', 'state'],
+                properties: {
+                  point: { type: 'string' },
+                  priority: { type: 'number' },
+                  state: { enum: ['on', 'off', 'waiting', 'failed'] },
+                  reason: { type: 'string' },
+                },
+              },
             },
           },
         },
