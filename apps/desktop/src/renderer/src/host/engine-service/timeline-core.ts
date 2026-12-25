@@ -186,6 +186,8 @@ export type TimelineDirectorRun = {
   holdMs: number;
   /** CA4 (0037 §3.14): wall clock (ms) of its last evaluation plus `holdMs` (0: never). */
   evalAt: number;
+  /** D4 (0037 §2.5): the editor muted its audio (`timeline-audio.ts` sets it). */
+  muted: boolean;
 };
 
 /** F3: a dropped clock (Stop, Preview off): no evaluation time, the clock kind is the default. */
@@ -217,6 +219,13 @@ export type TimelineCore = {
   preview: boolean;
   /** The enabled directors in scene order; [0] is the main director. */
   directors: TimelineDirectorRun[];
+  /**
+   * TF1 (0037 §2.5): the muted directors that are not in `directors` now (disabled, removed), by
+   * `directorKey`: Mute lasts for the editor session, a director that comes back is still muted.
+   */
+  readonly mutedAway: Set<string>;
+  /** The open scene's name (null: none from the editor yet); another one forgets the mutes. */
+  sceneName: string | null;
   /** A binding or the director list changed: look for fields two directors write (once). */
   conflictsDirty: boolean;
   /** RF1: Play / Preview on since the last evaluating frame (the layer is not applied yet). */
@@ -259,6 +268,8 @@ export function createTimelineCore(
     playing: false,
     preview: false,
     directors: [],
+    mutedAway: new Set(),
+    sceneName: null,
     conflictsDirty: false,
     starting: false,
     seq: null,
@@ -307,6 +318,7 @@ function createDirectorRun(
     audio: NO_TIMELINE_AUDIO,
     holdMs: 0,
     evalAt: 0,
+    muted: false,
   };
 }
 
@@ -353,6 +365,27 @@ function directorTimeline(data: JsonObject | null | undefined): string {
   return typeof t === 'string' ? t : '';
 }
 
+const directorKey = (d: { readonly entity: string; readonly component: string }): string =>
+  `${d.entity}\u0000${d.component}`;
+
+/**
+ * TF1: the editor's scene is `name` now. Another scene than before forgets every Mute (they are
+ * kept by entity and component id, and a copied scene file has the same ids).
+ */
+export function setTimelineCoreScene(core: TimelineCore, name: string): void {
+  const replaced = core.sceneName !== null && core.sceneName !== name;
+  core.sceneName = name;
+  if (!replaced) return;
+  core.mutedAway.clear();
+  for (const d of core.directors) {
+    d.muted = false;
+    if (!d.audio.muted) continue;
+    const audio = { ...d.audio };
+    delete audio.muted;
+    d.audio = audio;
+  }
+}
+
 const runLabel = (d: TimelineDirectorRun): string => `${d.entity}/${d.component}`;
 
 /**
@@ -374,19 +407,24 @@ export function syncTimelineDirectors(core: TimelineCore, scene: Scene): void {
     }
   }
   if (same && i === list.length) return;
-  const prev = new Map(list.map((d) => [`${d.entity}\u0000${d.component}`, d]));
+  const prev = new Map(list.map((d) => [directorKey(d), d]));
   const next: TimelineDirectorRun[] = [];
   const taken = new Set<string>();
   for (const ref of findTimelineDirectors(scene)) {
-    const key = `${ref.entity}\u0000${ref.component}`;
+    const key = directorKey(ref);
     if (taken.has(key)) continue;
     taken.add(key);
-    const run = prev.get(key) ?? createDirectorRun(ref.entity, ref.component, ref.data);
+    let run = prev.get(key);
+    if (!run) {
+      run = createDirectorRun(ref.entity, ref.component, ref.data);
+      run.muted = core.mutedAway.delete(key);
+    }
     run.data = ref.data;
     next.push(run);
   }
   for (const d of list) {
-    if (taken.has(`${d.entity}\u0000${d.component}`)) continue;
+    if (taken.has(directorKey(d))) continue;
+    if (d.muted) core.mutedAway.add(directorKey(d));
     clearTimelineLayer(d.layer);
     // RA1: its clock is gone; added again it starts afresh (a restart ends a liveOverride pause)
     if (core.params) unpauseTimelineParams(core.params, d);
@@ -1063,7 +1101,9 @@ export function setTimelineCoreTransport(
 ): boolean {
   const c = d?.clock;
   if (!d || !c) return false;
-  if (playing && c.ended) {
+  // TF1: also at the end after a paused seek (which clears `ended`)
+  const atEnd = c.ended || (!c.playing && c.wrap !== 'loop' && c.tick >= c.duration);
+  if (playing && atEnd) {
     // play at the end starts over (a restart: it ends a liveOverride pause, TL22)
     if (params) unpauseTimelineParams(params, d);
     seekTimelineClock(c, 0);

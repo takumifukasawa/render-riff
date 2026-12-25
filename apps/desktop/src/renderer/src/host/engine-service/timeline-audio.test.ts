@@ -39,6 +39,7 @@ import {
   type AudioBufferLike,
   type AudioContextLike,
 } from './timeline-audio';
+import { sceneSnapshotTimelineMirror } from './timeline-mirror';
 
 /** CA4 (decision 0037 §3, test plan C2): the audio clock over a fake AudioContext. */
 
@@ -370,6 +371,59 @@ describe('reconciliation (§3.6)', () => {
     expect(t.f.sources.length).toBe(n + 2);
   });
 
+  it('TF1: a volume that is no float32 ramps once, not on every frame', async () => {
+    const t = await playing();
+    t.setTimeline(asset({ file: 'audio/song.wav', volume: 0.8 }), 2);
+    for (let i = 1; i <= 5; i++) t.frame(1.5 + i / 60);
+    const g = t.live()[0]!.gain!;
+    expect(g.gain.value).toBeCloseTo(0.8, 6);
+    expect(g.ramps).toHaveLength(1);
+  });
+
+  it('TF1: Mute stays when the director is disabled and enabled again', async () => {
+    const t = await playing();
+    setTimelineAudioMuted(t.a, t.d, true);
+    t.setScene(scene(director('d', { enabled: false })));
+    t.frame(1.6);
+    expect(t.core.directors).toHaveLength(0);
+    t.setScene(scene(director('d')));
+    t.frame(1.7);
+    await flush(); // no director named the file meanwhile: it is decoded again
+    const d = t.frame(1.8);
+    expect(d).not.toBe(t.d);
+    expect(d.audio.muted).toBe(true);
+    expect(t.live()).toHaveLength(1);
+    expect(t.live()[0]!.gain!.gain.value).toBe(0);
+    // unmuted stays unmuted, too
+    setTimelineAudioMuted(t.a, d, false);
+    t.setScene(scene(director('d', { enabled: false })));
+    t.frame(1.9);
+    t.setScene(scene(director('d')));
+    expect(t.frame(2).audio.muted).toBeUndefined();
+  });
+
+  it('TF1: another scene forgets the mutes; a resync of the same scene keeps them', async () => {
+    const t = await playing();
+    const link = (name: string, seq: number) =>
+      sceneSnapshotTimelineMirror(t.core, { name, seq, source: 'editor' }, { seq });
+    link('main', 1);
+    setTimelineAudioMuted(t.a, t.d, true);
+    link('main', 2);
+    expect(t.frame(1.6).audio.muted).toBe(true);
+    // a copy of the scene file has the same entity and component ids
+    link('copy', 3);
+    expect(t.d.audio.muted).toBeUndefined();
+    expect(t.frame(1.7).audio.muted).toBeUndefined();
+    expect(t.live()[0]!.gain!.gain.value).toBe(1);
+    // also a mute kept for a director that is off when the scene goes
+    setTimelineAudioMuted(t.a, t.d, true);
+    t.setScene(scene(director('d', { enabled: false })));
+    t.frame(1.8);
+    link('main', 4);
+    t.setScene(scene(director('d')));
+    expect(t.frame(1.9).audio.muted).toBeUndefined();
+  });
+
   it('a stopped source fades out over 5 ms', async () => {
     const t = await playing();
     const s = t.live()[0]!;
@@ -413,6 +467,20 @@ describe('loop (§3.7)', () => {
     const d = t.frame(end + 0.1 + 0.02);
     expect(d.clock!.pass).toBe('wrap');
     expect(d.clock!.tick).toBeCloseTo(100, 6);
+  });
+
+  it('TF1: finished sources are dropped as the next period is scheduled', async () => {
+    const t = await playing({
+      scene: loop(),
+      timeline: asset({ file: 'audio/song.wav' }, { duration: 1000 }),
+    });
+    for (let c = t.when; c < t.when + 30; c += 0.1) t.frame(c);
+    expect(t.f.sources.length).toBeGreaterThan(29);
+    expect(t.a.dirs.get(t.d)!.gen!.sources.length).toBeLessThanOrEqual(2);
+    // the ones that still sound are stopped by a pause
+    setTimelineCoreTransport(t.d, false);
+    reconcileTimelineAudio(t.a, t.core);
+    expect(t.live()).toHaveLength(0);
   });
 
   it('a pause inside the look-ahead cancels the scheduled period', async () => {

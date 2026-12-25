@@ -19,7 +19,6 @@
  */
 import type { Entity, SceneRegistry, ScenePath } from '@render-riff/scene';
 import {
-  bindCurve,
   evalCurve,
   localTickAt,
   localWriteTickAt,
@@ -32,6 +31,7 @@ import {
   type TimelineAsset,
   type TimelineKey,
 } from '@render-riff/timeline';
+import { assetCurve } from './curve-view';
 import { newPropertyTrack } from './edit-tracks';
 import { deleteSelectionOps, keyInClipOps } from './gesture-keys';
 import {
@@ -524,7 +524,7 @@ function curveValue(
   const c = curvesOfField(clip, field).find((x) => x.channel === ch);
   if (!c || c.keys.length === 0 || typeof c.keys[0]!.value !== 'number') return null;
   const at = localTickAt(clip, tick - clip.start);
-  const v = evalCurve(bindCurve(c.keys as TimelineKey[], asset.tickResolution), at);
+  const v = evalCurve(assetCurve(asset, c.keys as TimelineKey[]), at);
   return Number.isFinite(v) ? v : null;
 }
 

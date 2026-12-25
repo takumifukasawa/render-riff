@@ -19,7 +19,6 @@
  */
 import type { Entity, SceneRegistry, ScenePath } from '@render-riff/scene';
 import {
-  bindCurve,
   bindClipEase,
   bindEasings,
   clipEaseWeight,
@@ -39,6 +38,7 @@ import {
   type TransformProperty,
 } from '@render-riff/timeline';
 import { animatableProp } from './animatable-props';
+import { assetCurve } from './curve-view';
 import { componentAddresses, newPropertyTrack } from './edit-tracks';
 import { keyInClipOps } from './gesture-keys';
 import {
@@ -503,7 +503,7 @@ export function recordOps(
       continue;
     }
     if (c.keys.length === 0 || typeof c.keys[0]!.value !== 'number') continue;
-    const v = evalCurve(bindCurve(c.keys, start.tickResolution), localTickAt(clip, r0));
+    const v = evalCurve(assetCurve(start, c.keys), localTickAt(clip, r0));
     if (Number.isFinite(v)) keyed.set(c.channel, v);
   }
 

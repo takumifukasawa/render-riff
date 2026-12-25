@@ -199,9 +199,17 @@ export function boundCurveOf(
   return curve;
 }
 
+/**
+ * The bound curve of a key list of `asset`, as the evaluator binds it. Panel code evaluates curves
+ * through this, never through `bindCurve` itself: without the asset's custom easings a
+ * `custom:<name>` ease reads as linear, with no error (TF1).
+ */
+export const assetCurve = (asset: TimelineAsset, keys: readonly TimelineKey[]): BoundCurve =>
+  boundCurveOf(keys, asset.tickResolution, assetEasings(asset));
+
 /** The bound curve of an instance in its asset. */
 export const instanceCurve = (asset: TimelineAsset, inst: CurveInstance): BoundCurve =>
-  boundCurveOf(inst.keys, asset.tickResolution, assetEasings(asset));
+  assetCurve(asset, inst.keys);
 
 // ---- shown set (0033 D2) -----------------------------------------------------------------------
 

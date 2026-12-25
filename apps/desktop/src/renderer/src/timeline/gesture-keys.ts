@@ -253,7 +253,11 @@ export type AddKeyResult =
 const valueKind = (v: KeyValue): string =>
   typeof v === 'object' ? 'binding' : typeof v === 'number' ? 'number' : typeof v;
 
-/** The clip of the track at `tick`: the one containing it, else one ending exactly there. */
+/**
+ * The clip of the track a key at `tick` goes to, one rule for K, Alt+click and Add key here: the
+ * one containing it (half-open, as the evaluation: on a cut the right one), else one ending
+ * exactly there; -1: none.
+ */
 export function clipAt(
   clips: readonly { start: number; duration: number }[],
   tick: number,

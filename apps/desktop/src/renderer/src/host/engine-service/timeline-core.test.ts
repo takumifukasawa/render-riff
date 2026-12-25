@@ -252,6 +252,22 @@ describe('TL08: Play / Stop / Restart / seek (A1-3)', () => {
     expect(stop.x()).toBe(0);
   });
 
+  it.each(['hold', 'stop'])('TF1: Play after a paused seek to the end starts over (%s)', (wrap) => {
+    const t = setup(sceneOf(director('d', { wrap, playOnAwake: false })));
+    t.play(true);
+    t.run();
+    const d = mainTimelineDirector(t.core);
+    seekTimelineCore(t.core, d, 1000);
+    t.run();
+    expect(seconds(t.core)).toBe(1);
+    setTimelineCoreTransport(d, true);
+    t.run();
+    expect(seconds(t.core)).toBe(0);
+    t.run();
+    expect(timelineCoreState(t.core).playing).toBe(true);
+    expect(seconds(t.core)).toBeCloseTo(0.1);
+  });
+
   it('playOnAwake false: Play holds at 0 until the transport plays', () => {
     const t = setup(sceneOf(director('d', { playOnAwake: false })));
     t.play(true);

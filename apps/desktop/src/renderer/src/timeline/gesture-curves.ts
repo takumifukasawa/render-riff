@@ -43,10 +43,11 @@ import {
   keyTickOf,
   type CurveId,
 } from './curve-view';
-import { keyInClipOps, keyMoveOps, type AddKeyResult } from './gesture-keys';
+import { clipAt, keyInClipOps, keyMoveOps, type AddKeyResult } from './gesture-keys';
 import {
   curvePath,
   findClip,
+  findClipTrack,
   keyRefId,
   resolveKeyRef,
   sameKeyRef,
@@ -389,9 +390,9 @@ function shapeKeptInClip(
   curve: CurveId,
   abs: number,
 ): AddKeyResult {
-  const inst = curveInstances(asset, curve).find(
-    (i) => i.clipStart <= abs && abs <= i.clipStart + i.clipDuration,
-  );
+  const clips = findClipTrack(asset, curve.trackId)?.clips ?? [];
+  const clipId = clips[clipAt(clips, abs)]?.id;
+  const inst = curveInstances(asset, curve).find((i) => i.clip.clipId === clipId);
   if (!inst) return { ok: false, reason: 'no-clip', message: 'no clip of the curve at that frame' };
   // LS2b: the clip-local tick a write stores, round(r·speed) half up (wrapped into the loop)
   const rel = localWriteTickAt(inst.time, abs - inst.clipStart);

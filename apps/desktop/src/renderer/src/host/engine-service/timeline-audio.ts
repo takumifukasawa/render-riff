@@ -126,7 +126,8 @@ const LIST_PENDING: LoadEntry = Object.freeze({
 /** The sources of one anchor (one gain: a stop fades them together). */
 type Generation = {
   readonly gain: GainLike;
-  readonly sources: BufferSourceLike[];
+  /** Those that may still sound; `end`: the context time a source is over. */
+  sources: { readonly node: BufferSourceLike; readonly end: number }[];
 };
 
 /** One director's audio. */
@@ -152,7 +153,6 @@ type DirectorAudio = {
   buffer: AudioBufferLike | null;
   gen: Generation | null;
   volume: number;
-  muted: boolean;
   /** The clock was playing after the last step (a resume re-anchors). */
   wasPlaying: boolean;
   /** `now()` when a start began waiting for the decode (-1: not waiting). */
@@ -222,15 +222,12 @@ export function setTimelineAudioMuted(
   d: TimelineDirectorRun,
   muted: boolean,
 ): void {
+  if (d.muted === muted) return;
+  d.muted = muted; // on the run: the core keeps it while the director is away (TF1)
   const st = dirOf(a, d);
-  if (st.muted === muted) return;
-  st.muted = muted;
   applyGain(a, st, d);
   if (d.audio.state !== 'none') setStatus(a, st, d, d.audio.state, d.audio.reason);
 }
-
-export const timelineAudioMuted = (a: TimelineAudio, d: TimelineDirectorRun): boolean =>
-  a.dirs.get(d)?.muted ?? false;
 
 function dirOf(a: TimelineAudio, d: TimelineDirectorRun): DirectorAudio {
   let st = a.dirs.get(d);
@@ -252,7 +249,6 @@ function dirOf(a: TimelineAudio, d: TimelineDirectorRun): DirectorAudio {
       buffer: null,
       gen: null,
       volume: 1,
-      muted: false,
       wasPlaying: false,
       waitSince: -1,
       warned: '',
@@ -355,7 +351,7 @@ function setStatus(
   reason = '',
 ): void {
   const cur = d.audio;
-  const muted = state !== 'none' && st.muted;
+  const muted = state !== 'none' && d.muted;
   if (cur.state === state && (cur.reason ?? '') === reason && (cur.muted ?? false) === muted)
     return;
   d.audio =
@@ -390,14 +386,15 @@ function stopSources(a: TimelineAudio, st: DirectorAudio): void {
   p.linearRampToValueAtTime(0, t + STOP_RAMP);
   for (const s of g.sources) {
     try {
-      s.stop(t + STOP_RAMP);
+      s.node.stop(t + STOP_RAMP);
     } catch {
       // already stopped
     }
   }
 }
 
-const gainOf = (st: DirectorAudio): number => (st.muted ? 0 : st.volume);
+/** The wanted gain as an AudioParam holds it (float32), so it compares equal once it is set. */
+const gainOf = (st: DirectorAudio): number => (st.run.muted ? 0 : Math.fround(st.volume));
 
 const volumeOf = (d: TimelineDirectorRun): number => {
   const v = d.asset?.audio?.volume;
@@ -442,7 +439,7 @@ function startSpan(
   s.connect(g.gain);
   s.start(at, sec);
   if (ctxEnd !== Infinity) s.stop(ctxEnd);
-  g.sources.push(s);
+  g.sources.push({ node: s, end: Math.min(ctxEnd, at + buf.duration - sec) });
 }
 
 /** A new anchor at the clock's tick: the old sources fade, new ones start at `when`. */
@@ -651,6 +648,7 @@ function scheduleLoop(
     anchor(a, ctx, st, d, st.url);
     return;
   }
+  st.gen.sources = st.gen.sources.filter((s) => s.end > cur); // the finished periods
   const period = st.duration / st.res;
   startSpan(ctx, st, st.gen, st.schedEnd, 0, st.schedEnd + period);
   st.schedEnd += period;

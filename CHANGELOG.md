@@ -6,6 +6,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Timeline keys, fix (TF1): a key made by the Inspector's key marker, or by Record on a channel that was not edited, takes the shown value also between two keys with a custom easing; before, it took the value of a straight line and the object jumped.
+- Timeline keys, fix (TF1): with the playhead on the cut between two touching clips, `K`, Alt+click and "Add key here" key the right clip, the one that is shown; before, the key went to the end of the left clip, or nothing happened.
+- Timeline transport, fix (TF1): Play after a paused seek to the end starts from the beginning at once; before, the first Play did nothing.
+- Timeline audio, fixes (TF1): Mute stays when the Timeline Director is turned off and on again (opening another scene forgets it), and a looping timeline no longer keeps every finished period's audio source until it is paused.
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.
