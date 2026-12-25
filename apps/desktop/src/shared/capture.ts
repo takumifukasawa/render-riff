@@ -176,6 +176,7 @@ export type CaptureRequest =
   | { id: number; type: 'play'; file: string; loop: boolean }
   | { id: number; type: 'play-stop' }
   | { id: number; type: 'play-pause'; paused: boolean }
+  | { id: number; type: 'play-loop'; loop: boolean }
   | { id: number; type: 'play-seek'; index: number }
   /** The `render-riff/remote` plugin flag (F5): off = the utility drops remote-control messages. */
   | { id: number; type: 'remote-enable'; enabled: boolean };

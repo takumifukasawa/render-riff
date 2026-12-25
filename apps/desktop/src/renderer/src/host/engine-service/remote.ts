@@ -12,7 +12,7 @@
  * - `remoteOpen true`: build the surface (a new `rev`), send it, start one 10 Hz timer. A layout
  *   that could not be read is a problem line and the surface has the fixed controls only (the phone
  *   does not say "Mac unsupported"). Again while open (the utility re-announces it on a new port):
- *   resend the surface. `remoteOpen false`: the surface and timer are dropped.
+ *   resend the surface with the current values. `remoteOpen false`: the surface and timer are dropped.
  * - Each tick: rebuild when a layout param now resolves to another declaration (script reload,
  *   Restart, the stage-3 view opening / closing), else send the changed values (and the last
  *   input's `seq` once). Nothing changed = nothing sent.
@@ -195,12 +195,23 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
     return false;
   };
 
-  const sendSurface = () => {
-    if (!st.surface) return;
+  const sendSurface = (): boolean => {
+    if (!st.surface) return true;
     const msgs = remoteSurfaceMessages(st.surface);
     st.sendProblems = remoteSurfaceOversize(msgs);
     for (const p of st.sendProblems) warnOnce(`[remote] ${p}`);
-    for (const m of msgs) send({ type: 'remote-send', message: m });
+    let ok = true;
+    for (const m of msgs) ok = send({ type: 'remote-send', message: m }) && ok;
+    return ok;
+  };
+
+  /** The built surface again, with the values as they are now (CF1), not as of its build. */
+  const resendSurface = () => {
+    if (!st.surface || !st.values) return;
+    diffRemoteValues(st.values, st.surface);
+    const { last } = st.values;
+    st.surface.params = st.surface.params.map((p) => ({ ...p, ...last.get(p.id) }));
+    if (!sendSurface()) forgetRemoteValues(st.values, st.surface.params); // the next tick sends them
   };
 
   const layoutOf = (): RemoteLayout => st.layout?.layout ?? EMPTY_LAYOUT;
@@ -273,7 +284,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
       st.counts.stale++;
       if (st.resentFor !== m.rev) {
         st.resentFor = m.rev;
-        sendSurface();
+        resendSurface();
       }
       return;
     }
@@ -410,7 +421,7 @@ export function createRemote(d: RemoteDeps): RemoteFeature {
 
   const start = () => {
     if (st.open) {
-      sendSurface(); // the utility re-announced it (a new port): the device may need it again
+      resendSurface(); // the utility re-announced it (a new port): the device may need it again
       return;
     }
     st.open = true;

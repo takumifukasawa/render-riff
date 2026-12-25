@@ -166,6 +166,8 @@ export interface CaptureApi {
   play(opts: { file: string; loop: boolean }): Promise<PlaybackStatus>;
   stopPlayback(): Promise<PlaybackStatus>;
   pausePlayback(paused: boolean): Promise<PlaybackStatus>;
+  /** Loop the running playback, or let it stop at the end of this pass (nothing plays: no effect). */
+  loopPlayback(loop: boolean): Promise<PlaybackStatus>;
   /** Make `index` the next frame played (paused: emit it now). */
   seekPlayback(index: number): Promise<PlaybackStatus>;
   /** Status pushes (state changes immediately, stats about twice a second). Returns unsubscribe. */

@@ -89,6 +89,8 @@ export const isVfxModuleTarget = (id: string | null): id is string => {
 export const isDeclaredTarget = (id: string | null): id is string =>
   isVfxModuleTarget(id) || (id !== null && isFileParam(id));
 
+const isNumber = (p: DeclaredParam): boolean => p.type === 'float' || p.type === 'int';
+
 /**
  * Why the slot does nothing though the output has its param: MIDI cannot drive it, as a `Value`
  * whose range was removed (null: it can, or the output did not say).
@@ -102,9 +104,15 @@ export function midiTargetDeaf(
   const fix = isFileParam(p.id)
     ? 'give the param "min" and "max" in its shader'
     : "add it in the VFX panel (a Value's range row)";
-  return p.type === 'float' || p.type === 'int'
+  return isNumber(p)
     ? `${id} has no range, and MIDI needs one: ${fix}, or pick another param`
     : `${id} is not a param MIDI can drive: pick another one`;
+}
+
+/** What `midiTargetDeaf` says, short, before the target's name in the slot's row. */
+export function midiDeafWord(id: string | null, declared: readonly DeclaredParam[] | null): string {
+  const p = declared?.find((d) => d.id === id);
+  return p && isNumber(p) ? 'No range' : 'Not a MIDI param';
 }
 
 /**

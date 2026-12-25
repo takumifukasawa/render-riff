@@ -62,9 +62,15 @@ export type MidiInput = {
   initPromise: Promise<void> | null;
   state: MidiState;
   readonly slotListeners: Set<SlotsListener>;
+  readonly resetListeners: Set<SlotsListener>;
   readonly stateListeners: Set<(s: MidiState) => void>;
   readonly messageListeners: Set<MessageListener>;
   onMidiSlots(cb: SlotsListener): () => void;
+  /**
+   * CF1: the slots went back to 0 because the module was turned off, not because a knob moved
+   * (`onMidiSlots` is not called): the listener takes them as they are and moves no param.
+   */
+  onSlotsReset(cb: SlotsListener): () => void;
   getState(): MidiState;
   subscribe(cb: (s: MidiState) => void): () => void;
   startLearn(slot: number): void;
@@ -90,9 +96,14 @@ export function createMidiInput(opts: MidiInputOptions = {}): MidiInput {
     access: null,
     initPromise: null,
     slotListeners: new Set<SlotsListener>(),
+    resetListeners: new Set<SlotsListener>(),
     stateListeners: new Set<(s: MidiState) => void>(),
     messageListeners: new Set<MessageListener>(),
     onMidiSlots: (cb) => onMidiSlotsMidiInput(self, cb),
+    onSlotsReset: (cb) => {
+      self.resetListeners.add(cb);
+      return () => void self.resetListeners.delete(cb);
+    },
     getState: () => getStateMidiInput(self),
     subscribe: (cb) => subscribeMidiInput(self, cb),
     startLearn: (slot) => startLearnMidiInput(self, slot),
@@ -168,6 +179,7 @@ export function disposeMidiInput(self: MidiInput): void {
   if (self.access) self.access.onstatechange = null;
   detachAllMidiInput(self);
   self.slotListeners.clear();
+  self.resetListeners.clear();
   self.stateListeners.clear();
   self.messageListeners.clear();
 }
@@ -200,7 +212,8 @@ function setStateMidiInput(self: MidiInput, patch: Partial<MidiState>): void {
 
 /**
  * Decision 0042 §4: the `render-riff/midi` module off closes the input (no device is read, a
- * virtual message is dropped, the slots go back to 0, status 'disabled'); on opens it again.
+ * virtual message is dropped, the slots go back to 0 without moving a param (`onSlotsReset`),
+ * status 'disabled'); on opens it again.
  */
 export function setEnabledMidiInput(self: MidiInput, on: boolean): void {
   if (on === self.enabled) return;
@@ -215,7 +228,7 @@ export function setEnabledMidiInput(self: MidiInput, on: boolean): void {
   self.access = null;
   self.initPromise = null;
   self.slots.fill(0);
-  for (const cb of self.slotListeners) cb(self.slots);
+  for (const cb of self.resetListeners) cb(self.slots);
   setStateMidiInput(self, { status: 'disabled', devices: [], learning: null });
 }
 

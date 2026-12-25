@@ -35,7 +35,12 @@ import {
   type ParamRegistry,
 } from '@render-riff/params';
 import { DEFAULT_MIDI_TARGETS } from '../midi/targets';
-import { retargetServiceSlots, serviceMidiTargets } from './engine-service/midi-targets';
+import {
+  resetServiceSlots,
+  retargetServiceSlots,
+  serviceMidiTargets,
+  targetsWithReset,
+} from './engine-service/midi-targets';
 import { isPanicMode } from './panic';
 import {
   opsSceneMirror,
@@ -407,6 +412,7 @@ export type MidiSource = Pick<
   MidiInput,
   | 'slots'
   | 'onMidiSlots'
+  | 'onSlotsReset'
   | 'getState'
   | 'subscribe'
   | 'startLearn'
@@ -1204,6 +1210,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   };
   // T411: the output window's own Web MIDI input
   const midiIn = d.midi;
+  const midiResets = new Set<() => void>();
   const midiState = (): MidiStateEvent => {
     const st = midiIn!.getState();
     return {
@@ -1225,6 +1232,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         midiTimer = null;
         emitMidi();
       }, MIDI_STATE_MS);
+    });
+    // CF1: the module was turned off: the mirror is 0, no param moves
+    midiIn.onSlotsReset((slots) => {
+      for (let i = 0; i < MIDI_SLOTS; i++) ctx.midi[i] = slots[i] ?? 0;
+      for (const l of [...midiResets]) l();
     });
     midiIn.subscribe(() => emitMidi());
     setSlots(midiIn.slots);
@@ -1428,7 +1440,12 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           ctx.midiListeners.add(cb);
           return () => void ctx.midiListeners.delete(cb);
         },
-        midiTargets: d.midiTargets,
+        midiTargets:
+          d.midiTargets &&
+          targetsWithReset(d.midiTargets, (cb) => {
+            midiResets.add(cb);
+            return () => void midiResets.delete(cb);
+          }),
         onDiagnostics: emitDiagnostics,
         sceneSettings: () => ctx.sceneSettings,
         // SC02: the stage-3 views render the mirror's entities; SA04: with the scripts' override
@@ -1582,13 +1599,19 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     applyControlSlots(panicBindings, slots);
     pollTriggers('MIDI');
   });
-  // VM1: other targets: no param moves until its slot does, and no trigger fires from it
-  d.midiTargets?.subscribe(() => {
-    if (!retargetServiceSlots(panicBindings, panicTargets(), ctx.midi)) return;
+  const dropTriggerEdges = () => {
     pollParticlesResetTrigger(particlesReset);
     pollSceneRestartTrigger(sceneRestart);
     pollPlayTriggers(playTriggers);
     pollCameraTriggers(cameraTriggers);
+  };
+  // VM1: other targets: no param moves until its slot does, and no trigger fires from it
+  d.midiTargets?.subscribe(() => {
+    if (retargetServiceSlots(panicBindings, panicTargets(), ctx.midi)) dropTriggerEdges();
+  });
+  midiResets.add(() => {
+    resetServiceSlots(panicBindings, ctx.midi);
+    dropTriggerEdges();
   });
 
   /**

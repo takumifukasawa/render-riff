@@ -18,6 +18,7 @@ import { getKeymapPrefsStore, setKeymapPrefs, useKeymapPrefs } from '../midi/key
 import { isFileParam } from '../midi/lane-targets';
 import {
   isDeclaredTarget,
+  midiDeafWord,
   midiCandidates,
   midiTargetDeaf,
   midiTargetMissing,
@@ -109,9 +110,15 @@ function MidiTargetControl({ slot }: { slot: number }) {
   );
   const custom = m.custom[slot] ?? false;
   const missing = midiTargetMissing(m.targets[slot] ?? null, custom, scene, files);
-  const deaf = missing ? null : midiTargetDeaf(target, declared.params?.list ?? null);
+  const list = declared.params?.list ?? null;
+  const deaf = missing ? null : midiTargetDeaf(target, list);
   const nothing = missing ?? deaf;
-  const where = !missing ? 'No MIDI' : isFileParam(target ?? '') ? 'Not in use' : 'Not in scene';
+  // what is wrong, in the row itself; how to repair it is the tooltip, as on the Show deck's faders
+  const where = !missing
+    ? midiDeafWord(target, list)
+    : isFileParam(target ?? '')
+      ? 'Not in use'
+      : 'Not in scene';
   const text = midiTargetText(target, names);
   const change = (c: MidiTargetChange) => void setMidiTarget(getMidiTargetsStore(), slot, c);
   const picker = useMemo(
@@ -148,7 +155,7 @@ function MidiTargetControl({ slot }: { slot: number }) {
         data-missing={nothing !== null || undefined}
         aria-haspopup="listbox"
         aria-expanded={anchor !== null}
-        aria-label={`Slot ${slot + 1} drives ${text}${missing ? ' (not in this scene)' : deaf ? ' (MIDI cannot drive it)' : ''}`}
+        aria-label={`Slot ${slot + 1} drives ${text}${missing ? ' (not in this scene)' : deaf ? ` (${where.toLowerCase()}: MIDI cannot drive it)` : ''}`}
         tip={nothing ? `Drives nothing: ${nothing}` : (target ?? 'Drives nothing: pick a param')}
         onClick={() => (anchor ? close(false) : open())}
       >

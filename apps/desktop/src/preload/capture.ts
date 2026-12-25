@@ -59,6 +59,7 @@ export function createCaptureApi(
     stopPlayback: () => ipc.invoke(CHANNELS.capturePlayStop) as Promise<PlaybackStatus>,
     pausePlayback: (paused) =>
       ipc.invoke(CHANNELS.capturePlayPause, paused) as Promise<PlaybackStatus>,
+    loopPlayback: (loop) => ipc.invoke(CHANNELS.capturePlayLoop, loop) as Promise<PlaybackStatus>,
     seekPlayback: (index) => ipc.invoke(CHANNELS.capturePlaySeek, index) as Promise<PlaybackStatus>,
     onStatus: (cb) => {
       const listener = (_e: IpcRendererEvent, s: CaptureStatus) => cb(s);

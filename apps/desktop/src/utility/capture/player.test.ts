@@ -13,6 +13,7 @@ import {
   stopClipPlayer,
   pauseClipPlayer,
   seekClipPlayer,
+  setLoopClipPlayer,
   isPlayingClipPlayer,
 } from './player';
 import type { ForwardedFrame } from './session';
@@ -252,4 +253,20 @@ describe('ClipPlayer', () => {
     await expect(playClipPlayer(player, 'a.rrclip', false)).rejects.toThrow('nope');
     expect(isPlayingClipPlayer(player)).toBe(false);
   });
+});
+
+it('CF1: the loop of a running clip can be turned off (it ends with this pass) and on', async () => {
+  const r = await rig([0, 0.1]);
+  await playClipPlayer(r.player, 'x', true);
+  await advanceFakeClock(r.clock, 250);
+  expect(statusClipPlayer(r.player)).toMatchObject({ active: true, loops: 1 });
+  setLoopClipPlayer(r.player, false);
+  expect(statusClipPlayer(r.player)).toMatchObject({ active: true, loop: false });
+  await advanceFakeClock(r.clock, 1000);
+  expect(statusClipPlayer(r.player).active).toBe(false);
+  await playClipPlayer(r.player, 'x', false);
+  setLoopClipPlayer(r.player, true);
+  await advanceFakeClock(r.clock, 1000);
+  expect(statusClipPlayer(r.player)).toMatchObject({ active: true, loop: true });
+  await stopClipPlayer(r.player);
 });

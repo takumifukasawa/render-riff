@@ -145,8 +145,11 @@ async function openClipPlayer(
   return statusClipPlayer(self);
 }
 
+/** Loop the running clip, or let it stop at the end of this pass. Nothing plays: no effect. */
 export function setLoopClipPlayer(self: ClipPlayer, loop: boolean): void {
+  if (!self.active || self.loop === loop) return;
   self.loop = loop;
+  self.deps.onChange?.();
 }
 
 export function pauseClipPlayer(self: ClipPlayer, paused: boolean): void {

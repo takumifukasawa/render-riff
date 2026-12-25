@@ -97,6 +97,8 @@ describe('recording + playback (fake sender, real files)', () => {
     await call({ type: 'record-start', maxSeconds: 30 });
     await new Promise((r) => setTimeout(r, 700));
     expect(svc.status().recording?.active).toBe(true);
+    // CF1: the clip being written is not a broken one: it is listed when it is done
+    expect(await call<RecordingInfo[]>({ type: 'recordings-list' })).toEqual([]);
     const st = await call<RecordingStatus>({ type: 'record-stop' });
     expect(st.active).toBe(false);
     expect(st.frames).toBeGreaterThan(8);
@@ -117,6 +119,10 @@ describe('recording + playback (fake sender, real files)', () => {
     expect(svc.status().playback!.loops).toBeGreaterThanOrEqual(1);
     expect(ofPort(port, 'live').length - liveBefore).toBeLessThan(5); // live paused while playing
 
+    expect(await call<PlaybackStatus>({ type: 'play-loop', loop: false })).toMatchObject({
+      active: true,
+      loop: false,
+    });
     await call({ type: 'play-stop' });
     expect(svc.status().playback!.active).toBe(false);
     const n = port.frames.length;

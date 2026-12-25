@@ -10,7 +10,7 @@ import {
   registerParamSet,
 } from '@render-riff/params';
 import { createParticlesResetTrigger, pollParticlesResetTrigger } from '../particles-reset';
-import { retargetServiceSlots, serviceMidiTargets } from './midi-targets';
+import { resetServiceSlots, retargetServiceSlots, serviceMidiTargets } from './midi-targets';
 
 function setup(targets: (string | null)[], slots: number[]) {
   const registry = createParamRegistry();
@@ -28,6 +28,12 @@ function setup(targets: (string | null)[], slots: number[]) {
     panic: () => getParam(panic, 'mode'),
     retarget: (next: (string | null)[]) => {
       if (retargetServiceSlots(b, next, live)) pollParticlesResetTrigger(reset);
+    },
+    /** The MIDI module off: every slot at 0. */
+    off: () => {
+      live.fill(0);
+      resetServiceSlots(b, live);
+      return pollParticlesResetTrigger(reset);
     },
     /** Move a slot: did the reset fire? */
     move: (i: number, v: number) => {
@@ -71,4 +77,15 @@ describe('retargetServiceSlots', () => {
     t.retarget([null, null]);
     expect(t.panic()).toBe('on');
   });
+});
+
+it('CF1: resetServiceSlots: panic stays, a trigger that was held fires on its next press', () => {
+  const t = setup(['panic.mode', 'particles.reset', null], [0, 0, 0]);
+  t.move(0, 1);
+  expect(t.move(1, 1)).toBe(true);
+  expect(t.off()).toBe(false);
+  expect(t.panic()).toBe('on');
+  expect(t.move(2, 0.5)).toBe(false); // a slot on nothing moves: the others are not written
+  expect(t.panic()).toBe('on');
+  expect(t.move(1, 1)).toBe(true);
 });

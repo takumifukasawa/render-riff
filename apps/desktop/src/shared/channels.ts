@@ -31,6 +31,7 @@ export const CHANNELS = {
   capturePlay: 'capture:play',
   capturePlayStop: 'capture:play-stop',
   capturePlayPause: 'capture:play-pause',
+  capturePlayLoop: 'capture:play-loop',
   capturePlaySeek: 'capture:play-seek',
   /** main -> renderer: CaptureStatus. */
   captureStatus: 'capture:status',

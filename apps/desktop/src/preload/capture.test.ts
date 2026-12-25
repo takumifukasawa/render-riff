@@ -63,6 +63,12 @@ describe('capture preload: configure / list', () => {
     expect(f.invoked).toEqual([{ channel: CHANNELS.captureConfigure, args: [settings] }]);
   });
 
+  it('CF1: loopPlayback invokes the play-loop channel', async () => {
+    const f = fakeIpc();
+    await createCaptureApi(f.ipc as never, () => {}).loopPlayback(true);
+    expect(f.invoked).toEqual([{ channel: CHANNELS.capturePlayLoop, args: [true] }]);
+  });
+
   it('list passes includeWifi only when asked', async () => {
     const f = fakeIpc();
     const api = createCaptureApi(f.ipc as never, () => {});
