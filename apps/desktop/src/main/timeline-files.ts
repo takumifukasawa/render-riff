@@ -10,7 +10,7 @@
  * Unchanged files (same size + mtime) are not read again.
  */
 import { randomUUID } from 'node:crypto';
-import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import {
   MAX_TIMELINE_FILE_BYTES,
@@ -31,6 +31,7 @@ import {
   type TimelineFileEntry,
   type TimelineSnapshot,
 } from '../shared/timeline-files';
+import { moveExclusive } from './exclusive-file';
 import { assertRealInside, projectPath } from './project-root';
 import { copyBackupNoLinks } from './safe-backup';
 
@@ -232,11 +233,10 @@ async function writeAtomic(path: string, text: string, exclusive: boolean): Prom
   try {
     const sig = fileSignature(await stat(tmp));
     if (exclusive) {
-      // link fails when `path` exists (no check-then-write race); the temp name goes after
-      await link(tmp, path).catch((e: NodeJS.ErrnoException) => {
+      const how = await moveExclusive(tmp, path).catch((e: NodeJS.ErrnoException) => {
         throw e.code === 'EEXIST' ? new Error(`${basename(path)} already exists`) : e;
       });
-      await rm(tmp, { force: true });
+      if (how === 'copied') return fileSignature(await stat(path)); // a copy has its own mtime
     } else await rename(tmp, path);
     return sig;
   } catch (e) {

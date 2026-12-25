@@ -9,11 +9,8 @@ Entries below use one heading per item (date + title).
 Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, RQ1, MS1), except the first one here.
 - No `requestSingleInstanceLock()`: two running apps can open the same project (Windows: a second double-click; macOS: `open -n`). Since SV1 / MS1 the second save of a scene or effect file is asked about or refused; `ui-layout.json`, last-good and the project state in userData are still written by both.
 - An effect file that became invalid outside is overwritten by the next edit or undo, and no copy is kept (`renderer/src/stage3/vfx/vfx-docs.ts` `editableVfxDoc`). Materials and post passes refuse the edit; timelines keep a `.bad` copy. To repay: refuse while `problems` is not empty.
-- Renaming a `vfx/<id>.vfx.json` in the Project panel does not rewrite its `id` or the scenes that name the effect (`main/project-files-rename.ts`). To repay: rewrite both, or refuse the rename.
 - Undo, then redo, of a scene step made before a rename brings the old file name back (`packages/scene/src/history.ts`); a timeline's rewrite is itself an undo step.
 - A rename during Play is not refused or reported when only the authored scene, not the Play copy, names the file (`renderer/src/scene/scene-edits.ts` `renameFileRefsProblem`).
-- Scene migration ignores a failed backup copy, whatever the error (`main/scene-file.ts`, the `copyFile` with `COPYFILE_EXCL`), and a scene of a newer version is replaced when it is opened (a `.bad` copy is kept).
-- The per-file watcher has no `error` handler and is not armed again (`main/sketch-files.ts`).
 - The undo history of effects, materials and post passes goes with a reload of the output window; the files keep every edit.
 - A trashed function's unsaved draft is dropped when another file is renamed to its name (`renderer/src/editor/functions/sessions.ts`).
 - Quit does not stop Play, so "Keep after Stop" marks are dropped (SV1).
@@ -53,7 +50,6 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - To repay: let the app's own writes in `materials/` and `post/` reach `followFolderFile`.
 
 ## 2026-12-24 Post passes, MIDI and the resting stage-1 view: small open items (G5, VX, S1H)
-- Creating a file through the API uses a hard link (`main/sketch-files.ts`, `main/timeline-files.ts` `writeAtomic`), so it presumably fails on disks without them (exFAT). Not tried.
 - `graph.get` returns point and priority of a post pass and the shader files of a pass, but the method's result schema and summary (`shared/api/methods-graph.ts`) do not describe them, so an AI client does not learn about them.
 - The MIDI panel says "No MIDI" for a param that lost its `range` (`inspector/MidiRows.tsx`); the faders of the Show deck do not.
 - S1H (`host/view-rest.ts`): the first stage-1 frame after the stage-3 view closes allocates its targets again; its cost, and the GPU memory freed while resting, are not measured.

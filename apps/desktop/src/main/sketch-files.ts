@@ -1,19 +1,10 @@
 import { watch, type FSWatcher } from 'node:fs';
-import {
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MAX_CODE_BYTES } from '../shared/ipc-validation';
 import type { SketchReplaceResult } from '../shared/preload-api';
 import type { RenamedItem } from '../shared/project-rename-refs';
+import { moveExclusive } from './exclusive-file';
 import { assertRealInside, projectPath } from './project-root';
 import { textAfterRename } from './rename-queued';
 import {
@@ -80,8 +71,20 @@ const NAME_RE = /^[A-Za-z0-9_-]+$/;
 export const SKETCH_FILE_RE =
   /^[A-Za-z0-9_-]{1,64}\.(glsl|cube|vfx\.json|material\.json|post\.json)$/;
 
+/** `fs.watch` of a folder (tests replace it). */
+export type SketchWatch = (
+  dir: string,
+  onEvent: (event: string, filename: string | null) => void,
+) => Pick<FSWatcher, 'close' | 'on'>;
+
+/** A failed OS watch is opened again after this long (ms), and again each time that fails. */
+export const REARM_MS = 2000;
+
 interface WatchEntry {
-  watcher: FSWatcher;
+  /** Null after an error, until it is opened again. */
+  watcher: ReturnType<SketchWatch> | null;
+  /** The pending reopening. */
+  rearm?: NodeJS.Timeout | undefined;
   listeners: Set<(change: SketchChange) => void>;
   /** The pending check (undefined: none). */
   timer?: NodeJS.Timeout | undefined;
@@ -118,12 +121,15 @@ export type SketchFiles = {
   readonly debounceMs: number;
   /** RQ1: no save runs inside a Rename / Delete of the Project panel. */
   readonly gate: WriteGate;
+  readonly watch: SketchWatch;
+  readonly rearmMs: number;
 };
 
 export function createSketchFiles(
   root: string,
   debounceMs = 100,
   gate: WriteGate = createWriteGate(),
+  opts: { watch?: SketchWatch; rearmMs?: number } = {},
 ): SketchFiles {
   const self: SketchFiles = {
     lastKnown: new Map<string, string>(),
@@ -136,6 +142,8 @@ export function createSketchFiles(
     root,
     debounceMs,
     gate,
+    watch: opts.watch ?? ((dir, onEvent) => watch(dir, onEvent)),
+    rearmMs: opts.rearmMs ?? REARM_MS,
   };
   return self;
 }
@@ -408,8 +416,7 @@ async function writeAtomicSketchFiles(
   try {
     await writeFile(tmp, text, 'utf8');
     if (exclusive) {
-      await link(tmp, target); // fails when `target` exists
-      await rm(tmp, { force: true });
+      await moveExclusive(tmp, target); // fails when `target` exists
     } else await rename(tmp, target);
     return true;
   } catch (e) {
@@ -433,6 +440,38 @@ function scheduleCheckSketchFiles(
   }, self.debounceMs);
 }
 
+/** Open the OS watch of `entry`; throws when the folder cannot be watched. */
+function openWatch(self: SketchFiles, entry: WatchEntry, name: string, file: string): void {
+  const w = self.watch(dirSketchFiles(self, name), (_event, filename) => {
+    if (filename && filename !== file) return;
+    scheduleCheckSketchFiles(self, entry, name, file);
+  });
+  entry.watcher = w;
+  // DA1: without a listener an `error` would end the main process (Windows: the folder was deleted)
+  w.on('error', () => {
+    w.close();
+    if (entry.watcher !== w) return;
+    entry.watcher = null;
+    rearmWatch(self, entry, name, file);
+  });
+}
+
+/** Open it again later, then look for what changed meanwhile. The folder is not made again. */
+function rearmWatch(self: SketchFiles, entry: WatchEntry, name: string, file: string): void {
+  clearTimeout(entry.rearm);
+  entry.rearm = setTimeout(() => {
+    entry.rearm = undefined;
+    try {
+      openWatch(self, entry, name, file);
+    } catch {
+      rearmWatch(self, entry, name, file);
+      return;
+    }
+    for (const f of self.rewatched) f();
+    scheduleCheckSketchFiles(self, entry, name, file);
+  }, self.rearmMs);
+}
+
 /**
  * Watch a sketch file's directory (survives editors that save via rename). One OS watcher per
  * file; every listener is notified. Returns a disposer that removes only this listener. RX1: a new
@@ -449,13 +488,8 @@ export async function watchSketchFiles(
   await mkdir(dir, { recursive: true });
   let entry = self.watchers.get(key);
   if (!entry) {
-    const created: WatchEntry = {
-      listeners: new Set(),
-      watcher: watch(dir, (_event, filename) => {
-        if (filename && filename !== file) return;
-        scheduleCheckSketchFiles(self, created, name, file);
-      }),
-    };
+    const created: WatchEntry = { listeners: new Set(), watcher: null };
+    openWatch(self, created, name, file);
     self.watchers.set(key, created);
     for (const f of self.rewatched) f();
     if (self.lastKnown.has(key)) scheduleCheckSketchFiles(self, created, name, file);
@@ -503,7 +537,9 @@ function unwatchSketchFiles(self: SketchFiles, key: string): void {
   const entry = self.watchers.get(key);
   if (!entry) return;
   clearTimeout(entry.timer);
-  entry.watcher.close();
+  clearTimeout(entry.rearm);
+  entry.watcher?.close();
+  entry.watcher = null;
   self.watchers.delete(key);
   for (const f of self.rewatched) f();
 }

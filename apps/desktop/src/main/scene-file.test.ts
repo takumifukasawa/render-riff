@@ -142,7 +142,6 @@ describe('scene file (SC01)', () => {
   it.each([
     ['corrupt', '{ nope'],
     ['foreign', JSON.stringify({ hello: 1 })],
-    ['newer', JSON.stringify({ kind: 'render-riff.scene', version: 9, scene: cube })],
     [
       'invalid (parent cycle)',
       JSON.stringify({
@@ -259,6 +258,45 @@ describe('scene file (SC01)', () => {
       }
     },
   );
+
+  // DA1: the editor saves a migrated scene over the file at once, so the copy must exist
+  it.runIf(posixNonRoot)('an older file whose copy cannot be made is not saved over', async () => {
+    const path = scenePath(tmp(), 'main');
+    const dir = join(path, '..');
+    mkdirSync(dir, { recursive: true });
+    const v1 = JSON.stringify({ kind: 'render-riff.scene', version: 1, scene: DEFAULT_SCENE_V1 });
+    writeFileSync(path, v1);
+    chmodSync(dir, 0o555);
+    try {
+      const r = await readSceneFile(path, 'main', noLastGood, () => {});
+      expect(r.origin).toBe('unreadable');
+      expect(r.migratedFrom).toBeUndefined();
+      expect(r.problem).toMatch(/version 1.*copy/);
+      expect(r.scene.entities.length).toBeGreaterThan(0); // the migrated scene is shown
+      expect(readFileSync(path, 'utf8')).toBe(v1);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  });
+
+  it.each([
+    ['envelope', { kind: 'render-riff.scene', version: 99, scene: cube }],
+    ['scene', { kind: 'render-riff.scene', version: 3, scene: { ...cube, version: 99 } }],
+  ])('a file of a newer %s version is not saved over', async (_what, file) => {
+    const path = scenePath(tmp(), 'main');
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, JSON.stringify(file));
+    const r = await readSceneFile(
+      path,
+      'main',
+      async () => cube,
+      () => {},
+    );
+    expect(r).toMatchObject({ origin: 'unreadable', scene: cube });
+    expect(r.problem).toMatch(/newer .*version 99.*newer RenderRiff/);
+    expect(readFileSync(path, 'utf8')).toBe(JSON.stringify(file));
+    expect(existsSync(sceneBackupPath(path))).toBe(false);
+  });
 
   it('an oversized file is not read', async () => {
     const path = scenePath(tmp(), 'main');

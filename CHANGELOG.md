@@ -6,6 +6,10 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Renaming an effect file `vfx/<id>.vfx.json` in the Project panel (DA1): the `id` in the file and every scene that names the effect follow; before, the scenes kept the old name and the file no longer loaded. Refused with the reason: a name that does not load, the free particles' `freeParticles.vfx.json`, and a rename while a MIDI slot or a timeline track names a param by the effect (`vfx.<effect>.*`) where no entity has that id: set it to `vfx.<entity id>.*` first.
+- Scene files (DA1): a scene file made by a newer RenderRiff is left as it is: the editor shows a substitute scene with an error and does not save. Before, it was replaced after a `.bad` copy. An older file whose copy `<name>.scene.json.v<n>` cannot be made is not saved over either.
+- Creating a timeline, material, post or effect file on a disk without hard links, such as exFAT (DA1): works now; an existing file is still never replaced.
+- Effect and shader files (DA1): when the system's watch of a folder fails, it is started again after 2 s and edits made meanwhile are taken in; before, the error was not handled.
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.
