@@ -19,6 +19,7 @@
  * Plain data + functions; the DOM part is keymap-attach.ts.
  */
 import defaultJson from './keymap.default.json';
+import { isImeKey } from '../kit/ime-key';
 
 export type MidiKeymapCc = {
   type: 'cc';
@@ -196,6 +197,7 @@ export type KeyEventLike = {
   target: unknown;
   /** An IME composition is in progress (a JP layout's letters belong to the IME). */
   isComposing?: boolean;
+  keyCode?: number;
 };
 
 function isTextTarget(t: unknown): boolean {
@@ -208,14 +210,7 @@ function isTextTarget(t: unknown): boolean {
 
 /** The keymap key of an event, or null when it must not reach the device. */
 export function keymapKeyOf(e: KeyEventLike, enabled: boolean): string | null {
-  if (
-    !enabled ||
-    e.metaKey ||
-    e.ctrlKey ||
-    e.altKey ||
-    e.isComposing === true ||
-    isTextTarget(e.target)
-  )
+  if (!enabled || e.metaKey || e.ctrlKey || e.altKey || isImeKey(e) || isTextTarget(e.target))
     return null;
   return typeof e.key === 'string' && e.key.length > 0 ? e.key.toLowerCase() : null;
 }

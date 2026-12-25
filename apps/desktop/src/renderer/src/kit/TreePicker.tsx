@@ -4,7 +4,7 @@
  * - ARIA combobox: focus stays in the search field; the active row is `aria-activedescendant`.
  *   Up / Down / Home / End move it, Enter runs a leaf or toggles a group, Left / Right expand /
  *   collapse only while the query is empty, Escape clears a query and then closes. Keys are
- *   ignored while an IME composes (tree-picker-model.ts).
+ *   ignored while an IME composes (TextField).
  * - A query turns the tree into a flat list of leaves with their path and the match marked.
  * - The popup has a fixed size (filtering never resizes it) and scrolls; rows are windowed when
  *   there are many; the active row is kept in view. A disabled leaf keeps its place and says why
@@ -167,8 +167,6 @@ export function TreePickerPanel(p: TreePickerPanelProps) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // an IME composition owns every key until it is committed (Enter commits it)
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();

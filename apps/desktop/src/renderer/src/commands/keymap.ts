@@ -38,6 +38,11 @@ export type KeymapEntry = {
    * enabled one, and the scene command is disabled inside the panel.
    */
   scope?: 'timeline' | 'vfx' | 'material';
+  /**
+   * SH2: Ctrl + this key (without Cmd) is a line-editing key: it is left to the command palette
+   * while that has the focus, and on macOS to the code editor (`ctrlKeyIsForPage`).
+   */
+  ctrlForText?: true;
 };
 
 const up = (k: string) => k.toUpperCase();
@@ -170,15 +175,21 @@ export const KEYMAP: readonly KeymapEntry[] = [
   // force reload, plain R is free for the stage-3 view; Mod+Alt+R is in no menu, no CodeMirror
   // keymap and no stage-3 key. Both windows: a show may have the output focused.
   { key: 'Mod+Alt+R', command: 'scene.restart', windows: ['editor', 'output'] },
-  // P404 Play / Stop (play/play-commands.ts; Unity's Cmd/Ctrl+P): Mod+P is in no menu, no
-  // CodeMirror keymap and no stage-3 key (Mod+Shift+P is the Safe panic); Mod+Alt+P = Play
-  // Standalone. Stop = Mod+P again (no key of its own). Both windows, like Restart.
-  { key: 'Mod+P', command: 'play.toggle', windows: ['editor', 'output'] },
+  // P404 Play / Stop (play/play-commands.ts; Unity's Cmd/Ctrl+P): Mod+P is in no menu and
+  // no stage-3 key (Mod+Shift+P is the Safe panic). Ctrl+P is "line up" in the palette and in
+  // CodeMirror's macOS keymap, so it is left to them there (SH2). Mod+Alt+P = Play Standalone. Stop = Mod+P again (no key of its own). Both windows, like Restart.
+  { key: 'Mod+P', command: 'play.toggle', windows: ['editor', 'output'], ctrlForText: true },
   { key: 'Mod+Alt+P', command: 'play.standalone', windows: ['editor', 'output'] },
-  // PJ02 (File menu, decision 0016): Mod+O / Mod+Shift+N are in no CodeMirror keymap and no stage-3
-  // key; the menu items only display them (registerAccelerator: false), this row performs them.
+  // PJ02 (File menu, decision 0016): Mod+O / Mod+Shift+N are no stage-3 keys; the menu
+  // items only display them (registerAccelerator: false), this row performs them. Ctrl+O is "split
+  // line" in CodeMirror's macOS keymap and is left to it there (SH2).
   { key: PROJECT_KEYS.new, command: PROJECT_COMMANDS.new, windows: ['editor'] },
-  { key: PROJECT_KEYS.open, command: PROJECT_COMMANDS.open, windows: ['editor'] },
+  {
+    key: PROJECT_KEYS.open,
+    command: PROJECT_COMMANDS.open,
+    windows: ['editor'],
+    ctrlForText: true,
+  },
   { key: 'Mod+Enter', command: 'editor.apply', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+S', command: 'editor.save', windows: ['editor'], when: 'editorFocus' },
   { key: 'Mod+Shift+D', command: 'captureDebug.toggle', windows: ['editor', 'output'] },

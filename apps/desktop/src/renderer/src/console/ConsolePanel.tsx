@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Button } from '../kit';
 import { isOpenableScript } from '../../../shared/scripts';
 import { openScriptInEditor } from '../scripts/open-script';
+import { FOLLOW_END } from '../shell/view-keeper';
 import {
   clearConsoleLog,
   formatConsoleTime,
@@ -23,11 +24,15 @@ const LEVEL: Record<ConsoleLevel, string> = { info: 'info', warn: 'warn', error:
 export function ConsolePanel() {
   const log = getConsoleLog();
   const lines = useConsoleLines(log);
+  // `data-follow-end` on the list = it follows the newest line; also read by the view keeper, which
+  // puts such a list at its end when the panel is shown again (SH2). Set on the element, not in JSX:
+  // a scroll must not render the panel.
   const list = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  useLayoutEffect(() => list.current?.setAttribute(FOLLOW_END, ''), []);
+  const last = useRef(0); // the offset of the last scroll event
   useLayoutEffect(() => {
     const el = list.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    if (el?.hasAttribute(FOLLOW_END)) el.scrollTop = el.scrollHeight;
   }, [lines]);
   const errors = lines.filter((l) => l.level === 'error').length;
   return (
@@ -55,7 +60,10 @@ export function ConsolePanel() {
         className="min-h-0 flex-1 overflow-auto font-mono"
         onScroll={(e) => {
           const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+          // only a move up ends the following: lines added or a new panel size since the event do not
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 4) el.setAttribute(FOLLOW_END, '');
+          else if (el.scrollTop < last.current) el.removeAttribute(FOLLOW_END);
+          last.current = el.scrollTop;
         }}
       >
         {lines.length === 0 && <div className="text-vj-panel-fg/70 px-2 py-1">No messages</div>}

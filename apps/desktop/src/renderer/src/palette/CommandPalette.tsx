@@ -124,7 +124,6 @@ function PaletteBody() {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
     const n = rows.length;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -155,6 +154,7 @@ function PaletteBody() {
     <div
       className="fixed inset-0 z-[100] flex items-start justify-center px-2 pt-[10vh]"
       data-testid="palette"
+      data-slot="palette"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closePalette();
       }}

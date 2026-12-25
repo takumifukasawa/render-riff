@@ -7,6 +7,7 @@
 import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { trapIndex } from './dialog-model';
+import { isImeKey } from './ime-key';
 
 /**
  * Where dialogs are drawn (default: `document.body`, over the whole window). The design reference
@@ -57,6 +58,7 @@ export function Dialog({ title, children, footer, onClose, size = 'md', testId }
         data-testid={testId}
         className="rr-dialog"
         onKeyDown={(e) => {
+          if (isImeKey(e)) return;
           if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();

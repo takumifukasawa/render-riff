@@ -17,6 +17,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { addEscapeClaim } from './escape-claims';
 import { snapFor } from './NumberField';
 import type { DragEnd } from 'vernia-ui';
+import { stopImeKey } from './ime-key';
 
 export type VectorFieldProps = {
   value: readonly number[];
@@ -78,6 +79,7 @@ export function VectorField(p: VectorFieldProps) {
       ref={root}
       className="rr-vernia rr-vector-field"
       onPointerUp={touched}
+      onKeyDownCapture={stopImeKey}
       onKeyDown={touched}
       onBlur={touched}
     >
