@@ -811,6 +811,7 @@ async function doInitEngine(self: Engine, canvas: HTMLCanvasElement): Promise<vo
     self.dead = true;
     setStatusEngine(self, { state: 'device-lost', reason: l.reason, message: l.message });
   });
+  const { epoch } = self;
   const { context, format } = configureCanvasRenderHost(self.host, canvas);
   const { gpu, lane, render } = await buildGpuStateEngine(
     self,
@@ -822,6 +823,15 @@ async function doInitEngine(self: Engine, canvas: HTMLCanvasElement): Promise<vo
   );
   if (self.dead) {
     if (lane.ok) disposeLaneGpu(lane.value);
+    return;
+  }
+  // The device went during the build: `restoreEngine` installs what the new one has (or did), and
+  // a build that failed on the lost device is no failure of the init.
+  if (self.epoch !== epoch) {
+    if (lane.ok) disposeLaneGpu(lane.value);
+    if (gpu.free) disposeFreeParticlesGpu(gpu.free);
+    gpu.camera.destroy();
+    addGraphPassesEngine(self);
     return;
   }
   if (!lane.ok) {
@@ -953,6 +963,7 @@ async function restoreEngine(self: Engine, device: GPUDevice): Promise<void> {
   self.lost = null;
   self.recovering = false;
   setStatusEngine(self, self.attached ? { state: 'running' } : { state: 'ready' });
+  ensureLoopEngine(self); // the loss came before the first init ended: nothing started it yet
   self.log.log('[engine] restored on the new device');
 }
 

@@ -186,13 +186,33 @@ describe('full fragment pass (T409)', () => {
     expect(drawn()).toBe(true);
     settings.enabled = false; // the volume's switch
     expect(drawn()).toBe(false);
-    device.log.calls.length = 0;
     releaseGraphView(g, 'v');
-    expect(device.log.calls).toContain('destroy fullPass.scene v prev');
     settings.enabled = true;
     expect(drawn()).toBe(true);
     expect(device.log.calls).toContain('createTexture fullPass.scene v prev 256x144 rgba16float');
   });
+
+  it.each([
+    ['switched off', { enabled: false }],
+    ['moved to the other place', { mode: 'post' }],
+  ] as const)(
+    'RA2: %s in an open view: its history goes, of every view, and it starts over',
+    (_name, off) => {
+      const { frame, device, settings } = setup({ enabled: true, mode: 'scene' });
+      frame();
+      frame(undefined, 'other');
+      Object.assign(settings, off);
+      frame();
+      for (const view of ['v', 'other'])
+        for (const t of ['cur', 'prev'])
+          expect(device.log.calls).toContain(`destroy fullPass.scene ${view} ${t}`);
+      Object.assign(settings, { enabled: true, mode: 'scene' });
+      frame();
+      expect(device.log.calls).toContain('createTexture fullPass.scene v prev 256x144 rgba16float');
+      frame(); // on: the history goes on
+      expect(device.log.calls.some((c) => c.includes('Texture fullPass'))).toBe(false);
+    },
+  );
 });
 
 function frameUniform(device: ReturnType<typeof fakeDevice>): Float32Array {

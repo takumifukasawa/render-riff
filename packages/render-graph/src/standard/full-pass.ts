@@ -18,8 +18,9 @@
  * step of the active size keeps the history: last frame's part is resampled into the new one.
  *
  * Per view the pass owns two textures: `cur` (the shader's output) and `prev` (its guarded copy
- * from the last frame: `rrPrevTex` next frame; ping-pong in effect). They go with the view when it
- * is removed or rests (`releaseView`); its next frame starts without a history. The guard (`finite3`, NaN /
+ * from the last frame: `rrPrevTex` next frame; ping-pong in effect). They go when the view
+ * is removed or rests (`releaseView`) and, in every view, when the pass is switched off or moves to
+ * the other place; the next frame that draws starts without a history. The guard (`finite3`, NaN /
  * Inf -> 0, clamp) sits between the shader and everything that reads it, so a NaN never feeds
  * back. No pipeline yet or the pass disabled = nothing is recorded; after a failed edit the last
  * good pipeline keeps drawing. Capture RGB / depth are 1x1 zero textures unless `capture()` gives
@@ -92,11 +93,19 @@ export interface FullPassOptions {
   capture?: () => { rgb: GPUTextureView; depth: GPUTextureView } | null;
 }
 
+/** One of a view's two textures, with the bind groups that read it (made on first use). */
+type Side = {
+  texture: GPUTexture;
+  view: GPUTextureView;
+  /** By the sizes uniform they bind: `size` / `resize`. */
+  groups: { size: GPUBindGroup | null; resize: GPUBindGroup | null };
+};
+
 interface ViewState {
   width: number;
   height: number;
-  cur: GPUTexture;
-  prev: GPUTexture;
+  cur: Side;
+  prev: Side;
   frame: GPUBuffer;
   size: GPUBuffer;
   /** T419R2: sizes of the history resample (a dynamic-resolution step). */
@@ -115,13 +124,14 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     views: new Map<string, ViewState>(),
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
     sizeData: new Float32Array(4),
+    params: new Float64Array(FRAGMENT_PARAMS),
   };
   const dropView = (view: string) => {
     const v = s.views.get(view);
     if (!v) return;
     s.views.delete(view);
-    v.cur.destroy();
-    v.prev.destroy();
+    v.cur.texture.destroy();
+    v.prev.texture.destroy();
     v.frame.destroy();
     v.size.destroy();
     v.resize.destroy();
@@ -182,18 +192,20 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     const have = s.views.get(view);
     if (have && have.width === w && have.height === h) return have;
     dropView(view);
-    const tex = (label: string) =>
-      device.createTexture({
+    const side = (label: string): Side => {
+      const texture = device.createTexture({
         label: `${o.name} ${view} ${label}`,
         size: { width: w, height: h },
         format: 'rgba16float',
         usage: TARGET_USAGE,
       });
+      return { texture, view: texture.createView(), groups: { size: null, resize: null } };
+    };
     const next: ViewState = {
       width: w,
       height: h,
-      cur: tex('cur'),
-      prev: tex('prev'),
+      cur: side('cur'),
+      prev: side('prev'),
       frame: device.createBuffer({
         label: `${o.name} ${view} frame`,
         size: FRAME_FLOAT_COUNT * 4,
@@ -214,16 +226,16 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     s.views.set(view, next);
     return next;
   };
-  const blitGroup = (device: GPUDevice, tex: GPUTexture, size: GPUBuffer) =>
-    device.createBindGroup({
+  const blitGroup = (device: GPUDevice, v: ViewState, from: Side, sizes: 'size' | 'resize') =>
+    (from.groups[sizes] ??= device.createBindGroup({
       label: o.name,
       layout: layout(device),
       entries: [
-        { binding: 0, resource: tex.createView() },
+        { binding: 0, resource: from.view },
         { binding: 1, resource: fragmentShared(device).sampler },
-        { binding: 2, resource: { buffer: size } },
+        { binding: 2, resource: { buffer: v[sizes] } },
       ],
-    });
+    }));
   const writeSizes = (device: GPUDevice, buf: GPUBuffer, dst: Size, src: Size) => {
     s.sizeData[0] = dst.width;
     s.sizeData[1] = dst.height;
@@ -261,6 +273,9 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
     prepareFrame(_frame, device) {
       if (s.device !== device) reset(device);
       o.slot.swap();
+      // off (or in the other place): no picture of before may fade in when it is on again
+      const st = o.settings();
+      if (!st.enabled || st.mode !== o.mode) dropViews();
     },
     encode(encoder, ctx) {
       const st = o.settings();
@@ -284,8 +299,8 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         fullScreen(
           encoder,
           pipeline(device, 'fsBlit', false),
-          blitGroup(device, v.prev, v.resize),
-          v.cur.createView(),
+          blitGroup(device, v, v.prev, 'resize'),
+          v.cur.view,
           'clear',
           `${o.name} resample`,
           shader,
@@ -294,8 +309,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       }
       v.last = shader;
 
-      const params = new Array<number>(FRAGMENT_PARAMS).fill(0);
-      for (let i = 0; i < FULL_PASS_PARAMS; i++) params[i] = st.params[i] ?? 0;
+      for (let i = 0; i < FULL_PASS_PARAMS; i++) s.params[i] = st.params[i] ?? 0;
       device.queue.writeBuffer(
         v.frame,
         0,
@@ -305,7 +319,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
           time: ctx.frame.time,
           dt: ctx.frame.dt,
           timeline: timelineClockOf(ctx.frame),
-          params,
+          params: s.params,
           sceneActive: full ? null : active,
           ...(o.inputs ? { inputs: o.inputs } : {}),
         }) as Float32Array<ArrayBuffer>,
@@ -320,18 +334,18 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
         pipeline: pipe,
         frame: v.frame,
         scene: target.mip(0),
-        prev: v.prev.createView(),
+        prev: v.prev.view,
         capture: cap?.rgb ?? null,
         depth: cap?.depth ?? null,
-        target: v.cur.createView(),
+        target: v.cur.view,
         viewport: shader,
       });
       // 2. guard (NaN / Inf -> finite) into `prev`: next frame's feedback and the composite input
       fullScreen(
         encoder,
         pipeline(device, 'fsGuard', false),
-        blitGroup(device, v.cur, v.size),
-        v.prev.createView(),
+        blitGroup(device, v, v.cur, 'size'),
+        v.prev.view,
         'clear',
         `${o.name} guard`,
         shader,
@@ -342,7 +356,7 @@ export function createFullPass<V = unknown>(o: FullPassOptions): GraphPass<V> {
       fullScreen(
         encoder,
         pipeline(device, 'fsBlit', add),
-        blitGroup(device, v.prev, v.size),
+        blitGroup(device, v, v.prev, 'size'),
         target.mip(0),
         add ? 'load' : 'clear',
         `${o.name} composite`,

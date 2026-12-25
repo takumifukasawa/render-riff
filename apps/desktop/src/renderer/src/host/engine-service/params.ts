@@ -90,6 +90,7 @@ export function createParams(ctx: EngineContext, deps: ParamsDeps): ParamsFeatur
 
   const setLut = (path: string) =>
     loadGradeLut(deps.host, deps.sketch, path).then((status) => {
+      if (!status) return; // a newer request answers
       ctx.lut = status;
       if (status.error) console.warn(`[post] grade.lut: ${status.error}`);
     });

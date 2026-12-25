@@ -314,6 +314,42 @@ describe('Engine (G2c: the freeParticles lane)', () => {
     expect(getStatsEngine(engine).computeRevision).toBe(1);
   });
 
+  it.each(['after', 'before', 'failed'] as const)(
+    'RA2: a loss during the first init: nothing of the lost device is installed (its build ended %s the restore)',
+    async (when) => {
+      const { g, f, engine, live } = setup();
+      let end!: () => void;
+      const old = new Promise<void>((r) => (end = r));
+      const build = g.device.createComputePipelineAsync.getMockImplementation()!;
+      g.device.createComputePipelineAsync.mockImplementation(async (d) => {
+        await old;
+        if (when === 'failed') throw new Error('device lost');
+        return build(d);
+      });
+      const init = initEngine(engine, g.canvas);
+      startEngine(engine);
+      await flush();
+      g.lose();
+      if (when === 'before') end();
+      await flush();
+      await flush();
+      end();
+      await init;
+      await flush();
+      expect(g.devices).toHaveLength(2);
+      expect(live()!.device).toBe(g.devices[1]);
+      expect(engine.gpu!.device).toBe(g.devices[1]);
+      expect(getStatusEngine(engine).state).toBe('running');
+      f.tick();
+      expect(g.draws).toContain(1_000_000);
+      expect(g.device.queue.submit).not.toHaveBeenCalled();
+      const applying = applyComputeEngine(engine, lane(live()!.shaders.post), 1);
+      await flush();
+      f.tick();
+      expect((await applying).status).toBe('applied');
+    },
+  );
+
   it('R416: counts re-seed readbacks that grew (one warn) and resets the live lane', async () => {
     const { g, f, engine, live, log } = setup();
     await initEngine(engine, g.canvas);

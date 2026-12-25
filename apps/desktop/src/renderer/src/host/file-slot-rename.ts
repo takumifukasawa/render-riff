@@ -55,7 +55,13 @@ export async function renameFileSlot(
       const run = d.apply(to, text);
       const slot = slots.slots.get(next);
       if (slot) slot.moved = true;
-      if ((await run)?.status === 'applied') d.applied.set(to, text);
+      const status = (await run)?.status;
+      if (status === 'applied' || status === 'host-error') d.applied.set(to, text);
+      // the compiler was down: built from `applied` once it is back, as after a device loss
+      if (status === 'host-error' && slot) {
+        slot.restore = 'wanted';
+        slot.ofLastGood = true;
+      }
       return true;
     } catch (e) {
       // no slot is free: the file is read when there is one

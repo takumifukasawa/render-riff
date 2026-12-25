@@ -6,6 +6,8 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Rendering, fixes (RA2): a full fragment pass that reads the previous frame starts without a history when it is switched on again, also by a change between scenes with the pass on and off; before, the old picture could fade back in. Of two grade LUTs chosen quickly one after the other, the last one stays, whichever file loads first. A game monitor window whose canvas fails no longer stops the Game view (one error in the log). A GPU device loss while the app starts no longer leaves the stage-1 particles on the lost device.
+- Shader files, fixes (RA2): renaming a GLSL file while the shader compiler is down keeps its applied text, which runs under the new name once the compiler is back. A missing GLSL file of a material or post pass that is named again and again is looked for at most once per second.
 - File > Open Recent, fix: Clear Recent right after Remove Missing Projects no longer brings the old entries back into the menu.
 - Material screen, fix (MT1): a value dragged again before the save of its first drag is done stays the dragged one on the meshes; before, they showed the first drag's value until the next move or the release. An edit of the file outside the app still counts at once while the value is not being dragged.
 - Timeline, colour channels (MT1): the channels of a param a shader declares with `"ui": "color"` read r g b also for post passes and for loaded materials no mesh uses (they read x y z). Labels only: timeline files keep their channel numbers and ids.
