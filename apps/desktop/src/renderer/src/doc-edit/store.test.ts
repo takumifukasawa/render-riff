@@ -9,6 +9,7 @@ import {
   connectDocEdit,
   createDocEditStore,
   endDocDrag,
+  idleDocEdit,
   moveDocDrag,
   openDocEdit,
   shownDocValue,
@@ -144,6 +145,24 @@ async function ready() {
   t.gets.length = 0;
   return t;
 }
+
+describe('idleDocEdit (M4R)', () => {
+  it('waits for the edits on their way, also those of a document no longer shown', async () => {
+    const t = await ready();
+    await idleDocEdit(t.s);
+    void applyDocEdit(t.s, edit('rough', 0.6));
+    void applyDocEdit(t.s, edit('tint', [0, 1, 0]));
+    openDocEdit(t.s, 'b');
+    let idle = false;
+    void idleDocEdit(t.s).then(() => (idle = true));
+    await tick();
+    await t.answer(0);
+    expect(idle).toBe(false);
+    await t.answer(1);
+    expect(idle).toBe(true);
+    t.off();
+  });
+});
 
 describe('document edit store: the copy (M3b)', () => {
   it('an outside edit reaches the shown copy; one of another document asks nothing', async () => {

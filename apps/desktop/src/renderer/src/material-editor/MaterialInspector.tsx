@@ -6,11 +6,13 @@
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { MATERIALS_DIR, MAX_MATERIAL_FILES, meshesOfMaterial } from '@render-riff/scene';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
+import { materialPath } from '../../../shared/project-material-refs';
 import { subscribeDocEdit, type DocEditState } from '../doc-edit/store';
 import type { MaterialsReport } from '../host/protocol/material-report';
 import { Note, Readout, Row } from '../inspector/controls';
 import { getInspectorStore, isSectionOpen, useInspectorState } from '../inspector/inspector-state';
 import { Button, Section, Tooltip } from '../kit';
+import { OpenDocButton } from '../scripts/OpenDocButton';
 import { useMaterialsReport } from '../scene/editor-materials';
 import { useEditorScene } from '../scene/use-editor-scene';
 import { StartOutputButton } from '../ui/StartOutputButton';
@@ -118,6 +120,7 @@ function Problems({ st }: { st: DocEditState<MaterialGetResult> }) {
           ))}
         </Note>
       )}
+      {st.status === 'bad' && st.name !== null && <OpenDocButton file={materialPath(st.name)} />}
     </>
   );
 }

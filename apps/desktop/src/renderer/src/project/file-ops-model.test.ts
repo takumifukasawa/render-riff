@@ -16,6 +16,7 @@ import {
   sceneFileRefs,
   goneFunctionFiles,
   mergeFileRefs,
+  nameStemLength,
   type MenuTarget,
 } from './file-ops-model';
 import { RECORDINGS_FOLDER, type ProjectItem } from './project-model';
@@ -33,16 +34,17 @@ const enabled = (t: MenuTarget) =>
   Object.fromEntries(fileMenuEntries(t, ctx).map((e) => [e.action, e.enabled]));
 
 describe('fileMenuEntries (PB02)', () => {
-  it('an ordinary file: everything applies (New Scene only in scenes/); New goes next to it', () => {
+  it('an ordinary file: everything applies (New Scene / New Material only in their folders); New goes next to it', () => {
     const t: MenuTarget = { kind: 'item', item: item({ path: 'sdf/sphere.glsl', kind: 'sdf' }) };
-    const { 'new-scene': newScene, ...rest } = enabled(t);
+    const { 'new-scene': newScene, 'new-material': newMaterial, ...rest } = enabled(t);
     expect(Object.values(rest).every(Boolean)).toBe(true);
-    expect(newScene).toBe(false);
+    expect([newScene, newMaterial]).toEqual([false, false]);
     expect(newItemFolder(t)).toBe('sdf');
     expect(editablePath(t)).toBe('sdf/sphere.glsl');
     expect(fileMenuEntries(t, ctx).map((e) => e.label)).toEqual([
       'New Folder',
       'New Shader',
+      'New Material',
       'New Scene',
       'Place in Scene',
       'Rename',
@@ -85,6 +87,7 @@ describe('fileMenuEntries (PB02)', () => {
     expect(enabled(t)).toEqual({
       'new-folder': false,
       'new-shader': false,
+      'new-material': false,
       'new-scene': false,
       place: false,
       rename: false,
@@ -151,6 +154,21 @@ describe('PF03: New Scene (F8) and Place in Scene (F7) in the context menu', () 
     expect(entry({ kind: 'folder', folder: 'scenes/old', from: 'tree' }, 'new-scene').enabled).toBe(
       false,
     );
+  });
+  it('M4R: New Material applies in materials/ only; its file is renamed without the ending', () => {
+    for (const t of [
+      { kind: 'folder', folder: 'materials', from: 'tree' },
+      { kind: 'folder', folder: 'materials', from: 'contents' },
+      { kind: 'item', item: item({ path: 'materials/a.glsl', kind: 'shader' }) },
+      { kind: 'item', item: item({ path: 'materials', kind: 'dir' }) },
+    ] satisfies MenuTarget[])
+      expect(entry(t, 'new-material').enabled, JSON.stringify(t)).toBe(true);
+    const e = entry({ kind: 'folder', folder: 'post', from: 'contents' }, 'new-material');
+    expect(e).toMatchObject({ enabled: false, reason: expect.stringMatching(/materials\//) });
+    const stem = (name: string) => name.slice(0, nameStemLength(name));
+    expect(['a.material.json', 'b.post.json', 'c.glsl', 'folder', '.env'].map(stem)).toEqual([
+      ...['a', 'b', 'c', 'folder', '.env'],
+    ]);
   });
   it('Place in Scene: an SDF map or a loadable LUT; anything else says why', () => {
     expect(
@@ -262,6 +280,34 @@ describe('references (Q124: a Rename rewrites them, PB06)', () => {
     expect(bad.problems.join('\n')).toMatch(
       /open scene was not updated.*\n.*scenes\/c\.scene\.json was not updated \(EACCES\).*\n.*scene "other".*\n.*function file map.*\n.*Not every scene could be checked/,
     );
+  });
+
+  it('M4R: remote.json: its params count as references; one that could not be read is named', () => {
+    const outcome = (remote: { ids: string[]; problem: string | null }) =>
+      renameOutcome({
+        from: 'post/a.post.json',
+        to: 'post/b.post.json',
+        openCount: 0,
+        openProblem: null,
+        refs: {
+          updated: [],
+          openReferrers: [],
+          failed: [],
+          notChecked: null,
+          functionFiles: { moved: [], problem: null },
+          remote,
+        },
+        sceneName: 'main',
+      });
+    expect(outcome({ ids: ['post.a.mix', 'post.a.enabled'], problem: null })).toEqual({
+      status: 'Renamed post/a.post.json to post/b.post.json: 2 references updated (remote.json)',
+      problems: [],
+    });
+    const bad = outcome({ ids: [], problem: 'not JSON' });
+    expect(bad.status).toBe('Renamed post/a.post.json to post/b.post.json');
+    expect(bad.problems).toEqual([
+      expect.stringMatching(/^remote\.json was not checked \(not JSON\)/),
+    ]);
   });
 
   it('asks before deleting a folder, several items or a referenced file; not a lone unused file', () => {

@@ -7,6 +7,7 @@ import {
   parseRemoteLayout,
   serializeRemoteLayout,
   withPreset,
+  withRenamedRemoteParams,
   withoutPreset,
   type RemoteLayout,
 } from './layout';
@@ -98,6 +99,20 @@ describe('defaultRemoteLayout', () => {
       { type: 'button', param: 'particles.reset' },
     ]);
     expect(l.presets).toEqual([]);
+  });
+});
+
+describe('withRenamedRemoteParams (M4R)', () => {
+  it('a preset with values for both names keeps the renamed one; other ids stay', () => {
+    const values = { 'post.b.mix': 1, 'post.ab.mix': 2, 'post.a.mix': 3 };
+    const r = withRenamedRemoteParams(
+      { pages: [], presets: [{ name: 'S', values }] },
+      { from: 'post.a.', to: 'post.b.' },
+    );
+    expect(r).toEqual({
+      json: { pages: [], presets: [{ name: 'S', values: { 'post.ab.mix': 2, 'post.b.mix': 3 } }] },
+      ids: ['post.a.mix'],
+    });
   });
 });
 

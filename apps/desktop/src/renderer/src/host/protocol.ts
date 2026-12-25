@@ -53,6 +53,7 @@ import type {
   MaterialGetResult,
   MaterialListResult,
 } from '../../../shared/api/methods-material';
+import type { PostGetResult } from '../../../shared/api/methods-post';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { EngineStatus } from '../engine/status';
 import type { ApplySample } from '../live/apply-metrics';
@@ -165,6 +166,10 @@ export type DocCallApis = {
     undo: { params: { name: string }; result: DocStepResult };
     redo: { params: { name: string }; result: DocStepResult };
     check: { params: { name: string; ops?: DocOp[]; glsl?: string }; result: DocCheckResult };
+  };
+  /** M4R: what the editor asks about a post pass file (it edits none). */
+  post: {
+    get: { params: { name: string }; result: PostGetResult };
   };
 };
 export type DocApi = keyof DocCallApis;
@@ -429,6 +434,12 @@ export interface EngineRequests {
    * or an SDF map the scene still names by `from`.
    */
   'function.rename': { req: { from: string; to: string }; res: { moved: boolean } };
+  /**
+   * M4R: a file `materials/<id>.material.json` or `post/<id>.post.json` was renamed in the Project
+   * panel (project paths): its undo steps and its live values that are not saved go on under the new
+   * name (host/doc-rename.ts). Another file: nothing.
+   */
+  'doc.rename': { req: { from: string; to: string }; res: { steps: boolean } };
   /**
    * F6-3: the shader table of what the output runs now (key -> WGSL, from the compiles it sent)
    * and the problems that keep it from being exported (a failed latest compile, a function file

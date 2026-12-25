@@ -16,6 +16,7 @@ import {
   liveParamValue,
   registerParamSet,
   reschemaParamSet,
+  resetParams,
   sameValue,
   setParamAny,
   type ParamRegistry,
@@ -71,20 +72,53 @@ function noteFileParamSets(h: FileParamHost): void {
 /** `material.<id>.*` / `post.<id>.*`: the value lives in a set of `FileParamSets`, nowhere else. */
 export const isFileParamId = (id: string): boolean => /^(material|post)\./.test(id);
 
+/** M4R: the values of `set` that are not the file's, by param id (of a held one: under the hold). */
+export function movedValues(set: ParamSet): Map<string, ParamValue> {
+  const out = new Map<string, ParamValue>();
+  for (const d of set.schema.params) {
+    const v = liveParamValue(set, d.id);
+    const file = coerce(d, d.default); // as the set took it
+    if (!file.ok || !sameValue(v, file.value)) out.set(d.id, v);
+  }
+  return out;
+}
+
+/**
+ * M4R: the file of the params `<from>.*` is that of `<to>.*` now: the moved `values`, and those still
+ * waiting in `saved` for their params, wait there under the new ids. `set` (the params `<to>.*`, null:
+ * not there yet) takes those it has.
+ */
+export function moveFileValues(
+  saved: Map<string, ParamValue>,
+  from: string,
+  to: string,
+  values: ReadonlyMap<string, ParamValue>,
+  set: ParamSet | null,
+): void {
+  const waiting = [...saved].filter(([id]) => id.startsWith(`${from}.`));
+  for (const id of [...saved.keys()])
+    if (id.startsWith(`${from}.`) || id.startsWith(`${to}.`)) saved.delete(id);
+  for (const [id, v] of waiting) saved.set(to + id.slice(from.length), v);
+  for (const [param, v] of values) saved.set(`${to}.${param}`, v);
+  if (!set) return;
+  resetParams(set); // what a file of that name had before
+  for (const p of set.schema.params) resumeFileParam(saved, set, `${to}.${p.id}`);
+}
+
 /**
  * The live values of the files' params, into `into` (what a session saves). A value that is the
  * file's is none: saved, it would hide what the file says by the time it is read again. Of a held
  * param that is the value under the hold.
  */
 export function liveFileValues(h: FileParamHost, into: Record<string, unknown>): void {
-  for (const set of h.files.sets)
+  for (const set of h.files.sets) {
+    const moved = movedValues(set);
     for (const d of set.schema.params) {
       const id = `${set.id}.${d.id}`;
-      const v = liveParamValue(set, d.id);
-      const file = coerce(d, d.default); // as the set took it
-      if (file.ok && sameValue(v, file.value)) delete into[id];
-      else into[id] = v;
+      if (moved.has(d.id)) into[id] = moved.get(d.id)!;
+      else delete into[id];
     }
+  }
 }
 
 /** Keep the files' sets registered in `into`, now and later. Returns the end of it. */

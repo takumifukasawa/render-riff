@@ -3,6 +3,8 @@
  * the editor's test hooks, build flag only). Edits go through the same store functions the UI
  * uses, so they reach the output window and the autosave like a user's edit.
  */
+import { entityItems } from '../hierarchy/hierarchy-state';
+import { getAppSelection, setSelection } from '../selection/selection';
 import type { SceneTestHook } from '../live/test-hooks';
 import { flushSceneAutosave } from './scene-autosave';
 import { getEditorScene } from './scene-boot';
@@ -48,6 +50,7 @@ export function editorSceneTestHook(): SceneTestHook {
       const a = need().autosave;
       if (a) await flushSceneAutosave(a);
     },
+    select: (ids) => setSelection(getAppSelection(), entityItems(ids)),
     open: (relPath) => openScene(relPath),
   };
 }

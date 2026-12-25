@@ -21,6 +21,8 @@ export type ActivateDeps = {
   showFunction: (id: string) => void;
   /** M3c: show the material in the Inspector. */
   showMaterial: (id: string) => void;
+  /** M4R: show the post pass file in the Inspector. */
+  showPost: (id: string) => void;
   /** null = applied, 'same' = the volume already uses it (nothing done), else why not. */
   applyLut: (path: string) => null | 'same' | { reason: string };
   openScene: (path: string) => Promise<OpenResult>;
@@ -52,6 +54,7 @@ export async function activateProjectItem(
   if (a.kind === 'open-folder') return d.openFolder(a.path);
   if (a.kind === 'select-function') return d.showFunction(a.id);
   if (a.kind === 'select-material') return d.showMaterial(a.id);
+  if (a.kind === 'select-post') return d.showPost(a.id);
   if (a.kind === 'load-lut') {
     const r = d.applyLut(a.path);
     if (r === null) d.error(null);

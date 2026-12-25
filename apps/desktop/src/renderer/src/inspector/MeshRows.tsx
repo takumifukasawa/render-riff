@@ -13,7 +13,8 @@
  * M2b-3: `MeshMaterialRow` chooses the material: the files of `materials/` the output lists, or
  * Default (the mesh names none). M3c: Edit shows that material in the Inspector.
  */
-import { useRef, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   DEFAULT_MATERIAL_ID,
   MAX_EMISSIVE_INTENSITY,
@@ -27,6 +28,7 @@ import {
 } from '@render-riff/scene';
 import { beginFieldDrag, fieldEditRecords, setFieldValue, useFieldDrag } from '../edit/field-edit';
 import { Button, Select, type SelectOption } from '../kit';
+import { freeMaterialName } from '../material-editor/new-material';
 import { cannotEditMaterial } from '../material-editor/open-material';
 import { appSceneRegistry } from '../scene/app-registry';
 import { useMaterialsReport } from '../scene/editor-materials';
@@ -48,6 +50,7 @@ import {
   type EntityRowRender,
   type FieldTarget,
 } from './EntityRows';
+import { NewMaterialField } from './NewMaterialField';
 import {
   clearMeshValueEdit,
   EMISSIVE_INTENSITY_TIP,
@@ -405,9 +408,18 @@ export function meshRowTip(ctx: EntityRowCtx, rowKey: string): string | undefine
   );
 }
 
-/** M2b-3: which material file the mesh names (Default: none, `default.material.json` or built-in). */
+/** The last item of the Material select (no material can have this id). */
+const NEW_MATERIAL = '+new';
+
+/**
+ * M2b-3: which material file the mesh names (Default: none, `default.material.json` or built-in).
+ * M4R: or a new one, made here and given to every selected mesh.
+ */
 export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
   const report = useMaterialsReport();
+  /** M4R: the mesh a new material is being named for. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const row = useRef<HTMLDivElement>(null);
   const id = meshMaterialId(roleData(ctx));
   const files = (report?.project ?? []).filter((x) => x !== DEFAULT_MATERIAL_ID);
   const info = report?.materials.find((m) => m.id === id);
@@ -418,6 +430,7 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
   ];
   if (id !== DEFAULT_MATERIAL_ID && !files.includes(id))
     options.push({ value: id, label: missing ? `${id} (missing)` : id });
+  options.push({ value: NEW_MATERIAL, label: 'New Material…', separatorBefore: true });
   const problem = missing
     ? `materials/${id}.material.json: ${info?.problem ?? 'no such file: the built-in look is used'}`
     : info?.problem;
@@ -433,7 +446,8 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
       tip={problem ?? 'The material file of materials/ this mesh is drawn with'}
       disabled={fieldReadOnly(ctx, path)}
       onChange={(v) => {
-        if (v !== id)
+        if (v === NEW_MATERIAL) setNaming(ctx.entity.id);
+        else if (v !== id)
           setEntityValue(
             ctx.store,
             ctx.entity.id,
@@ -444,8 +458,20 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
       }}
     />
   );
+  if (naming === ctx.entity.id && !fieldReadOnly(ctx, path))
+    return (
+      <NewMaterialField
+        store={ctx.store}
+        entity={ctx.entity.id}
+        initial={freeMaterialName(report?.project ?? [])}
+        onDone={() => {
+          flushSync(() => setNaming(null));
+          row.current?.querySelector('button')?.focus();
+        }}
+      />
+    );
   return (
-    <div className="rr-row">
+    <div className="rr-row" ref={row}>
       {select}
       <Button
         data-testid="inspector-mesh-material-edit"

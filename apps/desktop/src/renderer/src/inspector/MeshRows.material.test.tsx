@@ -11,7 +11,8 @@ import type { MaterialInfo, MaterialsReport } from '../host/protocol/material-re
 import type { EngineClient } from '../host/transport';
 import { appSceneRegistry } from '../scene/app-registry';
 import { createMaterialAnswers, editorMaterials } from '../scene/editor-materials';
-import { getAppSelection } from '../selection/selection';
+import { entityItems } from '../hierarchy/hierarchy-state';
+import { getAppSelection, setSelection } from '../selection/selection';
 import { createEditorScene, undoEditorScene, type EditorScene } from '../scene/scene-store';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections } from './EntityRows';
@@ -51,6 +52,8 @@ const fractional: MaterialInfo = {
 };
 
 let tell: (r: MaterialsReport) => void;
+/** What `material.create` answers, and what it was asked. */
+let creates: (params: unknown) => Promise<unknown>;
 let host: HTMLDivElement;
 let root: Root;
 let store: EditorScene;
@@ -59,6 +62,11 @@ beforeEach(() => {
     on: (type: string, cb: (e: unknown) => void) => {
       if (type === 'material.files') tell = (r) => cb({ type, ...r });
       return () => {};
+    },
+    connected: () => true,
+    request: (type: string, req: { api: string; method: string; params: unknown }) => {
+      expect([type, req.api, req.method]).toEqual(['doc.call', 'material', 'create']);
+      return creates(req.params);
     },
   } as unknown as EngineClient);
   appSceneRegistry.materials = editorMaterials;
@@ -292,7 +300,7 @@ describe('the Material row', () => {
   it('offers Default and the project files; a choice is one undo step stored as mesh.material', () => {
     open({}, { project: ['default', 'metal', 'stripes'] });
     expect(el('inspector-mesh-material').textContent).toContain('Default');
-    expect(options()).toEqual(['Default', 'metal', 'stripes']);
+    expect(options()).toEqual(['Default', 'metal', 'stripes', 'New Material…']);
     click('inspector-mesh-material-option-stripes');
     expect(data()).toEqual({ kind: 'cube', material: 'stripes' });
     expect(shown('inspector-mesh-roughness')).toBe(0.3);
@@ -319,10 +327,78 @@ describe('the Material row', () => {
     expect(edit().disabled).toBe(true);
   });
 
+  describe('M4R: New Material', () => {
+    const field = () => el('inspector-new-material-name') as HTMLInputElement;
+    const typeName = (text: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          field(),
+          text,
+        );
+        field().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const submit = () => act(async () => el('inspector-new-material-ok').click());
+    const mesh = (id: string, d: JsonObject) =>
+      testEntity({
+        ...{ id, name: id, parent: null, role: 'mesh', sub: 'cube', data: d, components: [] },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      });
+    const materials = () => store.doc.scene.entities.map((e) => roleDataOf(e)['material']);
+    const begin = () => {
+      open({ material: 'metal' }, { project: ['metal', 'New-Material'] });
+      store = createEditorScene('main', {
+        version: 8,
+        entities: [mesh('m', { material: 'metal' }), mesh('n', {}), mesh('o', {})],
+      } as never);
+      setSelection(getAppSelection(), entityItems(['m', 'n']));
+      render();
+      options();
+      click('inspector-mesh-material-option-+new');
+    };
+
+    it('the file goes to every selected mesh in one undo step; the selection stays', async () => {
+      const asked: unknown[] = [];
+      creates = async (params) => (asked.push(params), { ok: true, result: {} });
+      begin();
+      expect(field().value).toBe('new-material-2'); // the first free name, ignoring case
+      expect(materials()).toEqual(['metal', undefined, undefined]);
+      typeName('gold');
+      await submit();
+      expect(asked).toEqual([{ name: 'gold', values: {} }]);
+      expect(materials()).toEqual(['gold', 'gold', undefined]);
+      expect(store.doc.undo).toHaveLength(1);
+      expect(getAppSelection().items.map((x) => x.id)).toEqual(['m', 'n']);
+      expect(field()).toBeNull();
+      act(() => void undoEditorScene(store));
+      expect(materials()).toEqual(['metal', undefined, undefined]);
+    });
+
+    it('a refused name says why and can be corrected; Escape leaves everything as it was', async () => {
+      const message = 'materials/metal.material.json already exists';
+      creates = async () => ({ ok: false, error: { code: 'invalid', message } });
+      begin();
+      typeName('metal');
+      await submit();
+      expect(el('inspector-new-material-problem').textContent).toBe(message);
+      act(
+        () =>
+          void field().dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+          ),
+      );
+      expect(field()).toBeNull();
+      expect(el('inspector-mesh-material').getAttribute('data-value')).toBe('metal');
+      expect(materials()).toEqual(['metal', undefined, undefined]);
+      expect(store.doc.undo).toHaveLength(0);
+    });
+  });
+
   it('a named file that is not there is shown as missing', () => {
     open({ material: 'gone' });
     expect(el('inspector-mesh-material').textContent).toContain('gone (missing)');
-    expect(options()).toEqual(['Default', 'metal', 'stripes', 'gone (missing)']);
+    expect(options()).toEqual([
+      ...['Default', 'metal', 'stripes', 'gone (missing)', 'New Material…'],
+    ]);
   });
 });
 

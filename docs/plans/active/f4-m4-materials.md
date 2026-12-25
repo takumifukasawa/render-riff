@@ -1,6 +1,6 @@
 # F4 M4: SDF へのマテリアル、テクスチャ、改名と作成
 
-状態: 実装中（2026-12-25 開始）。親: [f4-materials.md](f4-materials.md)。前: [f4-m3-materials.md](f4-m3-materials.md)。
+状態: **途中で区切り（2026-12-25）**。M4A と M4R は取り込み済み。次は M4S と M4T（下の「再開の手順」）。親: [f4-materials.md](f4-materials.md)。前: [f4-m3-materials.md](f4-m3-materials.md)。
 
 ## ユーザーの決定（2026-12-25）
 
@@ -62,14 +62,20 @@
 
 | id | 内容 | 依存 | 状態 |
 |---|---|---|---|
-| M4A | コンパイラ: S3 と S4 の雛形、T2 / T4 / T5 の宣言と生成（mesh と SDF）。型と WASM の口 | - | |
-| M4R | R1〜R3 | - | |
+| M4A | コンパイラ: S3 と S4 の雛形、T2 / T4 / T5 の宣言と生成（mesh と SDF）。型と WASM の口 | - | **済み（2026-12-25）**。まだ画面から使える機能は無い |
+| M4R | R1〜R3 | - | **済み（2026-12-25）** |
 | M4S | SDF: scene の型、record、組の pipeline、描画、timeline / script / live（S1〜S5、S6 の一部） | M4A | |
 | M4T | テクスチャ: 読み込み、GPU の枠、mesh の描画、`color` と宣言したテクスチャ、API（T1〜T7） | M4A | |
 | M4U | 画面: SDF の Material の行、texture の行、`textures/` の表示と取り込み、改名（S6、T8） | M4R、M4S、M4T | |
 | M4X | 書き出しと player（S6、T9）、SDF のテクスチャ | M4S、M4T | |
-| M4N | 法線マップ、roughness / metallic の画像（T3 の残り） | M4T | |
+| M4N | 法線マップ（roughness / metallic の画像は M4A の雛形で反映済み。ホストは M4T） | M4T | |
 | - | 最終レビューと修正 | 全部 | |
+
+## 再開の手順
+
+1. M4S と M4T を並行で始める（どちらも M4A に依存。互いに触るファイルはほぼ分かれる）。指示文は `.harness/state/instructions/m4s.txt` と `m4t.txt`、共通の規則は `mat4-common.txt`（git 管理外。無ければ「設計」と V1〜V10 から作り直す）。
+2. シェーダーとの取り決めは [crates/shader-compiler/README.md](../../../crates/shader-compiler/README.md) の「Material variants (M4A)」。要求の id と `code` は [shader-variant.ts](../../../apps/desktop/src/shared/shader-variant.ts)。
+3. M4A で残したもの: `uvScale` を param の予約名にするのは M4T（`packages/scene` の `materialReserved` の写しと一緒に）。group 3 を使う雛形は naga と Tint で通ることだけを確かめてあり、描画では未確認。画像の向きと mip は M4T と M4X で目で見る。
 
 ## 受け入れ条件の骨子
 
@@ -83,3 +89,6 @@
 ## 決定ログ
 
 - 2026-12-25: 上の「ユーザーの決定」。tech-debt のほかの項目は別セッションが並行して直す。`harness check --full` はそのセッションが最後に 1 回回す。
+- 2026-12-25: M4A を取り込み（a80bb793）。名前の衝突は、SDF のファイルの global の名前に `rrMap_` を付けて避ける。落選: `#define`（naga がエラーの位置を `#define` の行にする）。マクロの呼び出しだけで宣言した名前は対象外で、衝突は普通のエラーになる。
+- 2026-12-25: M4R を取り込み。改名の後に undo、live 値、`remote.json` が続く。読めない `remote.json` は書き換えず、結果に理由を出す。壊れた JSON は OS の既定のアプリで開く（Code タブは JSON を扱わないため）。Hierarchy では 1 行しか選べないので、複数の mesh に一度に付ける操作は今は画面から届かない（tech-debt）。
+- 2026-12-25: 週次の利用上限のため、M4S から先は次のセッションに回した（ユーザー）。最終レビューも M4 の残りの後に 1 回で行う。

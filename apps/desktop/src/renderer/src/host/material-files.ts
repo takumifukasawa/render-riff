@@ -192,6 +192,8 @@ export type Materials = {
   resumed: ReadonlySet<string> | null;
   /** Live values of the previous page whose params are not declared yet. */
   readonly saved: Map<string, ParamValue>;
+  /** M4R: renamed materials whose entries go once nothing is drawn with them. */
+  readonly renamed: Set<string>;
   /** Bumped with `revision` when a declaration changed. */
   declarations: number;
   readonly source: MeshMaterialSource & Pick<MaterialLookup, 'declarations'>;
@@ -258,6 +260,7 @@ export function createMaterials(d: MaterialsDeps): Materials {
     fileRevision: 0,
     resumed: null,
     saved: new Map(),
+    renamed: new Set(),
     declarations: 0,
     source: {
       revision: () => self.revision,
@@ -332,13 +335,25 @@ export function syncMaterials(self: Materials, ids: Iterable<string>): void {
   noteLeavingMaterials(self, before);
   if (self.entries.size > KEEP_ENTRIES)
     for (const e of [...self.entries.values()])
-      if (!referenced.has(e.id) && !self.leaving.has(e.id)) {
-        showProblems(self, e, []);
-        dropMaterialParams(self, e);
-        self.entries.delete(e.id);
-      }
+      if (!referenced.has(e.id) && !self.leaving.has(e.id)) dropEntry(self, e);
   self.dirty = true;
   if (read.length > 0) void readMaterials(self, read);
+}
+
+function dropEntry(self: Materials, e: MaterialEntry): void {
+  showProblems(self, e, []);
+  dropMaterialParams(self, e);
+  self.entries.delete(e.id);
+  self.renamed.delete(e.id);
+}
+
+/** M4R: a material created later under a name that was renamed away has no live values of that one. */
+function dropRenamedMaterials(self: Materials): void {
+  for (const id of [...self.renamed]) {
+    const e = self.entries.get(id);
+    if (!e) self.renamed.delete(id);
+    else if (!self.referenced.has(id) && !self.leaving.has(id)) dropEntry(self, e);
+  }
 }
 
 /** Materials over the cap (both layers together): not read, reported once each. */
@@ -595,6 +610,7 @@ export const applyMaterial = (
 /** Frame boundary: pipelines swap in, and what the meshes are drawn with is brought up to date. */
 export function frameMaterials(self: Materials): void {
   giveUpUnasked(self);
+  if (self.renamed.size > 0) dropRenamedMaterials(self);
   retryReads(self);
   reportGoneShaders(self);
   swapFileSlots(self.slots);

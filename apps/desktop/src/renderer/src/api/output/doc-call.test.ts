@@ -31,6 +31,7 @@ import {
   createEngineEndpoint,
   createInProcessPorts,
 } from '../../host/transport';
+import { renameProjectDoc } from '../../host/doc-rename';
 import { runDocCall, serveDocCalls } from './doc-call';
 import { createMaterialDocs, materialApply, materialGet } from './material';
 import {
@@ -99,7 +100,12 @@ function setup(files: Record<string, string>, used?: string) {
     entities: () => entities,
     waitMs: 300,
   });
-  const end = serveDocCalls({ endpoint, events: client(), sketch, docs: { material: docs } });
+  const end = serveDocCalls({
+    endpoint,
+    events: client(),
+    sketch,
+    docs: { material: docs, post: null },
+  });
   const editor = client();
   const heard: string[] = [];
   editor.on('doc.changed', (e) => void heard.push(`${e.api} ${e.name}`));
@@ -175,7 +181,7 @@ describe('doc.call / doc.changed (M3b)', () => {
       ok: false,
       error: { code: 'invalid', data: { path: ['ops'] } },
     });
-    const src = { material: t.docs };
+    const src = { material: t.docs, post: null };
     expect(await runDocCall(src, 'material', 'toString', {})).toMatchObject({
       ok: false,
       error: { code: 'invalid', data: { path: ['method'] } },
@@ -184,7 +190,7 @@ describe('doc.call / doc.changed (M3b)', () => {
       ok: false,
       error: { code: 'invalid', data: { path: ['api'] } },
     });
-    expect(await runDocCall({ material: null }, 'material', 'list', {})).toMatchObject({
+    expect(await runDocCall({ material: null, post: null }, 'material', 'list', {})).toMatchObject({
       ok: false,
       error: { code: 'noOutput' },
     });
@@ -271,6 +277,55 @@ describe('doc.call / doc.changed (M3b)', () => {
     expect(read.at(-1)).toEqual({ state: 'ready', problems: [] });
     expect(await apply(`${glsl('one')}\n// only a comment`)).toEqual([]);
   });
+
+  it.each(['before', 'after'] as const)(
+    'M4R: a rename told %s the folder watch: undo and redo go on under the new name',
+    async (when) => {
+      const t = setup({ 'a.material.json': file('a', { values: { roughness: 0.5 } }) });
+      const run = (method: string, params: unknown) =>
+        t.drawing(() => runDocCall({ material: t.docs, post: null }, 'material', method, params));
+      const edit = (name: string, v: number) =>
+        run('apply', { name, ops: [setOp(['values', 'roughness'], v)], label: `to ${v}` });
+      await edit('a', 0.6);
+      await edit('a', 0.7);
+      await run('undo', { name: 'a' });
+      const rename = () =>
+        renameProjectDoc(
+          { material: t.docs, post: null, materials: () => t.m, passes: () => null },
+          { from: 'materials/a.material.json', to: 'materials/b.material.json' },
+        );
+      const text = file('b', { values: { roughness: 0.6 } });
+      if (when === 'before') {
+        t.disk.delete('a.material.json');
+        t.disk.set('b.material.json', text);
+        expect(await rename()).toEqual({ steps: true });
+      } else {
+        t.outside('a.material.json', null);
+        // main moves the file first, then writes the new id into it
+        t.outside('b.material.json', file('a', { values: { roughness: 0.6 } }));
+        await t.settled();
+        t.outside('b.material.json', text);
+        await t.settled();
+        expect(await rename()).toEqual({ steps: true });
+      }
+      expect(t.heard).toContain('material b');
+      const now = () => JSON.parse(t.disk.get('b.material.json')!) as unknown;
+      const is = (roughness: number) => ({ version: 1, id: 'b', values: { roughness } });
+      const get = async () => (await materialGet(t.docs, { name: 'b' })) as unknown;
+      expect(await get()).toMatchObject({ canUndo: true, canRedo: true, undoLabel: 'to 0.6' });
+      await run('undo', { name: 'b' });
+      expect(now()).toEqual(is(0.5));
+      await run('redo', { name: 'b' });
+      await run('redo', { name: 'b' });
+      expect(now()).toEqual(is(0.7));
+      await edit('b', 0.8);
+      await run('undo', { name: 'b' });
+      expect(now()).toEqual(is(0.7));
+      expect(t.disk.has('a.material.json')).toBe(false);
+      t.outside('a.material.json', file('a'));
+      expect(await materialGet(t.docs, { name: 'a' })).toMatchObject({ canUndo: false });
+    },
+  );
 
   it('the edit store on the port: drag, save, undo, an outside edit', async () => {
     const t = setup({ 'a.material.json': file('a', { values: { roughness: 0.5 } }) }, 'a');

@@ -23,6 +23,7 @@ import type { RecordingInfo } from '../../../shared/capture';
 import type { ProjectTreeEntry } from '../../../shared/project-tree';
 import { isSceneName } from '@render-riff/scene';
 import type { EditableFunction } from '../editor/functions/registry';
+import { postIdOfPath } from '../selection/post-file-selection';
 import { materialIdOfPath } from '../selection/material-selection';
 
 /** The asset types of the filter, the icons and the colour strips (asset-types.tsx). */
@@ -73,6 +74,8 @@ export type ProjectItem = {
   recordingFile?: string;
   /** M3c: `materials/<id>.material.json`: choosing it shows the material in the Inspector. */
   materialId?: string;
+  /** M4R: `post/<id>.post.json`: choosing it shows the file's state in the Inspector. */
+  postId?: string;
 };
 
 type FunctionInfo = Pick<EditableFunction, 'id' | 'label' | 'sketch' | 'file'>;
@@ -239,6 +242,16 @@ function fileItem(entry: ProjectTreeEntry, folder: string, ctx: ItemContext): Pr
       inert: false,
       detail: 'Material',
       materialId,
+    };
+  const postId = postIdOfPath(path);
+  if (postId !== null)
+    return {
+      ...base,
+      kind: 'other',
+      assetType: 'other',
+      inert: false,
+      detail: 'Post pass',
+      postId,
     };
   if (IMAGE_EXTENSIONS.some((x) => lower.endsWith(x)))
     return {
@@ -422,6 +435,7 @@ export type ItemActionKind =
   | { kind: 'select-function'; id: string }
   | { kind: 'select-material'; id: string }
   | { kind: 'load-lut'; path: string }
+  | { kind: 'select-post'; id: string }
   | { kind: 'open-scene'; path: string }
   | { kind: 'play-recording'; file: string };
 
@@ -435,6 +449,7 @@ export function itemAction(item: ProjectItem): ItemActionKind | null {
   if (item.kind === 'dir') return { kind: 'open-folder', path: item.path };
   if (item.functionId !== undefined) return { kind: 'select-function', id: item.functionId };
   if (item.materialId !== undefined) return { kind: 'select-material', id: item.materialId };
+  if (item.postId !== undefined) return { kind: 'select-post', id: item.postId };
   if (item.lutPath !== undefined) return { kind: 'load-lut', path: item.lutPath };
   if (item.scenePath !== undefined && !item.open)
     return { kind: 'open-scene', path: item.scenePath };

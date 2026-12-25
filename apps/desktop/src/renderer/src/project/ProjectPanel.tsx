@@ -58,6 +58,10 @@ import type {
 } from 'react';
 import { PANEL_IDS } from '../../../shared/panels';
 import { isWithin, joinPath, parentPath } from '../../../shared/project-files';
+import { idleDocEdit } from '../doc-edit/store';
+import { createMaterialFile, freeMaterialName } from '../material-editor/new-material';
+import { pageMaterialEdit } from '../material-editor/page';
+import { materialPath } from '../../../shared/project-material-refs';
 import { functionRenameProblem, type RenamedItem } from '../../../shared/project-rename-refs';
 import type { ProjectTreeListing } from '../../../shared/project-tree';
 import { getSourceStore, refreshRecordingsSourceStore, useSource } from '../capture/source-store';
@@ -91,14 +95,21 @@ import { appSceneRegistry } from '../scene/app-registry';
 import { SCENE_COMMANDS, openScene } from '../scene/scene-commands';
 import { newSceneNameProblem } from '../scene/scene-open';
 import { moveRenamedFunctions } from './rename-functions';
+import { moveRenamedDoc } from './rename-docs';
 import { renameTimelines, timelineRefs } from './rename-timelines';
 import { renameFileRefs, renameFileRefsProblem, setEntityValue } from '../scene/scene-edits';
 import { flushEditorScene } from '../scene/scene-boot';
 import {
   dropDeletedMaterial,
   followRenamedMaterial,
+  materialIdOfPath,
   selectMaterial,
 } from '../selection/material-selection';
+import {
+  dropDeletedPostFile,
+  followRenamedPostFile,
+  selectPostFile,
+} from '../selection/post-file-selection';
 import { getAppSelection, getSelection } from '../selection/selection';
 import { useEditorScene, type EditorSceneView } from '../scene/use-editor-scene';
 import { ASSET_TYPES, AssetIcon, FOLDER_COLOR, assetTypeInfo } from './asset-types';
@@ -110,6 +121,7 @@ import {
   functionFileRefs,
   goneFunctionFiles,
   mergeFileRefs,
+  nameStemLength,
   newItemFolder,
   renameOutcome,
   renameProblem,
@@ -262,6 +274,7 @@ function itemTitle(item: ProjectItem): string {
     return `${item.name}: double-click to make it the capture playback clip (plays it)`;
   if (item.materialId !== undefined)
     return `${item.path}: click to edit its values in the Inspector`;
+  if (item.postId !== undefined) return `${item.path}: click to see its state in the Inspector`;
   if (item.kind === 'sdf')
     return `${item.path}${item.reason ? `: ${item.reason}` : ''}; drag it into the scene, the Hierarchy or an SDF map field`;
   const where = item.folder === RECORDINGS_FOLDER ? item.name : item.path;
@@ -436,8 +449,7 @@ export function ProjectPanel({
     const el = renameRef.current;
     if (!el || editingPath === null) return;
     el.focus();
-    const dot = el.value.lastIndexOf('.');
-    el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
+    el.setSelectionRange(0, nameStemLength(el.value));
   }, [editingPath]);
 
   const toggleCollapsed = (path: string) =>
@@ -467,6 +479,7 @@ export function ProjectPanel({
         execCommand(getWindowCommands(), 'panel.show', { id: PANEL_IDS.code });
       },
       showMaterial: (id) => selectMaterial(getAppSelection(), id),
+      showPost: (id) => selectPostFile(getAppSelection(), id),
       applyLut: (path) => applyLut(sceneView, path),
       openScene,
       play: capture ? (file) => capture.play({ file, loop: true }) : null,
@@ -654,6 +667,7 @@ export function ProjectPanel({
       runOp(async () => {
         // the open scene's file is written first, so what main reads and switches is current
         await flushEditorScene();
+        await idleDocEdit(pageMaterialEdit()); // M4R: its edits go out under the old name
         const r = await files.rename(ed.path, ed.value, fixedFunctionFiles(getFunctionRegistry()));
         if (!r.ok) {
           setEditing({ ...ed, problem: r.reason });
@@ -662,7 +676,12 @@ export function ProjectPanel({
         }
         setEditing(null);
         const to = { from: ed.path, to: r.path };
+        // M4R: first, so that no frame and no screen has the new name without its values and steps
+        await moveRenamedDoc(to, getEngineClient(), (message) =>
+          appendConsoleLog(getConsoleLog(), { level: 'warn', source: 'file', message }),
+        );
         followRenamedMaterial(getAppSelection(), to);
+        followRenamedPostFile(getAppSelection(), to);
         // the open scene follows in memory: one undo step, saved by the autosave (flushed now)
         const open = store ? renameFileRefs(store, to) : { ok: true as const, count: 0 };
         if (open.ok && open.count > 0) await flushEditorScene();
@@ -729,6 +748,7 @@ export function ProjectPanel({
         if (!r.ok) return setOpError(r.reason);
         markGoneFunctions(path, null);
         dropDeletedMaterial(getAppSelection(), path);
+        dropDeletedPostFile(getAppSelection(), path);
         setSelected(null);
         setOpStatus(`Moved ${path} to the trash`);
         await refresh();
@@ -760,6 +780,15 @@ export function ProjectPanel({
         if (!r.ok) return setOpError(r.reason);
         setQuery('');
         await settle(r.path, { edit: true, show: true });
+      });
+    } else if (action === 'new-material') {
+      void runOp(async () => {
+        const name = freeMaterialName(entries.flatMap((e) => materialIdOfPath(e.path) ?? []));
+        const r = await createMaterialFile(getEngineClient(), name);
+        if (!r.ok) return setOpError(r.reason);
+        selectMaterial(getAppSelection(), name);
+        setQuery('');
+        await settle(materialPath(name), { edit: true, show: true });
       });
     } else if (action === 'new-scene') {
       setOpError(null);
@@ -915,6 +944,7 @@ export function ProjectPanel({
         select(item, false);
         // M3c: the Inspector shows it (the focus passing over the file does not choose it)
         if (item.materialId !== undefined) selectMaterial(getAppSelection(), item.materialId);
+        if (item.postId !== undefined) selectPostFile(getAppSelection(), item.postId);
       },
       onDoubleClick: () => {
         select(item, false);

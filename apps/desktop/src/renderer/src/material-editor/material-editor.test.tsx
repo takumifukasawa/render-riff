@@ -403,6 +403,11 @@ describe('states', () => {
     act(() => fake.out.put('wash', fake.out.files['wash']!));
     await settle();
     expect(el('material-problems').textContent).toMatch(/not valid.*not JSON/);
+    const open = vi.fn(async () => ({ ok: true })); // M4R: its text opens in the system's editor
+    vi.stubGlobal('api', { scriptTools: { open } });
+    act(() => el('open-doc-text').click());
+    vi.unstubAllGlobals();
+    expect(open).toHaveBeenCalledWith('materials/wash.material.json');
     expect(el('material-roughness')).toBeNull();
     fake.out.bad = null;
     act(() => fake.out.remove('wash'));

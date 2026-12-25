@@ -351,6 +351,11 @@ export type RenameRefsReport = {
    * Absent: the rename changes no param id.
    */
   midi?: { slots: number[]; problem: string | null };
+  /**
+   * M4R: the param ids of `remote.json` (controls, presets) that follow the same way; `problem` = the
+   * file could not be read or written: it was left as it is. Absent: as `midi`.
+   */
+  remote?: { ids: string[]; problem: string | null };
 };
 
 export type ProjectRenameResult =

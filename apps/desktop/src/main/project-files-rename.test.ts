@@ -406,6 +406,76 @@ describe('Rename in post/ (G5P4)', () => {
     });
   });
 
+  describe('M4R: remote.json', () => {
+    const at = () => join(root, 'remote.json');
+    const layout = (material: string, post: string) => ({
+      kind: 'render-riff.remote',
+      version: 1,
+      note: 'mine',
+      pages: [
+        {
+          name: 'P',
+          controls: [
+            { type: 'fader', param: `${material}.roughness`, label: 'R' },
+            { type: 'xy', x: 'material.ab.metallic', y: `${material}.metallic` },
+            { type: 'toggle', param: `${post}.enabled` },
+          ],
+        },
+      ],
+      presets: [{ name: 'S', values: { [`${material}.roughness`]: 0.5, 'bloom.intensity': 1 } }],
+    });
+    const material = () => {
+      mkdirSync(join(root, 'materials'), { recursive: true });
+      writeFileSync(
+        join(root, 'materials/a.material.json'),
+        JSON.stringify({ version: 1, id: 'a' }),
+      );
+      return renameItem(host, 'materials/a.material.json', 'b.material.json');
+    };
+    const remotes = () => readdirSync(root).filter((f) => f.startsWith('remote.json'));
+
+    it('controls and presets follow a renamed material, then a post pass; the rest stays', async () => {
+      writeFileSync(at(), JSON.stringify(layout('material.a', 'post.a')));
+      expect(await material()).toMatchObject({
+        ok: true,
+        refs: { remote: { ids: ['material.a.roughness', 'material.a.metallic'], problem: null } },
+      });
+      expect(JSON.parse(readFileSync(at(), 'utf8'))).toEqual(layout('material.b', 'post.a'));
+      const r = await renameItem(host, 'post/a.post.json', 'b.post.json');
+      expect(r).toMatchObject({ ok: true, refs: { remote: { ids: ['post.a.enabled'] } } });
+      expect(JSON.parse(readFileSync(at(), 'utf8'))).toEqual(layout('material.b', 'post.b'));
+      expect(remotes()).toEqual(['remote.json']);
+    });
+
+    it('no remote.json, or one that names none of them: nothing is written', async () => {
+      expect(await material()).toMatchObject({ refs: { remote: { ids: [], problem: null } } });
+      expect(remotes()).toEqual([]);
+      const text = JSON.stringify(layout('material.x', 'post.x'));
+      writeFileSync(at(), text);
+      const r = await renameItem(host, 'post/a.post.json', 'b.post.json');
+      expect(r).toMatchObject({ ok: true, refs: { remote: { ids: [], problem: null } } });
+      expect(readFileSync(at(), 'utf8')).toBe(text);
+    });
+
+    it.each(['{"pages": [material.a', '{"kind": "other", "x": "material.a.roughness"}', 'null'])(
+      'a file that is no layout does not stop the rename, is left as it is, and is told: %s',
+      async (text) => {
+        writeFileSync(at(), text);
+        const r = await material();
+        expect(r).toMatchObject({ ok: true, path: 'materials/b.material.json' });
+        expect(r.ok && r.refs.remote?.problem).toBeTruthy();
+        expect(readFileSync(at(), 'utf8')).toBe(text);
+        expect(remotes()).toEqual(['remote.json']);
+      },
+    );
+
+    it('a remote.json that cannot be read (a folder)', async () => {
+      mkdirSync(at());
+      const r = await material();
+      expect(r.ok && r.refs.remote?.problem).toBeTruthy();
+    });
+  });
+
   it('refused up front: a taken or unusable name, a broken post file, the folder', async () => {
     write('bad.post.json', '{');
     for (const [from, to] of [

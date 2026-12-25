@@ -10,6 +10,7 @@
  * (main/project-files.ts, reached through `window.api.project.files`). Vitest: file-ops-model.test.ts.
  */
 import {
+  MATERIALS_DIR,
   POST_LUT_PATH_ID,
   findByPrimary,
   primaryData,
@@ -43,11 +44,21 @@ import { RECORDINGS_FOLDER, SCENE_SUFFIX, type ProjectItem } from './project-mod
 /** PF03 (completeness F8): scenes live in `scenes/<name>.scene.json` (the scene IPC's shape). */
 export const SCENES_FOLDER = 'scenes';
 
-/** PF03 F8: whether "New Scene" applies here (scenes/: the folder, its contents, an item in it). */
-export function sceneFolderTarget(target: MenuTarget): boolean {
-  if (target.kind === 'folder') return target.folder === SCENES_FOLDER;
+/** The target is the project folder `folder`, its contents area or an item in it. */
+function inFolder(target: MenuTarget, folder: string): boolean {
+  if (target.kind === 'folder') return target.folder === folder;
   const it = target.item;
-  return it.folder === SCENES_FOLDER || (it.kind === 'dir' && it.path === SCENES_FOLDER);
+  return it.folder === folder || (it.kind === 'dir' && it.path === folder);
+}
+
+/** PF03 F8: whether "New Scene" applies here. */
+export const sceneFolderTarget = (target: MenuTarget): boolean => inFolder(target, SCENES_FOLDER);
+
+/** M4R: how much of a file name the rename field selects: not the ending that says what it is. */
+export function nameStemLength(name: string): number {
+  const kind = /\.(scene|material|post|vfx)\.json$/i.exec(name);
+  const end = kind ? kind.index : name.lastIndexOf('.');
+  return end > 0 ? end : name.length;
 }
 
 /** PF03 (completeness F7): why "Place in Scene" does not apply (null = it does). */
@@ -66,6 +77,7 @@ export type MenuTarget =
 export type FileMenuAction =
   | 'new-folder'
   | 'new-shader'
+  | 'new-material'
   | 'new-scene'
   | 'place'
   | 'rename'
@@ -170,6 +182,15 @@ export function fileMenuEntries(
   return [
     entry('new-folder', 'New Folder', newIn === null ? newReason : undefined),
     entry('new-shader', 'New Shader', newIn === null ? newReason : undefined),
+    entry(
+      'new-material',
+      'New Material',
+      newIn === null
+        ? newReason
+        : inFolder(target, MATERIALS_DIR)
+          ? undefined
+          : 'materials are created in materials/ (right-click the materials folder)',
+    ),
     entry(
       'new-scene',
       'New Scene',
@@ -355,6 +376,7 @@ export function renameOutcome(i: {
   const updated = r?.updated.map((u) => u.scene) ?? [];
   const isPath = (name: string) => name.includes('/'); // an effect / post file, else a scene
   const midi = r?.midi?.problem === null ? r.midi.slots.map((s) => s + 1) : [];
+  const remote = r?.remote?.ids ?? [];
   const timelines = i.timelines?.updated ?? [];
   const group = (one: string, list: readonly (string | number)[]) =>
     list.length === 0 ? [] : [`${one}${list.length === 1 ? '' : 's'} ${list.join(', ')}`];
@@ -365,13 +387,14 @@ export function renameOutcome(i: {
     ]),
     ...updated.filter(isPath),
     ...group('MIDI slot', midi),
+    ...(remote.length > 0 ? ['remote.json'] : []),
     ...group(
       'timeline',
       timelines.map((t) => t.name),
     ),
   ];
   const sum = (list: readonly { count: number }[]) => list.reduce((n, u) => n + u.count, 0);
-  const total = i.openCount + sum(r?.updated ?? []) + midi.length + sum(timelines);
+  const total = i.openCount + sum(r?.updated ?? []) + midi.length + remote.length + sum(timelines);
   const status =
     total === 0
       ? `Renamed ${i.from} to ${i.to}`
@@ -394,6 +417,10 @@ export function renameOutcome(i: {
   if (r?.midi?.problem)
     problems.push(
       `The MIDI slots on the params of ${i.from} could not be moved to the new name (${r.midi.problem}): assign them again.`,
+    );
+  if (r?.remote?.problem)
+    problems.push(
+      `remote.json was not checked (${r.remote.problem}): an iPhone remote control or preset on the params of ${i.from} keeps the old name.`,
     );
   problems.push(...(i.timelines?.problems ?? []));
   if (r?.functionFiles.problem)

@@ -254,6 +254,18 @@ export function setEntityValue(
   );
 }
 
+/** `ops` on authored entities as one undo step (nothing, or refused: false). */
+export function applyEntityOps(s: EditorScene, label: string, ops: readonly SceneOp[]): boolean {
+  const [first] = ops;
+  if (!first) return false;
+  return (
+    transact(s, label, 'id' in first ? (first.id ?? null) : null, () => {
+      applyEditorScene(s, ops);
+      return true;
+    }) ?? false
+  );
+}
+
 /**
  * Switch the role (primary component) on / off (its `data.enabled`, SC05 / A401: grid, iPhone source, particles,
  * SDF objects): one step. An absent `enabled` counts as on (`componentEnabled`), so setting it on

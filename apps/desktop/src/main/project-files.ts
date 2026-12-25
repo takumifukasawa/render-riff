@@ -35,6 +35,7 @@ import { renamedParams } from '../shared/project-doc-folders';
 import type { ProjectMidiTargets } from '../shared/project-midi';
 import { renameProjectFunctionFiles } from './project-function-files';
 import { renameProjectMidiParams } from './project-midi';
+import { renameProjectRemoteParams } from './project-remote-rename';
 import { commitSceneRewrites, discard, planSceneRewrites } from './project-files-rename';
 import { assertRealInside, projectPath } from './project-root';
 import { allPaths, holdWrites, pathsIn, type ProjectChange, type WriteGate } from './write-gate';
@@ -228,6 +229,7 @@ async function renameUnguarded(
     const { slots, targets, problem: why } = await renameProjectMidiParams(host.root, params);
     refs.midi = { slots, problem: why };
     if (slots.length > 0 && why === null) host.midiTargetsChanged?.(targets);
+    refs.remote = await renameProjectRemoteParams(host.root, params);
   }
   return { ok: true, path: to, refs };
 }

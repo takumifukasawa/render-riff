@@ -213,6 +213,43 @@ export function defaultRemoteLayout(slots: readonly (string | null)[]): RemoteLa
   return { pages: [{ name: 'MIDI', controls }], presets: [] };
 }
 
+/**
+ * M4R: the params `<p.from>...` are `<p.to>...` now (a material or post file was renamed): every
+ * control and preset value that names one, in the JSON of a layout as the file has it (keys this
+ * build does not know stay). `ids`: the old ids found. A preset with a value for both names keeps
+ * the renamed one's.
+ */
+export function withRenamedRemoteParams(
+  json: Record<string, unknown>,
+  p: { from: string; to: string },
+): { json: Record<string, unknown>; ids: string[] } {
+  const ids = new Set<string>();
+  const moved = (id: string): string => {
+    if (!id.startsWith(p.from)) return id;
+    ids.add(id);
+    return p.to + id.slice(p.from.length);
+  };
+  const each = (list: unknown, fn: (x: Record<string, unknown>) => unknown): unknown =>
+    Array.isArray(list) ? list.map((x: unknown) => (isObj(x) ? fn(x) : x)) : list;
+  const control = (c: Record<string, unknown>) => {
+    const out = { ...c };
+    for (const k of ['param', 'x', 'y']) if (typeof out[k] === 'string') out[k] = moved(out[k]);
+    return out;
+  };
+  const preset = (x: Record<string, unknown>) => {
+    if (!isObj(x['values'])) return x;
+    const all = Object.entries(x['values']);
+    const taken = new Set(all.filter(([id]) => id.startsWith(p.from)).map(([id]) => moved(id)));
+    const kept = all.filter(([id]) => !taken.has(id));
+    return { ...x, values: Object.fromEntries(kept.map(([id, v]) => [moved(id), v])) };
+  };
+  const out = { ...json };
+  if ('pages' in json)
+    out['pages'] = each(json['pages'], (x) => ({ ...x, controls: each(x['controls'], control) }));
+  if ('presets' in json) out['presets'] = each(json['presets'], preset);
+  return { json: out, ids: [...ids] };
+}
+
 export type PresetApply = {
   /** Values to write: only params the layout has. */
   values: Record<string, RemoteValue>;
