@@ -19,6 +19,7 @@ import {
 import { createLaneSampler, sampleLane } from './lane-sample';
 import { effectModulesLoader } from './module-files';
 import { sceneVfxInstances } from './scene-lanes';
+import { outputAppliedModules } from './applied-modules';
 import { createVfxDocs, vfxFileChanged, type VfxDocs } from './vfx-docs';
 
 let docs: VfxDocs | null = null;
@@ -61,6 +62,7 @@ export function bootVfxDocs(
         : rebuildEffectLanes(id, def, modules),
     whenLive: (lanes) => whenEffectLanesLive(lanes),
     loadModules: effectModulesLoader(sketch.load.bind(sketch)),
+    applied: outputAppliedModules,
     lanesOf: (id) => (id === FREE_PARTICLES_EFFECT_ID ? freeEffectLanes() : effectLaneIds(id)),
     entitiesOf: (id) => {
       const src = scene();

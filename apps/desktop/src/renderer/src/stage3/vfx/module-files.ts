@@ -20,13 +20,18 @@ import {
 } from '../../../../shared/compiler-protocol';
 import type { SketchApi } from '../../../../shared/preload-api';
 import type { EditorDiagnostic } from '../../editor/diagnostics';
+import { currentModuleText, outputAppliedModules, type AppliedModules } from './applied-modules';
 
 export type ModuleCompiler = (id: string, source: string) => Promise<CompiledVfxModule>;
 
-/** `override`: a module file's text to use instead of the saved one (an editor apply, G2a-2). */
+/**
+ * `override`: a module file's text to use instead of the current one (an editor apply, G2a-2).
+ * `saved` (VS1): the files as they are on disk, without the applied texts.
+ */
 export type EffectModulesLoader = (
   doc: unknown,
   override?: { file: string; text: string },
+  saved?: boolean,
 ) => Promise<{ modules: CustomModules; errors: string[] }>;
 
 /** `compileVfxModule` through the compiler utility (`compile` = the preload's compile). */
@@ -63,13 +68,15 @@ export function setModuleCompile(compile: Compile | null): void {
 /**
  * Read + compile the module files an effect document names and its `{expr}` param values (G2b);
  * none: no IPC at all. `compiler` omitted: the engine service's compile, looked up per load (a
- * loader made before the service exists still finds it); `null`: no compiler.
+ * loader made before the service exists still finds it); `null`: no compiler. `applied`: the texts
+ * applied but not saved, read in place of their files (VS1).
  */
 export function effectModulesLoader(
   load: SketchApi['load'],
   compiler?: ModuleCompiler | null,
+  applied: AppliedModules = outputAppliedModules,
 ): EffectModulesLoader {
-  return async (doc, override) => {
+  return async (doc, override, saved) => {
     if (!effectNeedsCompiler(doc)) return { modules: new Map(), errors: [] };
     const c = compiler === undefined ? outputCompiler : compiler;
     if (!c) {
@@ -82,10 +89,11 @@ export function effectModulesLoader(
             : ['param expressions: no shader compiler in this window'],
       };
     }
-    const read = (path: string) =>
-      override && override.file === path
-        ? Promise.resolve(override.text)
-        : load(VFX_EFFECTS_DIR, path, moduleSeedText(path));
+    const read = (path: string) => {
+      const fromFile = () => load(VFX_EFFECTS_DIR, path, moduleSeedText(path));
+      if (override?.file === path) return Promise.resolve(override.text);
+      return saved ? fromFile() : currentModuleText(applied, path, fromFile);
+    };
     return loadCustomModules(doc, read, c);
   };
 }
