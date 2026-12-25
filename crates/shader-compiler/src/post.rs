@@ -29,7 +29,7 @@
 
 use crate::fragment_template::{FRAGMENT_PARAMS_LEN, FRAGMENT_PRELUDE, POST_INSTEAD};
 use crate::slot_file::{self, param_args, PackedParam, SlotFile};
-use crate::template::{LocatedDiagnostic, ParticleCompile};
+use crate::template::{Assembler, LocatedDiagnostic, ParticleCompile};
 use crate::vfx_module::{ferr, str_array, FileError};
 
 pub use crate::slot_file::diagnostic_line;
@@ -82,7 +82,7 @@ pub struct PostCompile {
 }
 
 fn parse(src: &str) -> Result<PostDeclaration, Vec<FileError>> {
-    let d = slot_file::parse(&FILE, src, |items, errs| {
+    let d = slot_file::parse(&FILE, src, |_, items, errs| {
         let mut reads = Vec::new();
         if let Some((_, _, v)) = items.iter().find(|(key, _, _)| key == "reads") {
             for (name, at) in str_array(v, "reads", errs) {
@@ -140,8 +140,10 @@ void main() {{
 /// Compile the post file `src` to a full-screen fragment shader (entry `main`). Every location in
 /// the file carries `fragment_id` and byte offsets of the whole file.
 pub fn compile_post(fragment_id: &str, src: &str) -> PostCompile {
+    let mut head = Assembler::default();
+    head.push(FRAGMENT_PRELUDE);
     let (compile, declaration) =
-        slot_file::compile(&FILE, fragment_id, src, FRAGMENT_PRELUDE, parse(src), |d| {
+        slot_file::compile(&FILE, fragment_id, src, &head, parse(src), |d| {
             (&d.params, post_main(d))
         });
     PostCompile {

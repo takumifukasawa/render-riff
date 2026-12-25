@@ -9,6 +9,7 @@
 //   follows, the tab becomes the new file's function and Save writes the new file (no refused
 //   Save, no re-created old file); the restart half of a fixed function's file is
 //   project-rename-follow.spec.ts;
+// - DA1: an effect file: its id, the open scene and the running lane follow;
 // - a rename a reference could not load (a space in a map name) is refused inline, nothing moves;
 // - a scene file that cannot be switched over is named in the panel (the partial-failure path is
 //   covered in vitest: main/project-files-rename.test.ts).
@@ -19,6 +20,7 @@ import type { Page } from '@playwright/test';
 import { defaultScene, serializeSceneFile, type Entity, type Scene } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
+import type {} from '../src/renderer/src/stage3/vfx/dev';
 import { expect, lastGoodFileOf, launchApp, test, type Launched } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
@@ -241,6 +243,27 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
       .poll(() => readFileSync(join(root, 'vfx', 'step.glsl'), 'utf8'))
       .toContain('pb06-saved-under-the-new-name');
     expect(existsSync(join(root, 'vfx', 'pointcloudUpdate.glsl'))).toBe(false);
+
+    // ---- DA1: an effect file: the open scene's lane runs it under the new name ----
+    // (not the point cloud's: the text saved above is no valid module)
+    const laneEffect = () =>
+      page.evaluate(() =>
+        window.__renderRiffVfx?.lanes().includes('voxels')
+          ? window.__renderRiffVfx.effect('voxels').id
+          : null,
+      );
+    await expect.poll(laneEffect, { timeout: 30_000 }).toBe('voxels');
+    await contents.locator('[data-file-path="vfx/voxels.vfx.json"]').focus();
+    await editor.keyboard.press('F2');
+    await input.fill('boxes.vfx.json');
+    await input.press('Enter');
+    await expect(status).toContainText('Renamed vfx/voxels.vfx.json to vfx/boxes.vfx.json');
+    await expect.poll(laneEffect, { timeout: 30_000 }).toBe('boxes');
+    const main = () => readFileSync(join(root, 'scenes', 'main.scene.json'), 'utf8');
+    await expect.poll(main).toContain('"lane": "boxes"');
+    expect(main()).not.toContain('"lane": "voxels"');
+    await editor.waitForTimeout(1500); // the built-in copied again under the old name would show by now
+    expect(existsSync(join(root, 'vfx', 'voxels.vfx.json'))).toBe(false);
   } finally {
     await app?.close();
     rmSync(tmp, { recursive: true, force: true });

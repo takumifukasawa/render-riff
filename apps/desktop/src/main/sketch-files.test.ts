@@ -1,14 +1,16 @@
+import { EventEmitter } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_ACCELERATION,
   MAX_CUBE_BYTES,
   SketchFiles,
   type SketchChange,
+  type SketchWatch,
   checkSketchFiles,
   createSketchFiles,
   disposeSketchFiles,
@@ -448,5 +450,66 @@ describe('replaceSketchFiles (G5P4)', () => {
     await writeFile(join(root, 'post', 'a.post.json'), 'outside');
     expect((await replace('mine', 'base')).ok).toBe(false);
     await waitFor(() => seen.some((c) => c.text === 'outside'));
+  });
+});
+
+describe('an OS watch that fails (DA1)', () => {
+  type Fake = EventEmitter & { close: () => void };
+  const setup = (rearmMs: number, open: (n: number) => void = () => {}) => {
+    const made: Fake[] = [];
+    let tries = 0;
+    const watch = () => {
+      open(++tries);
+      const w = Object.assign(new EventEmitter(), { close: vi.fn() });
+      made.push(w);
+      return w as unknown as ReturnType<SketchWatch>;
+    };
+    files = createSketchFiles(root, 5, undefined, { watch, rearmMs });
+    return { made, tries: () => tries };
+  };
+  const path = () => join(root, 'vfx', 'a.glsl');
+  const start = async (seen: SketchChange[]) => {
+    await saveSketchFiles(files, 'vfx', 'one', 'a.glsl');
+    return watchSketchFiles(files, 'vfx', (c) => void seen.push(c), 'a.glsl');
+  };
+
+  it('is closed and opened again later; an edit made meanwhile is reported', async () => {
+    const { made } = setup(20);
+    const seen: SketchChange[] = [];
+    await start(seen);
+    await sleep(30);
+    made[0]!.emit('error', new Error('EPERM'));
+    expect(made[0]!.close).toHaveBeenCalled();
+    writeFileSync(path(), 'two');
+    expect(made).toHaveLength(1); // not at once
+    await waitFor(() => seen.length > 0);
+    expect(made).toHaveLength(2);
+    expect(seen.map((c) => c.text)).toEqual(['two']);
+  });
+
+  it('while the folder is gone it is tried once per interval, and the folder is not made again', async () => {
+    const { made, tries } = setup(20, (n) => {
+      if (n > 1 && n < 4) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    });
+    const seen: SketchChange[] = [];
+    await start(seen);
+    await rm(join(root, 'vfx'), { recursive: true });
+    made[0]!.emit('error', new Error('EPERM'));
+    await waitFor(() => made.length === 2);
+    expect(tries()).toBe(4);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it('nothing is opened after the last listener went or the service was closed', async () => {
+    const { made } = setup(10);
+    const stop = await start([]);
+    made[0]!.emit('error', new Error('EPERM'));
+    stop();
+    await start([]);
+    expect(made).toHaveLength(2);
+    made[1]!.emit('error', new Error('EPERM'));
+    disposeSketchFiles(files);
+    await sleep(50);
+    expect(made).toHaveLength(2);
   });
 });

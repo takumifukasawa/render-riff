@@ -262,7 +262,7 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
   }
   ```
 
-  Keys: `doc`, `params` (param keys as in `rr-module`: `type` float / vec2-4 / int / bool,
+  Keys: `doc`, `textures` ("Material variants"), `params` (param keys as in `rr-module`: `type` float / vec2-4 / int / bool,
   `default`, `doc`, `unit`, `min`, `max`; and `ui`: only `"color"`, only on a vec3 = an editor
   shows the value as a colour (hex + scale; a range with a `min` other than 0 or a `max` below 1
   does not fit one and keeps three number fields). The value is linear RGB, as the shader receives it; the WGSL and
@@ -272,7 +272,7 @@ vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal; }`, de
   arrive in `s` (`s.emissive` = `emissive` x `emissiveIntensity`, multiplied by the packer). Prelude = the `surface`
   slot's plus `flat uint rrInstance` (location 6) and group 2 binding 0 `readonly buffer
 RrMaterials { MeshMaterial rrMaterials[]; }` (std430, 112 B: `vec4 color`, `vec4 emissive`,
-  `vec4 rm` = roughness, metallic, `vec4 user[4]`). The params fill the 16 floats of `user`
+  `vec4 rm` = roughness, metallic, `vec4 user[4]`; the free floats: "Material variants"). The params fill the 16 floats of `user`
   tightly in declaration order (vecN = N floats, no padding; `int` / `bool` stored as floats).
   Same lint and G-buffer encode as the `surface` slot. The result carries `material` (`doc`,
   `params` with `offset` / `size` in floats) as soon as the declaration parses, and `line`
@@ -310,7 +310,9 @@ RrMaterials { MeshMaterial rrMaterials[]; }` (std430, 112 B: `vec4 color`, `vec4
   `Frame`, group 2 binding 0 `readonly buffer RrSdfObjects { SdfObject rrObjects[]; }` (std430,
   `SDF_OBJECT_SIZE` 176 B: `model`, `invModel`, `halfSize`, `color`, `march` = steps, hit epsilon,
   early-out 0/1, normal step), binding 1 `texture2D rrSceneDepth` (the real depth before the pass,
-  unfilterable), binding 2 `sampler rrDepthSmp`. `main` (`sdf_main()`): the ray unprojected
+  unfilterable), binding 2 `sampler rrDepthSmp`, binding 3 `readonly buffer RrMaterials` (M4A: one
+  `MeshMaterial` per object, same index and layout as a mesh instance's; the `Surface` starts from
+  it, `SdfObject.color` is not read by the template). `main` (`sdf_main()`): the ray unprojected
   through `rrInvViewProj` at the fragment's NDC (z 0 and 1), to object space, slab-clipped to the
   box and the far plane, clipped to the real depth (`texelFetch` at the pixel, clamped to the
   texture), sphere-traced up to `SDF_MAX_STEPS` (512), central-difference normal, frag depth, then
@@ -327,6 +329,66 @@ record, its group / binding / location, the float budget and the reserved names;
 budget, `mix` param and reserved names). The desktop utility routes fragment ids `grade`, `fragmentPass`, `surface`, `map`, `material.<name>` and `post.<name>` to
 these templates (`compileOptionsFor`). The passes that use them are T409 (post) and T414 (scene
 meshes).
+
+### Material variants (M4A)
+
+What the hosts of materials on SDF objects and of textures build on. Constants:
+`fragmentTemplateLayout()` (`materialTexture*`, `material*Texture*`, `materialUvLocation`,
+`sdfMaterialsBinding`), mirrored in render-graph `fragment-contract.ts` / `sdf.ts`.
+
+| template (`compile` options)                           | request `fragmentId`               | groups |
+| ------------------------------------------------------ | ---------------------------------- | ------ |
+| `fragmentSdf`                                          | `map`                              | 0 - 2  |
+| `fragmentSdf` + `textures`                             | `tex:map`                          | 0 - 3  |
+| `fragmentMaterial`                                     | `material.<name>`                  | 0 - 2  |
+| `fragmentMaterial` + `textures`                        | `tex:material.<name>`              | 0 - 3  |
+| `fragmentSdfMaterial` + `material: {fragmentId, code}` | `sdfMaterial:<map>:<material>`     | 0 - 2  |
+| the same + `textures`                                  | `tex:sdfMaterial:<map>:<material>` | 0 - 3  |
+
+Requests (`apps/desktop/src/shared/shader-variant.ts`): one `fragmentId` and one `code`. For a pair
+`code` = `pairedCode(map, material)`, so the export's table key (`<kind>/<fragmentId>/<sha256 of
+code>`) changes with either file and with the variant. The locations of a result carry `map` and
+`material.<material>`, never `tex:` or the pair's id.
+
+**Record** (`MeshMaterial`, 112 B, the free floats): `emissive.w` = bit mask of the ASSIGNED built-in
+textures (1 color, 2 normal, 4 roughness, 8 metallic; 0 = none), `rm.zw` = `uvScale` (a 0 component
+means 1). A slot whose bit is not set is never sampled; its binding still needs a texture (1x1).
+
+**Group 3** (textured variants only): binding 0 `sampler rrTexSmp` (filtering, repeat), 1 - 4
+`texture2D` color, normal, roughness, metallic, 5 - 8 the declared textures in order (only as many as
+the file declares are in the shader). A mesh also gets its uv at location 7 (`vec2`). Color multiplies
+the record's colour, roughness (G) and metallic (B) its values, before `surface()`; the normal
+texture is bound and not applied yet (M4N). On an SDF they are projected from three sides.
+
+**Declaration**: `"textures": {"mask": {"doc": "...", "colorSpace": "srgb" | "linear"}}` (default
+linear, at most 4; not a param's name and not one of `materialTextureReserved`). Parsed as
+`textures: [{name, doc, colorSpace, slot}]` (absent when there are none). Compiled without
+`textures`, such a file gives a `template` diagnostic at the first texture's name.
+
+**What the material file can use** in a textured variant (it may call these in a loop or an `if`:
+gradients or an explicit lod, never the implicit one):
+
+- `vec2 vUv`: on a mesh the mesh's uv x `uvScale`; on an SDF the object position seen along the
+  largest axis of the normal, x `uvScale` (texture v goes down). An untextured variant has no `vUv`.
+- `vec4 tex_<name>(vec2 uv)`: mips from the change of `vUv`, so scale with `uvScale`, not in GLSL.
+- `vec4 texLod_<name>(vec2 uv, float lod)`.
+- `vec4 texTri_<name>(vec3 p, vec3 n)`: from three sides, `p` and `n` in one space; `p` is multiplied by
+  `uvScale` here. Mips from the change of `vObjectPos`.
+- The lod inputs, per pixel in screen x / y: `vec2 rrUvDx`, `rrUvDy` (of `vUv`), `vec3 rrPosDx`,
+  `rrPosDy` (of `vObjectPos`, before `uvScale`). E.g. `texLod_mask(uv * 4.0, log2(4.0 * size *
+max(length(rrUvDx), length(rrUvDy))))` with `size` = the texture's size in texels.
+
+On a mesh `main` takes `dFdx` / `dFdy` of the uv and of `vObjectPos` in its first statements. On an
+SDF the changes are those of the hit point between this pixel's ray and its neighbours' on the tangent
+plane, with the pixel size of the Camera block (`rrNearFarSize.zw`), not `Frame.resolution`.
+
+**SDF + material** (`src/sdf_material.rs`): the map file comes first with every name it declares at
+global scope prefixed (`src/file_rename.rs`; positions map back, messages show the user's names), so
+both files may declare the same names and neither sees the other's. The map's own `surface()` is not
+called. The material sees `vWorldPos`, `vObjectPos`, `vNormal` (world normal of the hit) and `vColor`
+(the record's colour) as globals. Limits: a name that only a macro call declares is not renamed; a
+statement with a `#define`d name may be located at the `#define` (naga's spans, as in every template).
+Shadow and depth-only draws need only the `map` module.
 
 ### std140 uniform arrays
 

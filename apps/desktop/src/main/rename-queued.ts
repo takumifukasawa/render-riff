@@ -6,9 +6,9 @@
  */
 import { applySceneOps, type Scene } from '@render-riff/scene';
 import { DOC_FOLDERS, renameInDoc, touchesDocFolder } from '../shared/project-doc-folders';
+import { EFFECT_SUFFIX, VFX_FOLDER } from '../shared/project-effect-refs';
 import {
-  VFX_FOLDER,
-  renameEffectModuleRefs,
+  renameInEffect,
   renameRefChanges,
   renameRefOps,
   type RenamedItem,
@@ -25,7 +25,7 @@ export function textAfterRename(path: string, text: string, item: RenamedItem): 
   const folder = DOC_FOLDERS.find(
     (f) => path.startsWith(`${f.folder}/`) && path.endsWith(f.suffix) && touchesDocFolder(f, item),
   );
-  const effect = path.startsWith(`${VFX_FOLDER}/`) && path.endsWith('.vfx.json');
+  const effect = path.startsWith(`${VFX_FOLDER}/`) && path.endsWith(EFFECT_SUFFIX);
   if (!folder && !effect) return text;
   let doc: unknown;
   try {
@@ -35,7 +35,7 @@ export function textAfterRename(path: string, text: string, item: RenamedItem): 
   }
   const r = folder
     ? renameInDoc(folder, path.slice(folder.folder.length + 1), doc, item)
-    : renameEffectModuleRefs(doc, item);
+    : renameInEffect(path, doc, item);
   if ('problem' in r && r.problem !== null) throw refuse(path, item, r.problem);
   return 'count' in r && r.count > 0 ? renamedDocText(r.doc) : text;
 }

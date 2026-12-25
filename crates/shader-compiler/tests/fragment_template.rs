@@ -229,8 +229,8 @@ float map(vec3 p) {
 #[test]
 fn sdf_template_compiles_with_gbuffer_outputs_frag_depth_and_three_groups() {
     use shader_compiler::fragment_template::{
-        SDF_BINDING_DEPTH, SDF_BINDING_OBJECTS, SDF_BINDING_SAMPLER, SDF_CAMERA_GROUP,
-        SDF_FRAGMENT_ID, SDF_FRAME_GROUP, SDF_OBJECT_GROUP,
+        SDF_BINDING_DEPTH, SDF_BINDING_MATERIALS, SDF_BINDING_OBJECTS, SDF_BINDING_SAMPLER,
+        SDF_CAMERA_GROUP, SDF_FRAGMENT_ID, SDF_FRAME_GROUP, SDF_OBJECT_GROUP,
     };
     let c = compile_fragment(FragmentKind::Sdf, SDF_SPHERE);
     assert!(c.diagnostics.is_empty(), "{:?}", c.diagnostics);
@@ -249,6 +249,7 @@ fn sdf_template_compiles_with_gbuffer_outputs_frag_depth_and_three_groups() {
         (SDF_OBJECT_GROUP, SDF_BINDING_OBJECTS),
         (SDF_OBJECT_GROUP, SDF_BINDING_DEPTH),
         (SDF_OBJECT_GROUP, SDF_BINDING_SAMPLER),
+        (SDF_OBJECT_GROUP, SDF_BINDING_MATERIALS),
     ] {
         assert!(
             wgsl.contains(&format!("@group({g}) @binding({b})")),
@@ -283,6 +284,40 @@ fn sdf_template_object_record_matches_the_constant_size() {
     assert!(asm
         .glsl
         .contains("Surface surface(Surface s) {\n    return s;\n}"));
+}
+
+/// M4A: the surface starts from the object's material record, of the same layout as a mesh's.
+#[test]
+fn sdf_template_reads_the_material_record_of_a_mesh_instance() {
+    use shader_compiler::fragment_template::assemble_fragment;
+    use shader_compiler::material::{material_prelude, MATERIAL_FIELDS, MATERIAL_SIZE};
+    let asm = assemble_fragment(FragmentKind::Sdf, SDF_SPHERE);
+    assert!(asm.glsl.contains("MeshMaterial m = rrMaterials[rrObject];"));
+    assert!(asm
+        .glsl
+        .contains("Surface(m.color.rgb, m.rm.x, m.rm.y, m.emissive.rgb, n)"));
+    let record = |g: &str| {
+        let at = g.find("struct MeshMaterial {").unwrap();
+        g[at..at + g[at..].find("};").unwrap()].to_string()
+    };
+    assert_eq!(record(&asm.glsl), record(&material_prelude()));
+    let wgsl = compile_fragment(FragmentKind::Sdf, SDF_SPHERE)
+        .wgsl
+        .unwrap();
+    let m = naga::front::wgsl::parse_str(&wgsl).unwrap();
+    let (_, t) = m
+        .types
+        .iter()
+        .find(|(_, t)| t.name.as_deref() == Some("MeshMaterial"))
+        .unwrap();
+    let naga::TypeInner::Struct { members, span } = &t.inner else {
+        panic!()
+    };
+    assert_eq!(*span, MATERIAL_SIZE);
+    assert_eq!(
+        members.iter().map(|m| m.offset).collect::<Vec<_>>(),
+        MATERIAL_FIELDS.iter().map(|f| f.offset).collect::<Vec<_>>()
+    );
 }
 
 #[test]
