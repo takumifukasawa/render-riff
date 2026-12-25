@@ -35,14 +35,24 @@ type ViewSpec = { scale?: number; height?: number; exclude?: string[] };
 
 function setup() {
   let device = fakeDevice();
-  /** The texture bound as `prev` in each user draw, by pass name. */
+  /** The texture bound as `prev` in each user draw, by pass name (the groups live on: see the draw). */
   const prev = new Map<string, string>();
   const watch = () => {
-    const make = device.createBindGroup.bind(device);
-    device.createBindGroup = (d) => {
-      const e = [...d.entries].find((x) => x.binding === 1)!.resource as GPUTextureView;
-      if ([...d.entries].length === 6) prev.set(d.label!, e.label.replace(/#.*/, ''));
-      return make(d);
+    const encoderOf = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (e) => {
+      const encoder = encoderOf(e);
+      const begin = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (d) => {
+        const pass = begin(d);
+        pass.setBindGroup = (_i: number, group: GPUBindGroup | null | undefined) => {
+          const { label, entries } = group as unknown as GPUBindGroupDescriptor;
+          const all = [...(entries ?? [])];
+          const e = all.find((x) => x.binding === 1)?.resource as GPUTextureView;
+          if (all.length === 6) prev.set(label!, e.label.replace(/#.*/, ''));
+        };
+        return pass;
+      };
+      return encoder;
     };
   };
   watch();

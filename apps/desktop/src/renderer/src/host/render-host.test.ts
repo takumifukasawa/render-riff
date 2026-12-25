@@ -634,6 +634,45 @@ describe('RenderHost render graph (T404)', () => {
     expect(statsRenderHost(host).viewFrames).toEqual({ game: 107 });
   });
 
+  it('RA2: a monitor canvas that throws leaves the view drawn, and is reported once until it works again', async () => {
+    const g = fakeGpu();
+    const f = fakeFrames();
+    const errors: unknown[][] = [];
+    const host = createRenderHost({
+      gpu: g.gpu,
+      requestFrame: f.requestFrame,
+      cancelFrame: f.cancelFrame,
+      log: { ...quietLog, error: (...a: unknown[]) => void errors.push(a) },
+    });
+    await acquireDeviceRenderHost(host);
+    const tex = () => g.context.getCurrentTexture() as unknown as GPUTexture;
+    let broken = true;
+    addClientRenderHost(host, { frame: () => {} });
+    addViewRenderHost(host, {
+      name: 'game',
+      canvasSize: () => ({ width: 320, height: 180 }),
+      output: tex,
+      camera: () => null,
+      monitor: () => {
+        if (broken) throw new Error('monitor closed');
+        return tex();
+      },
+    });
+    const passes = () => graphJSONRenderHost(host)!.views.find((v) => v.name === 'game')!.passes;
+    for (let i = 0; i < 3; i++) f.tick();
+    expect(statsRenderHost(host).viewFrames).toEqual({ game: 3 });
+    expect(passes()).toContain('present');
+    expect(passes()).not.toContain('present-monitor');
+    expect(errors).toHaveLength(1);
+    broken = false;
+    f.tick();
+    expect(passes()).toContain('present-monitor');
+    broken = true;
+    f.tick();
+    f.tick();
+    expect(errors).toHaveLength(2);
+  });
+
   it('R401: a pass disabled by an encode throw gets another try when panic goes back to off', async () => {
     const { g, f, host } = setup();
     let throws = true;

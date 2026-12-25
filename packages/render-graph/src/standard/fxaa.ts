@@ -113,6 +113,8 @@ export interface FxaaPassOptions {
   target: string;
 }
 
+type FxaaView = { act: GPUBuffer; src: GPUTextureView | null; group: GPUBindGroup | null };
+
 export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
   const s = {
     device: null as GPUDevice | null,
@@ -120,8 +122,9 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
     module: null as GPUShaderModule | null,
     sampler: null as GPUSampler | null,
     pipelines: new Map<GPUTextureFormat, GPURenderPipeline>(),
-    /** The active-size uniform per view. */
-    acts: new Map<string, GPUBuffer>(),
+    /** Per view: the active-size uniform and the bind group of the source it was made for. */
+    views: new Map<string, FxaaView>(),
+    actData: new Float32Array(4),
   };
   const reset = (device: GPUDevice | null) => {
     s.device = device;
@@ -129,8 +132,8 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
     s.module = null;
     s.sampler = null;
     s.pipelines.clear();
-    for (const b of s.acts.values()) b.destroy();
-    s.acts.clear();
+    for (const v of s.views.values()) v.act.destroy();
+    s.views.clear();
   };
   const layout = (device: GPUDevice) =>
     (s.layout ??= device.createBindGroupLayout({
@@ -173,31 +176,44 @@ export function createFxaaPass<V = unknown>(o: FxaaPassOptions): GraphPass<V> {
         addressModeU: 'clamp-to-edge',
         addressModeV: 'clamp-to-edge',
       });
-      let act = s.acts.get(ctx.view.name);
-      if (!act) {
-        act = device.createBuffer({ label: 'fxaa active', size: 16, usage: UNIFORM_COPY_DST });
-        s.acts.set(ctx.view.name, act);
+      let v = s.views.get(ctx.view.name);
+      if (!v) {
+        const act = device.createBuffer({
+          label: 'fxaa active',
+          size: 16,
+          usage: UNIFORM_COPY_DST,
+        });
+        s.views.set(ctx.view.name, (v = { act, src: null, group: null }));
       }
       const a = activeSizeOf(ctx.activeRect, ctx.renderSize, src);
-      device.queue.writeBuffer(act, 0, new Float32Array([a.width, a.height, 0, 0]));
-      const group = device.createBindGroup({
-        label: 'fxaa',
-        layout: layout(device),
-        entries: [
-          { binding: 0, resource: src.mip(0) },
-          { binding: 1, resource: s.sampler },
-          { binding: 2, resource: { buffer: act } },
-        ],
-      });
+      s.actData[0] = a.width;
+      s.actData[1] = a.height;
+      device.queue.writeBuffer(v.act, 0, s.actData);
+      if (!v.group || v.src !== src.mip(0)) {
+        v.src = src.mip(0);
+        v.group = device.createBindGroup({
+          label: 'fxaa',
+          layout: layout(device),
+          entries: [
+            { binding: 0, resource: v.src },
+            { binding: 1, resource: s.sampler },
+            { binding: 2, resource: { buffer: v.act } },
+          ],
+        });
+      }
       const pass = encoder.beginRenderPass({
         label: 'fxaa',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
       setActiveViewport(pass, activeSizeOf(ctx.activeRect, ctx.renderSize, dst));
       pass.setPipeline(pipeline(device, dst.format));
-      pass.setBindGroup(0, group);
+      pass.setBindGroup(0, v.group);
       pass.draw(3);
       pass.end();
+    },
+    releaseView(view) {
+      s.views.get(view)?.act.destroy();
+      s.views.delete(view);
     },
     destroy() {
       reset(null);

@@ -80,14 +80,24 @@ export interface GradePassOptions {
   inputs?: FrameInputs;
 }
 
+type GradeView = {
+  ubo: GPUBuffer;
+  src: GPUTextureView | null;
+  lut: GPUTextureView | null;
+  group: GPUBindGroup | null;
+};
+
 export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V>[] {
   const s = {
     device: null as GPUDevice | null,
     layout: null as GPUBindGroupLayout | null,
     module: null as GPUShaderModule | null,
     pipelines: new Map<GPUTextureFormat, GPURenderPipeline>(),
-    /** One uniform block per view (T419R: the active size differs per view). */
-    ubos: new Map<string, GPUBuffer>(),
+    /**
+     * Per view: its uniform block (T419R: the active size differs per view) and the bind group of
+     * the source and LUT it was made for.
+     */
+    views: new Map<string, GradeView>(),
     lutTex: null as GPUTexture | null,
     lutView: null as GPUTextureView | null,
     lutVersion: -1,
@@ -95,17 +105,18 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     /** The user slot's Frame uniform per view (T419R2: resolution / rrSceneActive per view). */
     frames: new Map<string, GPUBuffer>(),
     frameData: new Float32Array(FRAME_FLOAT_COUNT),
+    params: new Float64Array(FRAGMENT_PARAMS),
     identity: null as GPURenderPipeline | null,
   };
   const reset = (device: GPUDevice | null) => {
-    for (const b of s.ubos.values()) b.destroy();
+    for (const v of s.views.values()) v.ubo.destroy();
     s.lutTex?.destroy();
     for (const b of s.frames.values()) b.destroy();
     s.device = device;
     s.layout = null;
     s.module = null;
     s.pipelines.clear();
-    s.ubos.clear();
+    s.views.clear();
     s.lutTex = null;
     s.lutView = null;
     s.lutVersion = -1;
@@ -162,18 +173,17 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
     s.lutVersion = o.lut.version;
     return s.lutView;
   };
-  const ubo = (device: GPUDevice, view: string) => {
-    let b = s.ubos.get(view);
-    if (!b)
-      s.ubos.set(
-        view,
-        (b = device.createBuffer({
-          label: 'grade',
-          size: GRADE_UNIFORM_FLOATS * 4,
-          usage: UNIFORM_COPY_DST,
-        })),
-      );
-    return b;
+  const viewOf = (device: GPUDevice, view: string): GradeView => {
+    let v = s.views.get(view);
+    if (!v) {
+      const ubo = device.createBuffer({
+        label: 'grade',
+        size: GRADE_UNIFORM_FLOATS * 4,
+        usage: UNIFORM_COPY_DST,
+      });
+      s.views.set(view, (v = { ubo, src: null, lut: null, group: null }));
+    }
+    return v;
   };
   const identity = (device: GPUDevice) => {
     if (s.identity) return s.identity;
@@ -202,7 +212,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
       const device = ctx.device;
       if (s.device !== device) reset(device);
       device.queue.writeBuffer(
-        ubo(device, ctx.view.name),
+        viewOf(device, ctx.view.name).ubo,
         0,
         gradeUniform(
           o.settings(),
@@ -217,25 +227,35 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
       if (s.device !== device) reset(device);
       const src = ctx.resources.texture(o.source);
       const dst = ctx.resources.texture(o.builtin);
-      const group = device.createBindGroup({
-        label: 'grade',
-        layout: layout(device),
-        entries: [
-          { binding: 0, resource: src.mip(0) },
-          { binding: 1, resource: fragmentShared(device).sampler },
-          { binding: 2, resource: lutView(device) },
-          { binding: 3, resource: { buffer: ubo(device, ctx.view.name) } },
-        ],
-      });
+      const v = viewOf(device, ctx.view.name);
+      const lut = lutView(device);
+      if (!v.group || v.src !== src.mip(0) || v.lut !== lut) {
+        v.src = src.mip(0);
+        v.lut = lut;
+        v.group = device.createBindGroup({
+          label: 'grade',
+          layout: layout(device),
+          entries: [
+            { binding: 0, resource: v.src },
+            { binding: 1, resource: fragmentShared(device).sampler },
+            { binding: 2, resource: lut },
+            { binding: 3, resource: { buffer: v.ubo } },
+          ],
+        });
+      }
       const pass = encoder.beginRenderPass({
         label: 'grade',
         colorAttachments: [{ view: dst.mip(0), loadOp: 'clear', storeOp: 'store' }],
       });
       setActiveViewport(pass, ctx.activeRect);
       pass.setPipeline(pipeline(device, dst.format));
-      pass.setBindGroup(0, group);
+      pass.setBindGroup(0, v.group);
       pass.draw(3);
       pass.end();
+    },
+    releaseView(view) {
+      s.views.get(view)?.ubo.destroy();
+      s.views.delete(view);
     },
     destroy() {
       reset(null);
@@ -265,8 +285,8 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
         });
         s.frames.set(ctx.view.name, frame);
       }
-      const params = [...o.settings().user];
-      params.length = FRAGMENT_PARAMS;
+      const { user } = o.settings();
+      for (let i = 0; i < FRAGMENT_PARAMS; i++) s.params[i] = user[i] ?? 0;
       device.queue.writeBuffer(
         frame,
         0,
@@ -277,7 +297,7 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
           time: ctx.frame.time,
           dt: ctx.frame.dt,
           timeline: timelineClockOf(ctx.frame),
-          params,
+          params: s.params,
           // T419R2: rrSceneLod(uv) maps into the active rect of the full-size input
           sceneActive: isFullRect(ctx.activeRect, src) ? null : ctx.activeRect,
           ...(o.inputs ? { inputs: o.inputs } : {}),
@@ -293,6 +313,10 @@ export function createGradePasses<V = unknown>(o: GradePassOptions): GraphPass<V
         target: dst.mip(0),
         viewport: ctx.activeRect,
       });
+    },
+    releaseView(view) {
+      s.frames.get(view)?.destroy();
+      s.frames.delete(view);
     },
     destroy() {
       o.slot.dispose();

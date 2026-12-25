@@ -382,6 +382,8 @@ export type RenderHost = {
   readonly views: HostView[];
   /** Per-view rate (TimeSkipper fed with the rendered frames' timestamps) + executed frames. */
   readonly viewRates: Map<HostView, { skipper: TimeSkipper; frames: number; lastRanIndex: number }>;
+  /** Views whose monitor canvas threw last time (`monitorOf`). */
+  readonly monitorFailed: WeakSet<HostView>;
   lastViews: View[];
   /**
    * F3: the graph view each registered view ran with last (one `Map.set` per ran view per frame;
@@ -461,6 +463,7 @@ export function createRenderHost(o: RenderHostOptions = {}): RenderHost {
     pendingPasses: [],
     views: [],
     viewRates: new Map<HostView, { skipper: TimeSkipper; frames: number; lastRanIndex: number }>(),
+    monitorFailed: new WeakSet(),
     lastViews: [],
     lastViewByName: new Map(),
     dynResOn: false,
@@ -999,6 +1002,19 @@ export function graphJSONRenderHost(self: RenderHost): GraphJSON | null {
   return self.graph_ ? graphToJSON(self.graph_, self.lastViews) : null;
 }
 
+/** The view's monitor canvas. One that throws costs the monitor only: said once until it works again. */
+function monitorOf(self: RenderHost, v: HostView): GPUTexture | null {
+  try {
+    const monitor = v.monitor?.() ?? null;
+    self.monitorFailed.delete(v);
+    return monitor;
+  } catch (e) {
+    if (!self.monitorFailed.has(v)) self.log.error(`[host] monitor of view ${v.name} failed`, e);
+    self.monitorFailed.add(v);
+    return null;
+  }
+}
+
 function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
   const g = self.graph_;
   const device = deviceRenderHost(self);
@@ -1015,7 +1031,7 @@ function renderGraphRenderHost(self: RenderHost, f: HostFrame): void {
       if (!viewDueRenderHost(self, v, f.timestamp)) return;
       const output = v.output();
       if (!output) return;
-      const monitor = v.monitor?.() ?? null;
+      const monitor = monitorOf(self, v);
       // one encode per view: from `graded` (post on) or from `scene` (the view skips `post`)
       const postOn = !v.queues || v.queues.includes('post');
       // T420: with `aa.fxaa` on (and the post chain running, the FXAA pass not failed, no panic

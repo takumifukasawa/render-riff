@@ -17,13 +17,7 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 
 ## 2026-12-25 Pre-push review, rendering and player: what is left open (read in the code, not reproduced)
 `R/` is `apps/desktop/src/renderer/src/`.
-- A device loss during the Engine's first init can install objects of the lost device (`R/engine/engine.ts` `doInitEngine` has no epoch check after its await).
-- Two grade LUT loads can land out of order (`R/host/user-passes.ts`): the older file wins. To repay: a request counter.
-- A throw from the game monitor canvas drops the game view for that frame (`R/host/render-host.ts`).
-- Bind groups, texture views and small arrays are made on every frame in grade, fxaa, user-fragment and full-pass. Cost not measured.
-- A material whose GLSL file is missing reads the folder again each time it is referenced again (`R/host/file-slots.ts`).
 - Player: a script's exception on the page names the component type, not the file and line (the output maps only `rr-script:` stack frames, `shared/scripts.ts` `FRAME_RE`; an exported script runs from an http URL). A material only a timeline keys while it runs is not exported either, and the report names only what scripts assign.
-- Switching the full pass off and on in an open view keeps its old feedback picture (`packages/render-graph/src/standard/full-pass.ts`); since FP1 a change between scenes with the pass on and off does this too, so a feedback shader can fade in an older picture. To repay: drop the history when the pass goes off.
 - Shader `time` is a 32-bit float of seconds: one step is 1.95 ms after 4.5 hours and 3.9 ms after 9.1 hours. Restart sets it to 0.
 
 ## 2026-12-25 Electron fuses are not set in the packaged app
@@ -47,9 +41,6 @@ Paths are under `apps/desktop/src/`. The high and medium items are fixed (SV1, R
 - The MIDI panel says "No MIDI" for a param that lost its `range` (`inspector/MidiRows.tsx`); the faders of the Show deck do not.
 - S1H (`host/view-rest.ts`): the first stage-1 frame after the stage-3 view closes allocates its targets again; its cost, and the GPU memory freed while resting, are not measured.
 - `post.*` through a real MCP process (rr-mcp) is not tested; the e2e calls the API directly.
-
-## 2026-12-24 A rename while the shader compiler is down leaves the function without a source (read only, not reproduced)
-- `apps/desktop/src/renderer/src/host/file-slot-rename.ts` `renameFileSlot`: when the apply of the moved text ends in `host-error`, the new id stays in `userApplied`, so the renamed file is not read, and `applied` has no text for it. That SDF map, material or post pass does not run until it is applied or saved again. SDF maps did the same before F4R.
 
 ## 2026-12-24 The orchestrator role doc is behind the harness template (2.16.0 / 2.17.0)
 - `docs/roles/orchestrator.md` is a seed file, so `harness update` never changes it. The new template says: one implementer at a time, the look checks collected into the last approval, the default branch merged in before the final review's full check. This project still runs up to two implementers at once (backlog-sweep.md).

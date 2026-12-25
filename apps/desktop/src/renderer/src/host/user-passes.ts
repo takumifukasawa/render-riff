@@ -10,7 +10,12 @@
  * Plus the grade LUT: `grade.lut` loads `<sketch>/<file>.cube` through the sketch files API.
  * Plain functions over the host.
  */
-import { parseCube, setLut, type UserFragment } from '@render-riff/render-graph/standard';
+import {
+  parseCube,
+  setLut,
+  type LutHolder,
+  type UserFragment,
+} from '@render-riff/render-graph/standard';
 import {
   FRAGMENT_PASS_FRAGMENT_ID,
   GRADE_FRAGMENT_ID,
@@ -80,14 +85,24 @@ export interface LutStatus {
   error: string;
 }
 
-/** Load (or clear with '') the grade LUT; resolves with what the HUD shows. */
+/** The number of LUT requests so far, per holder: only the newest one may set the LUT. */
+const lutRequests = new WeakMap<LutHolder, number>();
+
+/**
+ * Load (or clear with '') the grade LUT; resolves with what the HUD shows (null = a newer request
+ * came while this one was loading: it says and changes nothing).
+ */
 export async function loadGradeLut(
   host: RenderHost,
   api: SketchApi | undefined,
   path: string,
-): Promise<LutStatus> {
+): Promise<LutStatus | null> {
+  const holder = host.user.lut;
+  const request = (lutRequests.get(holder) ?? 0) + 1;
+  lutRequests.set(holder, request);
+  const newest = () => lutRequests.get(holder) === request;
   if (path === '') {
-    setLut(host.user.lut, null);
+    setLut(holder, null);
     return { path: '', error: '' };
   }
   const m = LUT_PATH_RE.exec(path);
@@ -95,9 +110,12 @@ export async function loadGradeLut(
     return { path: '', error: `bad LUT path ${JSON.stringify(path)} (want <sketch>/<name>.cube)` };
   if (!api) return { path: '', error: 'no sketch files API' };
   try {
-    setLut(host.user.lut, parseCube(await api.load(m[1]!, m[2]!)));
+    const text = await api.load(m[1]!, m[2]!);
+    if (!newest()) return null;
+    setLut(holder, parseCube(text));
     return { path, error: '' };
   } catch (e) {
+    if (!newest()) return null;
     return { path: '', error: e instanceof Error ? e.message : String(e) };
   }
 }

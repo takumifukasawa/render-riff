@@ -50,7 +50,8 @@ export type FileSlotFamily = {
   readonly build: (device: GPUDevice, fragment: GPUShaderModule) => Promise<GPURenderPipeline>;
   /**
    * A missing file is created with this text. Null: it is reported once and read again only when it
-   * is referenced anew or `retryMissingFileSlot` asks (nothing polls for it).
+   * is referenced anew or `retryMissingFileSlot` asks (nothing polls for it), at most once per
+   * `FILE_SLOT_RETRY_MS`: an earlier wish waits for that.
    */
   readonly fallback: string | null;
   /**
@@ -80,6 +81,8 @@ export type FileSlot = {
    */
   state: 'idle' | 'loading' | 'done' | 'wait' | 'missing';
   retryAt: number;
+  /** `missing`, and asked for since the last look: looked for again at `retryAt`. */
+  wanted: boolean;
   /** The wait is for the GPU device (a failed apply), not for the file (a failed read). */
   needsDevice: boolean;
   failures: number;
@@ -232,6 +235,7 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     controller,
     state: 'idle',
     retryAt: 0,
+    wanted: false,
     needsDevice: false,
     failures: 0,
     job: 0,
@@ -460,7 +464,7 @@ export function syncFileSlots(self: FileSlots, files: Iterable<string>): void {
       s.hidden = false;
       if (s.shown.length > 0) d.onDiagnostics(s.id, s.shown);
     }
-    if (s.state === 'missing' && !before.has(file)) s.state = 'idle';
+    if (!before.has(file) && lookAgain(self, s)) noteMissing(self, s);
     // `fileFirst`: a slot the start restore made has not read its file yet
     if (s.state === 'idle' || (family.fileFirst && s.state === 'done' && !s.asked))
       void autoLoad(self, s);
@@ -486,6 +490,11 @@ function noteLoadError(self: FileSlots, s: FileSlot, reason: string, message: st
   }
   self.loadErrors.set(s.file, reason);
 }
+
+const noteUnreadable = (self: FileSlots, s: FileSlot, why: string) =>
+  noteLoadError(self, s, why, `cannot load ${self.family.displayPath(s.file)}: ${why}`);
+
+const noteMissing = (self: FileSlots, s: FileSlot) => noteUnreadable(self, s, 'no such file');
 
 const SKIPPED =
   'not loaded: the app did not survive the last start or load with this shader (a crash or a GPU hang); change the file, or apply it again, to run it';
@@ -545,11 +554,16 @@ async function loadFile(self: FileSlots, s: FileSlot): Promise<void> {
       : d.sketch.load(family.folder, s.file, family.fallback));
   } catch (e) {
     const missing = family.fallback === null && (await isMissing(self, s.file));
-    const msg = missing ? 'no such file' : e instanceof Error ? e.message : String(e);
     if (!mine()) return;
-    noteLoadError(self, s, msg, `cannot load ${family.displayPath(s.file)}: ${msg}`);
-    if (missing) s.state = 'missing';
-    else waitSlot(self, s, false);
+    if (missing) {
+      s.state = 'missing';
+      s.wanted = false;
+      s.retryAt = now(self) + FILE_SLOT_RETRY_MS;
+      noteMissing(self, s);
+      return;
+    }
+    noteUnreadable(self, s, e instanceof Error ? e.message : String(e));
+    waitSlot(self, s, false);
     return;
   }
   // an editor apply may have arrived while the file was read: it wins
@@ -622,7 +636,18 @@ export function changedFileSlot(self: FileSlots, file: string, text: string): bo
 /** Look for a missing file again at the next `sync` (something that names it was read again). */
 export function retryMissingFileSlot(self: FileSlots, file: string): void {
   const s = self.slots.get(file);
-  if (s?.state === 'missing') s.state = 'idle';
+  if (s) lookAgain(self, s);
+}
+
+/**
+ * A missing file is asked for: read at the next `sync`, or (true) at a frame once its last look is
+ * old enough.
+ */
+function lookAgain(self: FileSlots, s: FileSlot): boolean {
+  if (s.state !== 'missing') return false;
+  s.wanted = now(self) < s.retryAt;
+  if (!s.wanted) s.state = 'idle';
+  return s.wanted;
 }
 
 /**
@@ -677,8 +702,9 @@ export function swapFileSlots(self: FileSlots): void {
     }
   let t: number | null = null;
   for (const s of self.slots.values()) {
-    if (s.state !== 'wait' || !self.referenced.has(s.file)) continue;
-    if (s.needsDevice && self.d.device() === null) continue; // still recovering
+    const waits = s.state === 'wait' || (s.state === 'missing' && s.wanted);
+    if (!waits || !self.referenced.has(s.file)) continue;
+    if (s.state === 'wait' && s.needsDevice && self.d.device() === null) continue; // still recovering
     t ??= now(self);
     if (t >= s.retryAt) void autoLoad(self, s);
   }

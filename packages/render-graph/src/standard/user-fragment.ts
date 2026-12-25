@@ -305,21 +305,53 @@ export interface FragmentDraw {
   viewport?: Size;
 }
 
-/** One full-screen draw of a user fragment into `target` (cleared first). */
-export function drawUserFragment(d: FragmentDraw): void {
-  const s = fragmentShared(d.device);
+type FragmentGroup = {
+  readonly scene: GPUTextureView;
+  readonly prev: GPUTextureView;
+  readonly capture: GPUTextureView;
+  readonly depth: GPUTextureView;
+  readonly group: GPUBindGroup;
+};
+
+/**
+ * The bind group of the last draw with a frame uniform. A pass has one such buffer per view, so an
+ * entry lives as long as the pass keeps the view, and is made again when a texture of it changes.
+ */
+const groups = new WeakMap<GPUBuffer, FragmentGroup>();
+
+function fragmentGroup(d: FragmentDraw, s: Shared): GPUBindGroup {
+  const { scene } = d;
+  const prev = d.prev ?? s.color;
+  const capture = d.capture ?? s.color;
+  const depth = d.depth ?? s.depth;
+  const have = groups.get(d.frame);
+  if (
+    have &&
+    have.scene === scene &&
+    have.prev === prev &&
+    have.capture === capture &&
+    have.depth === depth
+  )
+    return have.group;
   const group = d.device.createBindGroup({
     label: d.label,
     layout: s.layout,
     entries: [
       { binding: FRAGMENT_FRAME_BINDING, resource: { buffer: d.frame } },
-      { binding: FRAGMENT_PREV_BINDING, resource: d.prev ?? s.color },
-      { binding: FRAGMENT_CAPTURE_BINDING, resource: d.capture ?? s.color },
-      { binding: FRAGMENT_DEPTH_BINDING, resource: d.depth ?? s.depth },
+      { binding: FRAGMENT_PREV_BINDING, resource: prev },
+      { binding: FRAGMENT_CAPTURE_BINDING, resource: capture },
+      { binding: FRAGMENT_DEPTH_BINDING, resource: depth },
       { binding: FRAGMENT_SAMPLER_BINDING, resource: s.sampler },
-      { binding: FRAGMENT_SCENE_BINDING, resource: d.scene },
+      { binding: FRAGMENT_SCENE_BINDING, resource: scene },
     ],
   });
+  groups.set(d.frame, { scene, prev, capture, depth, group });
+  return group;
+}
+
+/** One full-screen draw of a user fragment into `target` (cleared first). */
+export function drawUserFragment(d: FragmentDraw): void {
+  const group = fragmentGroup(d, fragmentShared(d.device));
   const pass = d.encoder.beginRenderPass({
     label: d.label,
     colorAttachments: [{ view: d.target, loadOp: 'clear', storeOp: 'store' }],
