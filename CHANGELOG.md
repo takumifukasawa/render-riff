@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Menus, fix: a menu, a select list or a dialog that lies over the edge between two panels takes the clicks there; the edge was above it and a click on that strip did nothing.
 - Inspector (M4F3): meshes and SDF objects have a UV Scale row: their own value or the material's, with undo and "Revert to material value".
 - Materials, fixes (M4F2): the web player no longer reports a missing shader when a material with an image loads after another one that shares its GLSL file; an SDF object keeps its look for as long as its new material takes to load.
 - Export and images, fixes (M4F1): exporting again into the same folder after a rename that changes only upper / lower case no longer loses the file (macOS, Windows). Where the disk ignores case, a file of your own in that folder whose name differs from an exported one only in case stops the export instead of being overwritten. An image over 16384 pixels a side is refused with a message instead of being decoded; textures over the memory limit are tried again when another one's upload fails.

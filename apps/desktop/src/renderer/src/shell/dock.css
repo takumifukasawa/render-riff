@@ -24,6 +24,9 @@
   --dv-drag-over-background-color: var(--vj-surface-drop);
   --dv-drag-over-border-color: var(--vj-control-border);
   font-family: var(--vj-font-ui);
+  /* dockview's z-indexes (a sash: 99, an overlay: 999) stay inside the dock: menus, selects and
+     dialogs are drawn on the body with less (kit.css) and must lie over the edges of the panels */
+  isolation: isolate;
 }
 
 /*

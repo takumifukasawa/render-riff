@@ -127,6 +127,21 @@ test('Project panel context menu: New Folder / New Shader / Rename / Delete / Co
 
     // Copy Path (project-relative) and Copy Absolute Path, Reveal: through main (recorded)
     await item('pb02/blob.glsl').click({ button: 'right' });
+    await expect(menu).toBeVisible();
+    // the menu opens over the edges of the panels: none of them (dockview's sashes) lies on it, or a
+    // click there would grab the edge instead of the item
+    const edges = await menu.evaluate((el) => {
+      const m = el.getBoundingClientRect();
+      return [...document.querySelectorAll('.dv-sash.dv-enabled')].flatMap((sash) => {
+        const r = sash.getBoundingClientRect();
+        const [x0, x1] = [Math.max(m.left, r.left), Math.min(m.right, r.right)];
+        const [y0, y1] = [Math.max(m.top, r.top), Math.min(m.bottom, r.bottom)];
+        if (x1 - x0 < 1 || y1 - y0 < 1) return [];
+        return [el.contains(document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2))];
+      });
+    });
+    expect(edges.length, 'the menu crosses an edge').toBeGreaterThan(0);
+    expect(edges).not.toContain(false);
     await menu.getByTestId('project-menu-copy-path').click();
     await expect(menu).toHaveCount(0);
     await expect(panel.locator('[data-slot="project-op-status"]')).toContainText('pb02/blob.glsl');
