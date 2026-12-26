@@ -20,7 +20,7 @@ import type {} from '../src/renderer/src/preload-check'; // Window.api typing
 import type {} from '../src/renderer/src/stage3/test-hook';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
-import { expect, test } from './fixtures';
+import { expect } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 
 type Vec3 = [number, number, number];
@@ -72,8 +72,8 @@ const PLAIN_GLSL = `Surface surface(Surface s) {
 }
 `;
 
-test('M4T: images on meshes: orientation, uvScale, mips, GLSL, a new file, a broken one, the limit', async () => {
-  test.setTimeout(300_000);
+/** The body of the M4T test of materials.spec.ts. */
+export async function checkMaterialTextures(): Promise<void> {
   const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-m4t-sketch-')));
   for (const dir of ['materials', 'textures']) mkdirSync(join(root, dir), { recursive: true });
   const image = (file: string, data: Buffer | string) =>
@@ -313,4 +313,4 @@ test('M4T: images on meshes: orientation, uvScale, mips, GLSL, a new file, a bro
     rmSync(dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
-});
+}

@@ -317,7 +317,6 @@
         "material-files.spec.ts",
         "material-api.spec.ts",
         "material-params.spec.ts",
-        "material-textures.spec.ts",
         "materials.spec.ts"
       ]
     },
