@@ -210,8 +210,15 @@ fn the_built_in_color_multiplies_the_record_before_surface_when_assigned() {
         ),
     ] {
         let main = &g[g.find("void main() {").unwrap()..];
-        for (bit, apply) in [(4, "s.roughness *= "), (8, "s.metallic *= ")] {
-            assert!(main.contains(&format!("if (rrHasTexture(m, {bit})) {{\n        {apply}")));
+        // glTF's channels: one image can be both
+        for (bit, name, channel) in [(4, "roughness", "g"), (8, "metallic", "b")] {
+            let apply = format!("s.{name} *= {}.{channel};", sample.replace("color", name));
+            assert!(
+                main.contains(&format!(
+                    "if (rrHasTexture(m, {bit})) {{\n        {apply}\n    }}"
+                )),
+                "{apply}\n{main}"
+            );
         }
         let test = main.find("if (rrHasTexture(m, 1)) {").unwrap();
         let mul = main.find(&format!("s.albedo *= {sample}.rgb;")).unwrap();
