@@ -27,7 +27,10 @@ export type TextureRow = {
 type Slot = (typeof MATERIAL_TEXTURE_SLOTS)[number];
 const SLOTS: Readonly<Record<Slot, { label: string; tip: string }>> = {
   color: { label: 'Colour', tip: 'Image of the surface colour (sRGB), times Colour' },
-  normal: { label: 'Normal', tip: 'Normal map (tangent space)' },
+  normal: {
+    label: 'Normal',
+    tip: 'Normal map (tangent space, linear, +Y / green = up as in glTF and OpenGL)',
+  },
   roughness: { label: 'Roughness', tip: 'Green channel of the image, times Roughness' },
   metallic: { label: 'Metallic', tip: 'Blue channel of the image, times Metallic' },
 };

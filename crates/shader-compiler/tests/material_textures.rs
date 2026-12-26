@@ -167,17 +167,19 @@ fn every_variant_validates_with_the_bindings_of_the_contract() {
 fn a_mesh_takes_the_derivatives_before_any_branch() {
     let g = compile_material_textured(ID, MASKED).compile.assembled_glsl;
     let main = &g[g.find("void main() {").unwrap()..];
-    let first: Vec<_> = main.lines().skip(1).take(4).map(str::trim).collect();
+    let first: Vec<_> = main.lines().skip(1).take(6).map(str::trim).collect();
     assert_eq!(
         first,
         [
             "rrUvDx = dFdx(rrMeshUv);",
             "rrUvDy = dFdy(rrMeshUv);",
             "rrPosDx = dFdx(vObjectPos);",
-            "rrPosDy = dFdy(vObjectPos);"
+            "rrPosDy = dFdy(vObjectPos);",
+            "vec3 rrWorldDx = dFdx(vWorldPos);",
+            "vec3 rrWorldDy = dFdy(vWorldPos);"
         ]
     );
-    assert_eq!(g.matches("dFd").count(), 4);
+    assert_eq!(g.matches("dFd").count(), 6);
 }
 
 #[test]
@@ -215,6 +217,40 @@ fn the_built_in_color_multiplies_the_record_before_surface_when_assigned() {
         let mul = main.find(&format!("s.albedo *= {sample}.rgb;")).unwrap();
         let call = main.find("s = surface(s").unwrap();
         assert!(test < mul && mul < call, "{main}");
+    }
+}
+
+#[test]
+fn the_normal_texture_changes_the_normal_before_surface_when_assigned() {
+    for (g, apply) in [
+        (
+            compile_material_textured(ID, PLAIN).compile.assembled_glsl,
+            "s.normal = rrMeshNormal(n, rrNormalTexel(textureGrad(sampler2D(rrTex_normal, rrTexSmp), vUv, rrUvDx, rrUvDy)), rrWorldDx, rrWorldDy);",
+        ),
+        (
+            pair(PLAIN, true).compile.assembled_glsl,
+            "s.normal = rrTriNormal(p, nObj, o.model, n);",
+        ),
+        (
+            compile_sdf_textured(SPHERE).assembled_glsl,
+            "s.normal = rrTriNormal(p, nObj, o.model, n);",
+        ),
+    ] {
+        let main = &g[g.find("void main() {").unwrap()..];
+        let test = main
+            .find(&format!("if (rrHasTexture(m, 2)) {{\n        {apply}\n    }}"))
+            .unwrap_or_else(|| panic!("{main}"));
+        assert!(test < main.find("s = surface(s").unwrap());
+        // sampled nowhere else, and the geometric normal stays in `vNormal`
+        assert!(!main[test + apply.len()..].contains("rrTex_normal"));
+        assert!(!main.contains("vNormal = s.normal"));
+    }
+    // the untextured variants know nothing of it
+    for g in [
+        compile_material(ID, PLAIN).compile.assembled_glsl,
+        pair(PLAIN, false).compile.assembled_glsl,
+    ] {
+        assert!(!g.contains("rrNormalTexel") && !g.contains("dFd"));
     }
 }
 

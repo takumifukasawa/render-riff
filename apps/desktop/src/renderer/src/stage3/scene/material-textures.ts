@@ -32,11 +32,6 @@ export type MaterialTextureSet = {
 };
 
 export const TEXTURE_SLOT_COUNT = MATERIAL_TEXTURE_SLOTS.length + MATERIAL_MAX_DECLARED_TEXTURES;
-/** The slots the built-in look applies: all but `normal` (M4N). */
-const APPLIED_MASK = 0b1101;
-
-/** Built-in slot `slot` is one of those. */
-export const isDrawnSlot = (slot: number): boolean => (APPLIED_MASK & (1 << slot)) !== 0;
 
 /** The set of `images` (one per slot); null = there is none. */
 export function textureSetOf(images: readonly (TextureImage | null)[]): MaterialTextureSet | null {
@@ -48,7 +43,7 @@ export function textureSetOf(images: readonly (TextureImage | null)[]): Material
 
 /** The built-in look needs its textured variant for `set`. */
 export const drawsTextures = (set: MaterialTextureSet | null): boolean =>
-  set !== null && (set.mask & APPLIED_MASK) !== 0;
+  set !== null && set.mask !== 0;
 
 type Shared = {
   layout: GPUBindGroupLayout;

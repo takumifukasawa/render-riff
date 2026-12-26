@@ -357,8 +357,23 @@ means 1). A slot whose bit is not set is never sampled; its binding still needs 
 **Group 3** (textured variants only): binding 0 `sampler rrTexSmp` (filtering, repeat), 1 - 4
 `texture2D` color, normal, roughness, metallic, 5 - 8 the declared textures in order (only as many as
 the file declares are in the shader). A mesh also gets its uv at location 7 (`vec2`). Color multiplies
-the record's colour, roughness (G) and metallic (B) its values, before `surface()`; the normal
-texture is bound and not applied yet (M4N). On an SDF they are projected from three sides.
+the record's colour, roughness (G) and metallic (B) its values, before `surface()`. On an SDF they are
+projected from three sides.
+
+**Normal texture** (M4N): glTF's convention: tangent space, `rgb = n * 0.5 + 0.5`, linear, +X = image
+right, +Y (more green) = image up, although texture v goes down. It changes `s.normal` before
+`surface()`; the geometric normal stays in `vNormal`. The texel is normalised after filtering. There
+is no strength value and no flip.
+
+- Mesh (`rrMeshNormal`): no tangents in the vertex buffer. The directions of the image come from
+  `dFdx` / `dFdy` of the world position and `vUv` (cotangent frame) and are of unit length, so a
+  mirrored or unevenly scaled mesh keeps the tilt the image has. Where the uv does not change the
+  normal stays. On the back of a plane the image keeps its directions and the normal is the one
+  towards the viewer.
+- SDF (`rrTriNormal`): each side's image tilts the normal along the world directions of that side's
+  plane (whiteout blend, weights as for the colour), also of unit length.
+- The built-in mesh material does the same in hand-written WGSL
+  (`stage3/scene/mesh-fragment-wgsl.ts`): change both.
 
 **Declaration**: `"textures": {"mask": {"doc": "...", "colorSpace": "srgb" | "linear"}}` (default
 linear, at most 4; not a param's name and not one of `materialTextureReserved`). Parsed as

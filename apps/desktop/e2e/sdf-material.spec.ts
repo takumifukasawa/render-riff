@@ -16,6 +16,7 @@ import type { SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { expect, launchApp, test } from './fixtures';
 import { checkSdfTextures } from './sdf-textures-check';
+import { checkNormalMaps } from './normal-maps-check';
 import { seedSketchRoot } from './sketch-root';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
@@ -198,4 +199,9 @@ test('M4S: a material on SDF objects: the same file as a mesh, values only, erro
 test('M4X: images of materials on SDF objects', async () => {
   test.setTimeout(180_000);
   await checkSdfTextures();
+});
+
+test('M4N: normal maps on SDF objects: every side, mirrored and uneven ones, a flat map, lit', async () => {
+  test.setTimeout(300_000);
+  await checkNormalMaps('sdf');
 });

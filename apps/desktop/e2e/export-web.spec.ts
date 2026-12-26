@@ -69,7 +69,14 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
-import { quarters, BLUE as BLUE_PIXEL, GREEN as GREEN_PIXEL, RED, YELLOW } from './test-images';
+import {
+  png,
+  quarters,
+  BLUE as BLUE_PIXEL,
+  GREEN as GREEN_PIXEL,
+  RED,
+  YELLOW,
+} from './test-images';
 import { seedSketchRoot } from './sketch-root';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -988,7 +995,15 @@ test('M2e, M4X: material files, also on SDF objects, and images have the same co
   writeFileSync(image, quarters(RED, GREEN_PIXEL, BLUE_PIXEL, YELLOW));
   writeFileSync(join(sketchRoot, 'sdf', 'box.glsl'), BOX);
   write('decal.glsl', DECAL);
-  material('image', { textures: { color: 'q.png' }, values: { color: [1, 1, 1] } });
+  // M4N: leans 45 degrees down
+  const normalMap = join(sketchRoot, 'textures', 'n.png');
+  writeFileSync(
+    normalMap,
+    png(8, () => [128, 37, 218]),
+  );
+  const withImages = (o: object) =>
+    material('image', { textures: { color: 'q.png', ...o }, values: { color: [1, 1, 1] } });
+  withImages({});
   material('decal', { shader: 'decal.glsl', textures: { decal: 'q.png' } });
   const {
     app,
@@ -1106,6 +1121,15 @@ test('M2e, M4X: material files, also on SDF objects, and images have the same co
     });
     await expect.poll(async () => hue((await inApp())[7]!)[0], { timeout: 15_000 }).toBe('r');
 
+    // M4N: a normal map changes the light on the mesh and on the SDF object
+    const flatSeen = await inApp();
+    withImages({ normal: 'n.png' });
+    const lean = async () => {
+      const now = await inApp();
+      return Math.min(...[5, 7].map((i) => Math.max(...now[i]!.map((c, k) => Math.abs(c - flatSeen[i]![k]!))))); // prettier-ignore
+    };
+    await expect.poll(lean, { timeout: 15_000 }).toBeGreaterThan(0.08);
+
     const report = await client.result<Report>('export.run', { dir: site });
     expect(report.ok, JSON.stringify(report.problems)).toBe(true);
     const appSeen = await inApp();
@@ -1125,6 +1149,7 @@ test('M2e, M4X: material files, also on SDF objects, and images have the same co
       'materials/tint.glsl',
     ]);
     expect(manifest.files.filter((f) => f.kind === 'texture')).toMatchObject([
+      { path: 'textures/n.png', bytes: readFileSync(normalMap).length },
       { path: 'textures/q.png', bytes: readFileSync(image).length },
     ]);
     expect(readFileSync(join(site, 'textures', 'q.png'))).toEqual(readFileSync(image));

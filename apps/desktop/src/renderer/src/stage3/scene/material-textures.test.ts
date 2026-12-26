@@ -177,10 +177,13 @@ describe('the pass', () => {
     expect(resources[1]![1]).toMatch(/none/); // an image of a lost device
   });
 
-  it('only a normal image: bound for GLSL, not drawn by the built-in look (M4N)', async () => {
+  it('only a normal image: the textured pipeline too (M4N)', async () => {
     const t = await drawn((d) => ({ a: { textures: slots({ 1: image(1, d) }) } }));
-    expect(t.pipelines).toHaveLength(1);
-    expect(t.bound).toEqual([]);
+    expect(t.pipelines).toHaveLength(2);
+    const [, group] = t.bound[0]!;
+    const resources = (group as Desc).entries!.map((e) => e.resource);
+    expect(resources[1]).toMatch(/none/);
+    expect(resources[2]).toBe('image 1');
   });
 
   it('a file: the layout follows the bindings of its WGSL', async () => {
