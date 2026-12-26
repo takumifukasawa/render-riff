@@ -4,7 +4,7 @@
 // - a material of values only with a color image (`tex:map`): the right way up, `uvScale` repeats it;
 //   the depth stays what the map file makes;
 // - GLSL that reads a declared image with `tex_` and `texTri_` (`tex:sdfMaterial:...`);
-// - a face far away reads mips (a checker averages in linear light);
+// - a face far away reads mips (a checker averages in linear light); a near one does not (M4F3);
 // - without the image the object looks as before.
 // The image starts at the object's origin and is one object unit wide: on a box of one unit the four
 // quarters meet the other way round (its top left corner shows the bottom right quarter).
@@ -20,6 +20,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { expect } from './fixtures';
+import { NEAR_CONTRAST, nearContrast, nearSize, stripes } from './near-stripes';
 import { BLACK, BLUE, GREEN, png, quarters, RED, WHITE, YELLOW, type Rgb } from './test-images';
 import { seedSketchRoot } from './sketch-root';
 
@@ -58,6 +59,7 @@ export async function checkSdfTextures(): Promise<void> {
     join(root, 'textures', 'checker.png'),
     png(256, (x, y) => ((x + y) % 2 ? WHITE : BLACK)),
   );
+  writeFileSync(join(root, 'textures', 'stripes.png'), stripes());
   writeFileSync(join(root, 'sdf', 'box.glsl'), BOX);
   writeFileSync(join(root, 'sdf', 'ball.glsl'), BALL);
   writeFileSync(join(root, 'materials', 'decal.glsl'), DECAL);
@@ -68,6 +70,8 @@ export async function checkSdfTextures(): Promise<void> {
     ...{ shader: 'decal.glsl', textures: { decal: 'q.png' } },
     values: { uvScale: [2, 2] },
   });
+  material('stripes', { textures: { color: 'stripes.png' }, values: white });
+  material('stripes-glsl', { shader: 'decal.glsl', textures: { decal: 'stripes.png' } });
   material('checker', {
     ...{ textures: { color: 'checker.png' }, values: { ...white, uvScale: [20, 20] } },
   });
@@ -232,6 +236,28 @@ export async function checkSdfTextures(): Promise<void> {
       .poll(async () => round(await grey()), { timeout: 15_000 })
       .toEqual([0.7, 0.7, 0.7]);
     for (const v of await grey()) expect(Math.abs(v - 0.735)).toBeLessThan(0.02);
+
+    // near: less than one texel per pixel, with the color image and with GLSL (R: `tex_`, G: `texTri_`)
+    const s = await nearSize(page, place(0, 0), place(0.1, 0));
+    const near = { near: -0.4, nearGlsl: 0.4 };
+    await apply([
+      ...remove(['far']),
+      {
+        op: 'add',
+        entities: Object.entries(near).map(([id, x]) =>
+          sdf(
+            id,
+            { material: id === 'near' ? 'stripes' : 'stripes-glsl' },
+            { at: place(x, 0, 3, -s / 2), s },
+          ),
+        ),
+      },
+    ]);
+    for (const [id, x] of Object.entries(near)) {
+      const contrast = async () => Math.min(...(await nearContrast(page, place(x, 0))));
+      await expect.poll(contrast, { message: id, timeout: 15_000 }).toBeGreaterThan(NEAR_CONTRAST);
+      console.log(`[m4f3] sdf ${id}: contrast ${(await contrast()).toFixed(3)}`);
+    }
   } finally {
     client.socket.destroy();
     await app.close();
