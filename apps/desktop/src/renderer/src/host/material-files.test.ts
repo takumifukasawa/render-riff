@@ -931,7 +931,7 @@ describe('M4T: textures', () => {
     expect(t.messages('materials/a.material.json')).toEqual([]);
   });
 
-  it('M4X: what an export needs: the materials that name a drawn image, and the images that are none', async () => {
+  it('M4X: what an export needs: the materials that name a built-in image, and the images that are none', async () => {
     const t = await run(
       {
         'a.material.json': json('a', { textures: { color: 'bad.png', metallic: 'gone.png' } }),
@@ -944,7 +944,7 @@ describe('M4T: textures', () => {
     await t.settle();
     // by the file, not by what is loaded
     expect(['a', 'b', 'c', 'nope'].map((id) => t.m.source.imaged(id))).toEqual([
-      ...[true, true, false, false],
+      ...[true, true, true, false],
     ]);
     expect(unreadableImages(t.m)).toEqual([
       { material: 'a', file: 'textures/bad.png', message: 'is not an image that can be read' },

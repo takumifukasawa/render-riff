@@ -205,8 +205,15 @@ describe('materials of SDF objects (M4S)', () => {
       expect(shown.images).toBe(set);
       near(shown.material, 7, [0b1001]);
     }
+    // M4N: a normal image alone is drawn too
+    const normal = textureSetOf([null, image])!;
+    t.by['plain'] = { ...t.by['plain']!, textures: normal };
+    const mapped = t.show({ material: 'plain' });
+    expect(mapped.images).toBe(normal);
+    near(mapped.material, 7, [0b10]);
     // nothing the built-in look draws: the map file`s own pipeline
-    t.by['plain'] = { ...t.by['plain']!, textures: textureSetOf([null, image])! };
+    const declared = textureSetOf([null, null, null, null, image])!;
+    t.by['plain'] = { ...t.by['plain']!, textures: declared };
     expect(t.show({ material: 'plain' }).images).toBeNull();
   });
 
