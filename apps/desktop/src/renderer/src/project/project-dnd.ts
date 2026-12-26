@@ -25,7 +25,9 @@ import { addEntity, setEntityValue } from '../scene/scene-edits';
 import type { EditorScene } from '../scene/scene-store';
 import { getAppSelection, setSelection } from '../selection/selection';
 import { entityItems } from '../hierarchy/hierarchy-state';
-import type { AudioImportResult } from '../../../shared/audio-files';
+import { hasAudioExtension } from '../../../shared/audio-files';
+import type { FileImportResult } from '../../../shared/file-import';
+import { textureOfPath } from '../../../shared/project-texture-refs';
 import {
   PROJECT_ITEM_MIME,
   dropPlan,
@@ -202,18 +204,74 @@ export function overOsFiles(e: DragLike): boolean {
   return true;
 }
 
+const IMAGE = /\.(png|jpe?g|webp)$/i;
+
 /**
- * drop of OS files on the Project panel: copies the audio files into `audio/` (main). Null = not an
- * OS file drop (left to others) or this window has no audio API.
+ * drop of OS files on the Project panel: main copies the audio files into `audio/` and (M4U) the
+ * images into `textures/`. Null = not an OS file drop (left to others) or this window has no API.
  */
-export async function dropOsFiles(e: DragLike): Promise<AudioImportResult | null> {
+export async function dropOsFiles(e: DragLike): Promise<FileImportResult | null> {
   const dt = e.dataTransfer;
   if (!isOsFileDrag(dt)) return null;
   e.preventDefault();
   markTarget(e, null);
-  const api = window.api?.audioFiles;
-  if (!api) return null;
-  const paths = api.pathsOf(Array.from(dt.files));
+  const api = window.api;
+  if (!api?.audioFiles || !api.textures) return null;
+  const paths = api.audioFiles.pathsOf(Array.from(dt.files));
   if (paths.length === 0) return { ok: false, reason: 'no file paths in the drop' };
-  return api.importFiles(paths);
+  const images = paths.filter((p) => IMAGE.test(p));
+  const audio = paths.filter((p) => hasAudioExtension(p));
+  const done: Extract<FileImportResult, { ok: true }> = {
+    ok: true,
+    imported: [],
+    skipped: paths
+      .filter((p) => !IMAGE.test(p) && !hasAudioExtension(p))
+      .map((from) => ({
+        from,
+        reason: 'not an image (png, jpg, jpeg, webp) or an audio file (wav, flac, ogg, mp3, m4a)',
+      })),
+  };
+  for (const [group, importFiles] of [
+    [images, api.textures.importFiles],
+    [audio, api.audioFiles.importFiles],
+  ] as const) {
+    if (group.length === 0) continue;
+    const r = await importFiles(group);
+    if (r.ok) {
+      done.imported.push(...r.imported);
+      done.skipped.push(...r.skipped);
+    } else done.skipped.push(...group.map((from) => ({ from, reason: r.reason })));
+  }
+  return done;
+}
+
+/**
+ * M4U: the drag handlers of a texture row: `take` gets the file name of an image of `textures/`,
+ * any other Project panel item shows no-drop.
+ */
+export function textureDropProps(take: ((file: string) => void) | null) {
+  const fileOf = (e: DragLike): string | null => {
+    const p = projectDragOf(e);
+    return p && 'kind' in p && p.kind === 'texture' ? textureOfPath(p.path) : null;
+  };
+  const over = (e: DragLike) => {
+    if (!isProjectDrag(e.dataTransfer)) return;
+    const ok = take !== null && fileOf(e) !== null;
+    if (ok) e.preventDefault();
+    e.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+    markTarget(e, ok ? 'ok' : 'refused');
+  };
+  return {
+    onDragEnter: over,
+    onDragOver: over,
+    onDragLeave: leaveProjectDrop,
+    onDrop: (e: DragLike) => {
+      const file = fileOf(e);
+      markTarget(e, null);
+      if (file === null || take === null) return;
+      e.preventDefault();
+      endProjectDrag();
+      take(file);
+    },
+  };
 }

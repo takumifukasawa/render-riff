@@ -381,15 +381,24 @@ describe('formatModified', () => {
   });
 });
 
+const at = (path: string) => {
+  const dir = parentOf(path);
+  const e: ProjectTreeEntry[] = [
+    ...(dir ? [{ path: dir, kind: 'dir' as const, bytes: 0, mtimeMs: 1 }] : []),
+    { path, kind: 'file' as const, bytes: 1, mtimeMs: 1 },
+  ];
+  return folderItems(e, parentOf(path), ctx(), []).find((r) => r.path === path)!;
+};
+describe('images (M4U)', () => {
+  it('an image a material can name is a texture; another one says where it must be', () => {
+    expect(at('textures/wood.png')).toMatchObject({ kind: 'texture', assetType: 'texture' });
+    for (const p of ['textures/my wood.png', 'textures/a.gif', 'textures/sub/a.png', 'a.png']) {
+      expect(at(p)).toMatchObject({ kind: 'image', assetType: 'image', inert: true });
+      expect(at(p).reason).toMatch(/textures\//);
+    }
+  });
+});
 describe('audio files (CA2)', () => {
-  const at = (path: string) => {
-    const dir = parentOf(path);
-    const e: ProjectTreeEntry[] = [
-      ...(dir ? [{ path: dir, kind: 'dir' as const, bytes: 0, mtimeMs: 1 }] : []),
-      { path, kind: 'file' as const, bytes: 1, mtimeMs: 1 },
-    ];
-    return folderItems(e, parentOf(path), ctx(), []).find((r) => r.path === path)!;
-  };
   it('a wav / flac / ogg under audio/ is an audio asset you drag onto a timeline', () => {
     for (const p of ['audio/loop.wav', 'audio/sub/a.FLAC', 'audio/b.ogg']) {
       expect(at(p)).toMatchObject({ kind: 'audio', assetType: 'audio', inert: false });

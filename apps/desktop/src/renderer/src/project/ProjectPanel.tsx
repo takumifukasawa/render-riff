@@ -142,7 +142,7 @@ import {
   placeProjectItem,
   startProjectDrag,
 } from './project-dnd';
-import { audioImportMessages, dragPayloadOf, lutApplyPlan } from './project-drop';
+import { importMessages, dragPayloadOf, lutApplyPlan } from './project-drop';
 import {
   RECORDINGS_FOLDER,
   RECORDINGS_FOLDER_NAME,
@@ -378,12 +378,19 @@ export function ProjectPanel({
     void api.get().catch(() => {}); // starts main's watcher; the snapshots follow
     return api.onSnapshot(() => void refresh());
   }, [refresh]);
-  // CA2 (decision 0037 §2.1): audio files dropped from Finder are copied into `audio/`
+  // M4U: the same for `textures/`
+  useEffect(() => {
+    const api = window.api?.textures;
+    if (!api) return;
+    void api.files().catch(() => {});
+    return api.onSnapshot(() => void refresh());
+  }, [refresh]);
+  // files dropped from Finder: CA2 (decision 0037 §2.1) audio into `audio/`, M4U images into `textures/`
   const onOsDrop = useCallback(
     async (e: ReactDragEvent<HTMLDivElement>) => {
       const r = await dropOsFiles(e);
       if (!r) return;
-      const m = audioImportMessages(r);
+      const m = importMessages(r);
       setOpError(m.error);
       setOpStatus(m.status);
       if (r.ok && r.imported.length > 0) await refresh();

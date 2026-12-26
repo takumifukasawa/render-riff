@@ -4,10 +4,15 @@
  * (renderer/src/host/texture-store.ts). Plain data + functions.
  */
 
+import type { FileImportResult } from './file-import';
+
 /** A larger file is not read. */
 export const MAX_TEXTURE_BYTES = 64 * 1024 * 1024;
 /** At most this many files are listed (a runaway folder must not stall main). */
 export const MAX_TEXTURE_FILES = 1000;
+
+/** One drop on the Project panel copies at most this many files (M4U). */
+export const MAX_TEXTURE_IMPORT = 50;
 
 /** One image of `textures/`. Size and time tell one content from the next: the bytes are not compared. */
 export type TextureFileEntry = {
@@ -35,4 +40,6 @@ export type TextureFilesApi = {
   onSnapshot: (cb: (s: TextureSnapshot) => void) => () => void;
   /** Rejects for a missing file, one over the cap, a link out of the project. */
   read: (file: string) => Promise<TextureRead>;
+  /** M4U: copies files of the OS (their paths) into `textures/`; the editor window only. */
+  importFiles: (paths: readonly string[]) => Promise<FileImportResult>;
 };

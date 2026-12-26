@@ -96,6 +96,7 @@ describe('operator UI contrast (decision 0013)', () => {
     'recording',
     'lut',
     'image',
+    'texture',
     'audio',
     'other',
     'folder',
