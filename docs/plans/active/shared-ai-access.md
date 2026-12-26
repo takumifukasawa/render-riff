@@ -8,12 +8,12 @@
 
 ## 現在地と次の一手（2026-12-26）
 
-`app-mcp-bridge`（このリポジトリの隣の `../app-mcp-bridge`）は `main` = `origin/main` = `8af3906`、npm の `latest` は 0.2.0。残っている worktree とブランチは無い。render-riff は 0.1.0、silverbox の `main` は 0.1.2 を使う。
+`app-mcp-bridge`（このリポジトリの隣の `../app-mcp-bridge`）は `main` = `origin/main` = `8af3906`、npm の `latest` は 0.2.0。残っている worktree とブランチは無い。render-riff は 0.1.0 を使う。silverbox の `main`（2694d33）は 0.2.0 を採用済み（silverbox のセッションの連絡、2026-12-26。AI アプリとの実際の接続は未確認。使うのは `createApiRevisions` の系統で、`createApiConflict`、`checkParams`、`chooseTool` は使わない）。
 
 1. **silverbox への接続確認（ユーザーの操作待ち）** ユーザーが、変わっても困らない写真を開き、設定（⌘,）の「開いている写真を AI アプリが見て編集することを許可」をオンにする。オンになると `~/.silverbox/instances/` に json ができ、設定の画面に登録用のコマンドが出る。その後、Claude Code に silverbox の MCP サーバーを登録し、写真を見る、設定を読む、露出を少し変える、取り消す、古い番号での変更が断られる、の順に確かめる。登録と露出の試し書きはユーザーが承認済み（2026-12-25）。問題は silverbox のセッションへ知らせ、こちらでは直さない。
 2. **Claude Desktop からの確認** 1 の後。設定ファイルの変更はユーザーに別に確認する。
 3. **render-riff を 0.2.0 に上げる** 1 の結果を見てから。`conflict`、`checkParams`、`chooseTool` を使うかも決める。`params` の宣言 57 件に、検査が対応していないキーワードは無い（2026-12-25 に確認）。
-4. **契約の固定（1.0.0）** render-riff と silverbox の両方で 0.2.0 を使った後。silverbox が 0.2.0 を採用するかは、silverbox のセッションがユーザーに確かめる（連絡済み）。
+4. **契約の固定（1.0.0）** render-riff と silverbox の両方で 0.2.0 を使った後。silverbox は採用済みで、残りは render-riff（3）。
 5. **S5・S6** 別のアプリで使うか、アプリ内の会話を作るかをユーザーが決める。会話は silverbox で数週間使ってから。
 
 守ること: `app-mcp-bridge` の push と npm への公開は、そのつどユーザーの承認を得る。`main` に push したversionが新しいと CI が npm に承認待ちで登録し、ユーザーが npmjs.com で承認する（同リポジトリの `docs/releasing.md`）。公開リポジトリの `src/`・README・CHANGELOG に特定のアプリ名を書かない。silverbox のコードと、起動中の silverbox には触らない。
