@@ -4,6 +4,7 @@ import { FREE_PARTICLES_VFX, loadCustomModules, type CompiledVfxModule } from '@
 import { loadShaderCompiler } from '@render-riff/shader-compiler-wasm';
 import { shaderKey } from '../../desktop/src/shared/export/shader-table';
 import type { FetchLike } from './export-folder';
+import { folderTextures } from './folder-images';
 import { loadExport, loadManifest } from './load-export';
 
 const manifest = {
@@ -18,12 +19,17 @@ const manifest = {
 function folder(files: Record<string, unknown>): FetchLike {
   return async (url) => {
     const path = decodeURIComponent(url.replace(/^\.\//, ''));
-    if (!(path in files)) return { ok: false, status: 404, text: async () => '' };
+    if (!(path in files))
+      return {
+        ...{ ok: false, status: 404, text: async () => '' },
+        arrayBuffer: async () => new ArrayBuffer(0),
+      };
     const v = files[path];
     return {
       ok: true,
       status: 200,
       text: async () => (typeof v === 'string' ? v : JSON.stringify(v)),
+      arrayBuffer: async () => (v as Uint8Array<ArrayBuffer>).slice().buffer,
     };
   };
 }
@@ -49,6 +55,24 @@ describe('loadExport', () => {
     expect(r.loaded.scene.entities.length).toBe(defaultScene().entities.length);
     expect(r.loaded.timelines).toMatchObject([{ name: 'intro', status: 'bad' }]);
     expect(r.loaded.table).toEqual({});
+  });
+  it('M4X: reads every image before the start; one that is not there is a failure naming it', async () => {
+    const image = { path: 'textures/w.png', kind: 'texture', hash: 'h', bytes: 3 };
+    const files = {
+      ...good,
+      'export.json': { ...manifest, files: [...manifest.files, image] },
+    };
+    const bytes = new Uint8Array([1, 2, 255]);
+    const r = await load({ ...files, 'textures/w.png': bytes });
+    if (!r.ok || !('loaded' in r)) throw new Error('not loaded');
+    const api = folderTextures(r.loaded.images);
+    expect((await api.files()).files).toEqual([{ file: 'w.png', bytes: 3, mtimeMs: 0 }]);
+    expect((await api.read('w.png')).data).toEqual(bytes);
+    await expect(api.read('x.png')).rejects.toThrow('textures/x.png');
+    expect(await load(files)).toEqual({
+      ok: false,
+      error: { failure: { kind: 'fetch', path: 'textures/w.png', status: 404 } },
+    });
   });
   it('F6-8: reads the scene file as the project keeps it (the envelope)', async () => {
     const r = await load({

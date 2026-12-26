@@ -58,6 +58,7 @@ export function exportedFolder(files: Readonly<Record<string, string>>, table: S
         ok: text !== undefined,
         status: text === undefined ? 404 : 200,
         text: async () => text!,
+        arrayBuffer: async () => new ArrayBuffer(0),
       };
     },
   );

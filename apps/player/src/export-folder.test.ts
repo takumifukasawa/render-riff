@@ -70,7 +70,12 @@ describe('folder files', () => {
   });
   const respond =
     (status: number, body = ''): FetchLike =>
-    async () => ({ ok: status < 400, status, text: async () => body });
+    async () => ({
+      ok: status < 400,
+      status,
+      text: async () => body,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    });
   it('a 404 throws an error naming the path and status', async () => {
     const e = await fetchFolderText('/', 'scenes/m.scene.json', respond(404)).catch((x) => x);
     expect(isFolderFetchError(e) && e.path).toBe('scenes/m.scene.json');

@@ -1,6 +1,7 @@
 /**
  * F6-6: everything the player reads before it starts: `export.json`, the scene (validated against
- * the app's registry), its timeline files and the shader table. A file that cannot be read is a
+ * the app's registry), its timeline files, the shader table and (M4X) the images of the materials,
+ * so that the first frame has them. A file that cannot be read is a
  * `fetch` failure naming the path (failures.ts); a file that is not what it should be is a
  * `bad-file` text naming the path.
  */
@@ -25,6 +26,7 @@ import {
   type PlayerManifest,
 } from './export-folder';
 import type { PlayerFailure } from './failures';
+import { loadFolderImages, type FolderImages } from './folder-images';
 import {
   createTableCompiler,
   parseShaderTable,
@@ -39,6 +41,7 @@ export type LoadedExport = {
   table: ShaderTable;
   /** FU4: the project's `vfx/freeParticles.vfx.json`; null = not exported (the shipped one plays). */
   freeEffect: FreeEffectFile | null;
+  images: FolderImages;
 };
 
 /** The exported free-particles effect, or why it cannot run (the shipped one plays then). */
@@ -93,7 +96,8 @@ export async function loadExport(
     // a shader the table lacks is one of the problem's lines
     const compiler = o.compiler ?? createTableCompiler(table, () => {});
     const freeEffect = await loadFreeEffect(base, manifest, f, compiler);
-    return { ok: true, loaded: { manifest, scene: v.scene, timelines, table, freeEffect } };
+    const images = await loadFolderImages(base, manifest, f);
+    return { ok: true, loaded: { manifest, scene: v.scene, timelines, table, freeEffect, images } };
   } catch (e) {
     return { ok: false, error: asFailure(e) };
   }

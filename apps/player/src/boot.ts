@@ -35,6 +35,7 @@ import { createPlayerEditor, type PlayerEditor } from './editor-port';
 import type { FetchLike } from './export-folder';
 import { probeGpu, type GpuLike } from './failures';
 import { wirePlayerFailures } from './failure-wiring';
+import { folderTextures } from './folder-images';
 import { waitFirstCompile } from './first-compile';
 import { loadExport, loadManifest, type LoadFailure } from './load-export';
 import { showNoWebGpu } from './no-webgpu';
@@ -151,6 +152,7 @@ export async function bootPlayer(o: BootPlayerOptions): Promise<PlayerBoot> {
       sketch,
       scripts: parts.scripts,
       outputAudio: parts.outputAudio,
+      textures: folderTextures(ex.images),
       audioUrl: parts.audioUrl,
       scriptUrl: parts.scriptUrl,
       stage3Open: true,

@@ -96,10 +96,16 @@ export type FetchLike = (url: string) => Promise<{
   ok: boolean;
   status: number;
   text(): Promise<string>;
+  arrayBuffer(): Promise<ArrayBuffer>;
 }>;
 
-/** Reads `path` of the folder as text; throws a `FolderFetchError` naming the path. */
-export async function fetchFolderText(base: string, path: string, f: FetchLike): Promise<string> {
+/** Reads `path` of the folder; throws a `FolderFetchError` naming the path. */
+async function fetchFolderFile<T>(
+  base: string,
+  path: string,
+  f: FetchLike,
+  body: (r: Awaited<ReturnType<FetchLike>>) => Promise<T>,
+): Promise<T> {
   const fail = (status?: number): FolderFetchError =>
     Object.assign(new Error(`cannot read ${path}${status ? ` (HTTP ${status})` : ''}`), {
       path,
@@ -112,8 +118,26 @@ export async function fetchFolderText(base: string, path: string, f: FetchLike):
     throw fail();
   }
   if (!r.ok) throw fail(r.status);
-  return r.text();
+  return body(r);
 }
+
+/** Reads `path` of the folder as text; throws a `FolderFetchError` naming the path. */
+export const fetchFolderText = (base: string, path: string, f: FetchLike): Promise<string> =>
+  fetchFolderFile(base, path, f, (r) => r.text());
+
+/** M4X: `path` as bytes (an image). A transfer cut short is a `FolderFetchError` too. */
+export const fetchFolderBytes = (
+  base: string,
+  path: string,
+  f: FetchLike,
+): Promise<Uint8Array<ArrayBuffer>> =>
+  fetchFolderFile(base, path, f, async (r) => {
+    try {
+      return new Uint8Array(await r.arrayBuffer());
+    } catch {
+      throw Object.assign(new Error(`cannot read ${path}`), { path });
+    }
+  });
 
 /** `JSON.parse` of a folder file; a parse error names the path. */
 export async function fetchFolderJson(base: string, path: string, f: FetchLike): Promise<unknown> {
