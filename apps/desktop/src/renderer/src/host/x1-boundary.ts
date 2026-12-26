@@ -103,6 +103,7 @@ export const HOST_NON_RENDERER = [
     'free-particles-effect',
     'free-particles-source',
     'game-tab-output',
+    'image-header',
     'import-graph',
     'output-boot',
     'misnamed-files',

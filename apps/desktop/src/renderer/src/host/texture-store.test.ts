@@ -92,6 +92,33 @@ describe('texture store (M4T)', () => {
     expect(t.reads).toHaveLength(length);
   });
 
+  it('M4F1: an image too large by its header is not decoded: a broken one, until the file changes', async () => {
+    // a PNG of 30000 x 9
+    const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 117, 48, 0, 0, 0, 9]; // prettier-ignore
+    const t = setup({ 'a.png': '4x4' });
+    const a = srgb('a.png');
+    let decoded = 0;
+    const { decode } = t.images;
+    t.s.d.decode = (data) => (decoded++, decode(data));
+    const { read } = t.api;
+    let large = true;
+    t.s.d.api.read = async (file) =>
+      large ? { ...(await read(file)), data: new Uint8Array(header) } : read(file);
+    syncTextures(t.s, [a]);
+    await t.settle();
+    expect(t.of(a)).toMatchObject({
+      ...{ image: null, loading: false, over: false },
+      problem: 'textures/a.png is 30000 x 9: an image over 16384 pixels a side is not read',
+    });
+    expect(decoded).toBe(0);
+    expect(t.reads).toHaveLength(1);
+    large = false;
+    t.put('a.png', '8x8');
+    await t.settle();
+    expect(t.of(a).problem).toBeNull();
+    expect(decoded).toBe(1);
+  });
+
   it('a missing file is found when it comes; one that cannot be read is tried again later', async () => {
     const t = setup({ 'big.png': '4x4' });
     t.unreadable.add('big.png');

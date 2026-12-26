@@ -16,6 +16,7 @@ import type { TextureFilesApi, TextureSnapshot } from '../../../shared/texture-f
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import type { TextureImage } from '../stage3/scene/material-textures';
 import { backoff } from './file-slots';
+import { tooLargeImage } from './image-header';
 import { decodeImage, MAX_TEXTURE_SIZE, textureBytes, uploadImage } from './texture-upload';
 
 export const MAX_TEXTURES = 32;
@@ -274,6 +275,8 @@ async function load(self: TextureStore, e: Entry, device: GPUDevice): Promise<vo
     if (!read || !mine()) return;
     e.tried = stampOf(read);
     e.failures = 0;
+    const tooLarge = tooLargeImage(read.data);
+    if (tooLarge) return settle(self, e, 'failed', tooLarge);
     const image = await (d.decode ?? decodeImage)(read.data).catch(() => null);
     if (!image) {
       if (mine()) settle(self, e, 'failed', 'is not an image that can be read');
