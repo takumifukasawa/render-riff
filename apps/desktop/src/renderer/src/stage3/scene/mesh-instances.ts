@@ -14,10 +14,8 @@
  * its material's shader declares (M2b). The values are `resolveMeshMaterial`'s; an entity value that does not fit is not
  * used, and the Console says so once per entity, param and reason (again only after it fitted).
  *
- * M2F: while a mesh's new material is still being read or compiled (`waiting`) the mesh keeps the
- * look it had: the material it was drawn with and the values the entity stored then, never the new
- * ones in the old shader's record. Its transform and shape follow the scene. A mesh without a look
- * yet is drawn with what the new material answers meanwhile (the built-in look).
+ * M2F: while a mesh's new material is still being read or compiled the mesh keeps the look it had
+ * (material-looks.ts). Its transform and shape follow the scene.
  *
  * Rebuilt only when the scene mirror's or the materials' `revision` changes (`syncMeshInstances`);
  * the array is reused and grows by doubling, so a frame without a scene change allocates nothing.
@@ -27,7 +25,6 @@ import {
   MESH_SHAPE_IDS,
   MESH_SHAPES,
   meshShapeOf,
-  srgbToLinear,
   type MeshShapeId,
   type MeshShapeRange,
 } from '@render-riff/gpu-pass';
@@ -35,13 +32,11 @@ import {
   componentEnabled,
   findByPrimary,
   meshMaterialId,
-  packMaterialParams,
   resolveMeshMaterial,
   worldMatrices,
   type DroppedMeshParam,
   type Entity,
   type MeshData,
-  type MeshMaterialValues,
   type Scene,
 } from '@render-riff/scene';
 import {
@@ -49,16 +44,18 @@ import {
   type MeshMaterial,
   type MeshMaterialSource,
 } from './mesh-material-source';
+import { dropOldLooks, keptLook, type MaterialLooks } from './material-looks';
+import {
+  MESH_MATERIAL_BYTES,
+  MESH_MATERIAL_FLOATS,
+  packMaterialRecord,
+  warnDroppedParams,
+} from './material-record';
 
 /** f32 per instance: mat4 (16) + colour rgba (4). */
 export const MESH_INSTANCE_FLOATS = 20;
 export const MESH_INSTANCE_BYTES = MESH_INSTANCE_FLOATS * 4;
-/**
- * f32 per material record: colour (4), emissive x its intensity (4), roughness / metallic / 0 / 0 (4), user (16).
- * The layout of `MeshMaterial` in mesh-pass.ts and crates/shader-compiler `material.rs`.
- */
-export const MESH_MATERIAL_FLOATS = 28;
-export const MESH_MATERIAL_BYTES = MESH_MATERIAL_FLOATS * 4;
+export { MESH_MATERIAL_BYTES, MESH_MATERIAL_FLOATS };
 
 /** What the instance packer reads: the mirror's layers and its change counter. */
 export interface MeshSceneSource {
@@ -93,19 +90,10 @@ export type MeshInstances = {
   /** The warnings about ignored values that hold now (`<entity>\n<param>\n<reason>`). */
   warned: Set<string>;
   /** What each mesh of the last build is drawn with, by entity id. */
-  readonly looks: Map<string, MeshLook>;
+  readonly looks: MaterialLooks<MeshData>;
   /** The scene `looks` are of. */
   looksOf: string | null;
   readonly log: Pick<Console, 'warn'>;
-};
-
-/** Changed in place: a build allocates one for a new mesh only. */
-type MeshLook = {
-  /** The last material that was there (not `waiting`), and the mesh data it was drawn with. */
-  material: string;
-  data: MeshData;
-  /** The build that saw the mesh last. */
-  build: number;
 };
 
 export function createMeshInstances(
@@ -138,24 +126,6 @@ type MeshItem = {
   material: MeshMaterial;
 };
 
-/** The look mesh `id` keeps because its new material is on its way, else null (`data` is its look). */
-function keptLook(
-  m: MeshInstances,
-  id: string,
-  data: MeshData,
-  materials: MeshMaterialSource,
-): MeshLook | null {
-  const material = meshMaterialId(data);
-  const look = m.looks.get(id);
-  if (look) look.build = m.rebuilds;
-  if (materials.waiting(material)) return look && look.material !== material ? look : null;
-  if (look) {
-    look.material = material;
-    look.data = data;
-  } else m.looks.set(id, { material, data, build: m.rebuilds });
-  return null;
-}
-
 /** The meshes of one layer that are drawn, in entity order. */
 function collectLayer(
   m: MeshInstances,
@@ -170,13 +140,14 @@ function collectLayer(
     if (!componentEnabled(data)) continue; // V604: a Mesh switched off is not drawn
     const w = world.get(entity.id);
     if (!w) continue; // in a parent cycle (refused by validation; never drawn)
-    const kept = materials ? keptLook(m, entity.id, data, materials) : null;
+    const id = meshMaterialId(data);
+    const kept = materials ? keptLook(m.looks, m.rebuilds, entity.id, id, data, materials) : null;
     out.push({
       entity,
       data: kept?.data ?? data,
       world: w,
       shape: MESH_SHAPE_IDS.indexOf(meshShapeOf(data.kind)),
-      material: materials ? materials.of(kept?.material ?? meshMaterialId(data)) : BUILTIN_MATERIAL,
+      material: materials ? materials.of(kept?.material ?? id) : BUILTIN_MATERIAL,
     });
   }
 }
@@ -196,43 +167,14 @@ function packItem(m: MeshInstances, item: MeshItem, i: number, warned: Set<strin
   m.data.set(item.world, o);
   dropped.length = 0;
   const v = resolveMeshMaterial(data, material.values, dropped, material.declaration);
-  writeMaterial(m.materials, mo, v);
-  packMaterialParams(material.declaration ?? null, v.user, m.materials, mo + USER_OFFSET);
+  packMaterialRecord(m.materials, mo, v, material.declaration);
   // the vertex colour (`vColor`) = the record's colour
   for (let k = 0; k < 4; k++) m.data[o + 16 + k] = m.materials[mo + k]!;
-  if (dropped.length > 0) warnDropped(m, entity.id, warned);
+  warnDroppedParams('mesh', entity.id, dropped, m.warned, warned, m.log);
 }
 
 /** The entity values the last `resolveMeshMaterial` skipped (reused: packing allocates no list). */
 const dropped: DroppedMeshParam[] = [];
-
-function warnDropped(m: MeshInstances, entity: string, warned: Set<string>): void {
-  for (const d of dropped) {
-    const key = `${entity}\n${d.id}\n${d.reason}`;
-    if (!m.warned.has(key) && !warned.has(key))
-      m.log.warn(
-        `[mesh] entity ${entity}: the value ${d.id} = ${JSON.stringify(d.value)} is ignored: ${d.reason}`,
-      );
-    warned.add(key);
-  }
-}
-
-function writeMaterial(out: Float32Array, o: number, v: MeshMaterialValues): void {
-  out[o] = srgbToLinear(clamp01(v.color[0]));
-  out[o + 1] = srgbToLinear(clamp01(v.color[1]));
-  out[o + 2] = srgbToLinear(clamp01(v.color[2]));
-  out[o + 3] = 1;
-  for (let k = 0; k < 3; k++) out[o + 4 + k] = v.emissive[k]! * v.emissiveIntensity;
-  out[o + 7] = 0;
-  out[o + 8] = v.roughness;
-  out[o + 9] = v.metallic;
-  // rm.zw stays 0; the user floats are packed by `packMaterialParams`
-}
-
-/** The user floats inside a record (after colour, emissive, rm). */
-const USER_OFFSET = 12;
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 function ensureCapacity(m: MeshInstances, n: number): void {
   m.data = grown(m.data, n * MESH_INSTANCE_FLOATS);
@@ -257,7 +199,7 @@ export function packMeshInstances(
   const items: MeshItem[] = [];
   collectLayer(m, src.scene, materials, items);
   collectLayer(m, src.runtime, materials, items);
-  for (const [id, look] of m.looks) if (look.build !== m.rebuilds) m.looks.delete(id);
+  dropOldLooks(m.looks, m.rebuilds);
   items.sort(byDraw);
   ensureCapacity(m, items.length);
   const warned = new Set<string>();
