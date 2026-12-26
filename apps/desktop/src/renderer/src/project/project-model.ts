@@ -13,6 +13,8 @@
  * its active / unsaved / compile-error marks; an item that does nothing says why (RV01 `reason`).
  * Pure: vitest `project-model.test.ts`.
  */
+import { TEXTURE_FILE_RULE, TEXTURES_DIR } from '@render-riff/scene';
+import { textureOfPath } from '../../../shared/project-texture-refs';
 import {
   AUDIO_DIR,
   AUDIO_FORMAT_ADVICE,
@@ -28,10 +30,19 @@ import { materialIdOfPath } from '../selection/material-selection';
 
 /** The asset types of the filter, the icons and the colour strips (asset-types.tsx). */
 export type AssetType =
-  'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'audio' | 'other';
+  'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'texture' | 'audio' | 'other';
 
 export type FileKind =
-  'shader' | 'sdf' | 'scene' | 'recording' | 'lut' | 'image' | 'audio' | 'project' | 'other';
+  | 'shader'
+  | 'sdf'
+  | 'scene'
+  | 'recording'
+  | 'lut'
+  | 'image'
+  | 'texture'
+  | 'audio'
+  | 'project'
+  | 'other';
 
 /** The "Recordings (app data)" virtual folder; a project path never starts with `/`. */
 export const RECORDINGS_FOLDER = '/recordings';
@@ -253,13 +264,22 @@ function fileItem(entry: ProjectTreeEntry, folder: string, ctx: ItemContext): Pr
       detail: 'Post pass',
       postId,
     };
+  if (textureOfPath(path) !== null)
+    return {
+      ...base,
+      kind: 'texture',
+      assetType: 'texture',
+      inert: false,
+      reason:
+        'materials use it: choose it in the Textures of a material, or drag it onto one of them',
+    };
   if (IMAGE_EXTENSIONS.some((x) => lower.endsWith(x)))
     return {
       ...base,
       kind: 'image',
       assetType: 'image',
       inert: true,
-      reason: 'images are listed only (the app does not use them yet)',
+      reason: `materials use the images of ${TEXTURES_DIR}/ (${TEXTURE_FILE_RULE}): drop it on the Project panel to copy it in`,
     };
   return {
     ...base,

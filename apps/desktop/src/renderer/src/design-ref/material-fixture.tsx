@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
+import type { TextureSnapshot } from '../../../shared/texture-files';
 import { connectDocEdit, createDocEditStore, openDocEdit } from '../doc-edit/store';
 import type { MaterialsReport } from '../host/protocol/material-report';
 import { createMaterialLive } from '../material-editor/live';
@@ -19,6 +20,7 @@ const VALUES = {
   emissiveIntensity: 1,
   level: 0.5,
   tint: [1, 0.5, 0.2],
+  uvScale: [1, 1],
 };
 
 const MATERIAL: MaterialGetResult = {
@@ -32,6 +34,7 @@ const MATERIAL: MaterialGetResult = {
     id: 'wash',
     shader: 'wash.glsl',
     values: { roughness: 0.4, level: 0.5, tint: VALUES.tint },
+    textures: { color: 'wood.png', mask: 'gone.png' },
   },
   values: VALUES,
   problems: [],
@@ -39,6 +42,7 @@ const MATERIAL: MaterialGetResult = {
     { name: 'level', type: 'float', default: 1, min: 0, max: 1, doc: 'Brightness.' },
     { name: 'tint', type: 'vec3', default: [1, 1, 1], min: 0, max: 1, doc: 'Albedo.', ui: 'color' },
   ],
+  textures: [{ name: 'mask', doc: 'Where the tint is.', colorSpace: 'linear' }],
   meshes: [],
   sdfs: [],
   revision: 1,
@@ -47,6 +51,12 @@ const MATERIAL: MaterialGetResult = {
 };
 
 const REPORT: MaterialsReport = { files: ['wash.glsl'], materials: [], project: ['wash'] };
+
+const IMAGES: TextureSnapshot = {
+  seq: 1,
+  files: [{ file: 'wood.png', bytes: 1, mtimeMs: 1 }],
+  truncated: false,
+};
 
 const noop = () => {};
 
@@ -79,5 +89,13 @@ export function MaterialFixture() {
     openDocEdit(s.store, MATERIAL.name);
     return off;
   }, [s]);
-  return <MaterialView id={MATERIAL.name} {...s} users={MATERIAL.meshCount} report={REPORT} />;
+  return (
+    <MaterialView
+      id={MATERIAL.name}
+      {...s}
+      users={MATERIAL.meshCount}
+      report={REPORT}
+      images={IMAGES}
+    />
+  );
 }

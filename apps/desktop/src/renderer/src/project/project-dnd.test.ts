@@ -2,18 +2,20 @@
 // PF03 (review authz F3, completeness F7): only a drag that started on a Project panel item of
 // this window is accepted (a foreign drag with the same MIME type is refused, its data never
 // read); "Place in Scene" is the Hierarchy-root drop (one undo step, the new actor selected).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultScene } from '@render-riff/scene';
 import { canUndoEditorScene, createEditorScene, undoEditorScene } from '../scene/scene-store';
 import { getAppSelection, getSelection } from '../selection/selection';
 import { selectedEntityIds } from '../hierarchy/hierarchy-state';
 import {
   FOREIGN_DRAG_REASON,
+  dropOsFiles,
   dropProject,
   endProjectDrag,
   overProjectDrop,
   placeProjectItem,
   startProjectDrag,
+  textureDropProps,
   type DragLike,
 } from './project-dnd';
 import { PROJECT_ITEM_MIME, encodeDragPayload } from './project-drop';
@@ -98,5 +100,56 @@ describe('PF03 completeness F7: Place in Scene', () => {
       reason: 'the scene is still loading',
     });
     expect(store.doc.scene.entities.length).toBe(before);
+  });
+});
+
+describe('M4U: images', () => {
+  it('files of the OS: images go to textures/, audio to audio/, the rest is named', async () => {
+    const importer = (dir: string) =>
+      vi.fn(async (paths: readonly string[]) => ({
+        ok: true as const,
+        imported: paths.map((from) => ({ from, file: `${dir}${from}` })),
+        skipped: [],
+      }));
+    const [textures, audio] = [importer('textures'), importer('audio')];
+    const paths = ['/a.PNG', '/b.wav', '/c.txt'];
+    window.api = {
+      audioFiles: { pathsOf: () => paths, importFiles: audio },
+      textures: { importFiles: textures },
+    } as never;
+    try {
+      const e = fakeDrag({ Files: '' });
+      Object.assign(e.dataTransfer, { files: [] });
+      expect(await dropOsFiles(e)).toMatchObject({
+        imported: [{ file: 'textures/a.PNG' }, { file: 'audio/b.wav' }],
+        skipped: [{ from: '/c.txt', reason: expect.stringContaining('not an image') }],
+      });
+      audio.mockResolvedValueOnce({ ok: false, reason: 'no' } as never);
+      expect(await dropOsFiles(e)).toMatchObject({
+        imported: [{ file: 'textures/a.PNG' }],
+        skipped: [{ from: '/c.txt' }, { from: '/b.wav', reason: 'no' }],
+      });
+    } finally {
+      delete (window as { api?: unknown }).api;
+    }
+  });
+
+  it('a texture row takes a texture of the panel and nothing else', () => {
+    const take = vi.fn();
+    const drop = (kind: 'texture' | 'lut', path: string, to: typeof take | null = take) => {
+      const e = fakeDrag();
+      startProjectDrag(e, { kind, path });
+      const props = textureDropProps(to);
+      props.onDragOver(e);
+      const mark = (e.currentTarget as HTMLElement).dataset['projectDrop'];
+      props.onDrop(e);
+      endProjectDrag();
+      return mark;
+    };
+    expect(drop('lut', 'luts/a.cube')).toBe('refused');
+    expect(drop('texture', 'textures/a.png', null)).toBe('refused');
+    expect(take).not.toHaveBeenCalled();
+    expect(drop('texture', 'textures/a.png')).toBe('ok');
+    expect(take.mock.calls).toEqual([['a.png']]);
   });
 });

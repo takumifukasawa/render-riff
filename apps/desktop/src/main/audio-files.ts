@@ -8,9 +8,8 @@
  * a symlinked sub-folder and a symlinked `audio/` all end in 403. The scan skips symlinks, so a
  * link is never listed. The URL names a project-relative `audio/...` path, nothing else.
  */
-import { constants } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, realpath, stat } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import {
   AUDIO_DIR,
   AUDIO_SCHEME,
@@ -25,8 +24,9 @@ import {
   type AudioImportResult,
   type AudioSnapshot,
 } from '../shared/audio-files';
-import { nameProblem, uniqueName } from '../shared/project-files';
-import { assertRealInside, projectPath } from './project-root';
+import { nameProblem } from '../shared/project-files';
+import { importFiles } from './import-files';
+import { projectPath } from './project-root';
 
 const byFile = (a: AudioFileEntry, b: AudioFileEntry): number =>
   a.file < b.file ? -1 : a.file > b.file ? 1 : 0;
@@ -152,69 +152,17 @@ export async function serveAudio(root: string, url: string): Promise<AudioRespon
  * that is taken becomes `<name>-2.<ext>`. A file that is not an audio file, not a regular file,
  * too large or not readable is skipped with its reason; the rest still go in.
  */
-export async function importAudioFiles(root: string, paths: unknown): Promise<AudioImportResult> {
-  if (!Array.isArray(paths)) return { ok: false, reason: 'no files given' };
-  if (paths.length > MAX_AUDIO_IMPORT)
-    return { ok: false, reason: `at most ${MAX_AUDIO_IMPORT} files per drop` };
-  const dir = projectPath(root, AUDIO_DIR);
-  try {
-    await assertRealInside(root, dir);
-    await mkdir(dir, { recursive: true });
-    await assertRealInside(root, dir);
-  } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
-  }
-  const imported: { from: string; file: string }[] = [];
-  const skipped: { from: string; reason: string }[] = [];
-  for (const from of paths) {
-    const skip = (reason: string) => void skipped.push({ from: String(from), reason });
-    if (typeof from !== 'string' || !isAbsolute(from)) {
-      skip('not an absolute file path');
-      continue;
-    }
-    const name = basename(from);
-    if (!hasAudioExtension(name)) {
-      skip('not an audio file (wav, flac, ogg, mp3, m4a)');
-      continue;
-    }
-    const bad = nameProblem(name);
-    if (bad) {
-      skip(bad);
-      continue;
-    }
-    const s = await stat(from).catch(() => null);
-    if (!s || !s.isFile()) {
-      skip('not a readable file');
-      continue;
-    }
-    if (s.size > MAX_AUDIO_BYTES) {
-      skip(`larger than ${MAX_AUDIO_BYTES / 1024 / 1024} MB`);
-      continue;
-    }
-    const dot = name.lastIndexOf('.');
-    const taken = new Set((await readdir(dir).catch(() => [])).map((n) => n.toLowerCase()));
-    let target = '';
-    try {
-      // COPYFILE_EXCL: a name taken meanwhile fails instead of overwriting; try the next one
-      for (let tries = 0; tries < 20; tries++) {
-        const candidate = uniqueName(name.slice(0, dot), name.slice(dot), (n) =>
-          taken.has(n.toLowerCase()),
-        );
-        try {
-          await copyFile(from, join(dir, candidate), constants.COPYFILE_EXCL);
-          target = candidate;
-          break;
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-          taken.add(candidate.toLowerCase());
-        }
-      }
-    } catch (e) {
-      skip(`could not copy: ${e instanceof Error ? e.message : String(e)}`);
-      continue;
-    }
-    if (target === '') skip('could not find a free name');
-    else imported.push({ from, file: `${AUDIO_DIR}/${target}` });
-  }
-  return { ok: true, imported, skipped };
-}
+export const importAudioFiles = (root: string, paths: unknown): Promise<AudioImportResult> =>
+  importFiles(root, paths, {
+    dir: AUDIO_DIR,
+    maxFiles: MAX_AUDIO_IMPORT,
+    maxBytes: MAX_AUDIO_BYTES,
+    nameOf: (name) => {
+      if (!hasAudioExtension(name))
+        return { reason: 'not an audio file (wav, flac, ogg, mp3, m4a)' };
+      const bad = nameProblem(name);
+      if (bad) return { reason: bad };
+      const dot = name.lastIndexOf('.');
+      return { stem: name.slice(0, dot), ext: name.slice(dot) };
+    },
+  });

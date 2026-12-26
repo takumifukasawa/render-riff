@@ -35,6 +35,9 @@ export function folderTextures(images: FolderImages): TextureFilesApi {
       truncated: false,
     }),
     onSnapshot: () => () => {},
+    importFiles: async () => {
+      throw new Error('the web player cannot import files');
+    },
     read: async (file) => {
       const data = images.get(file);
       if (!data) throw new Error(`${TEXTURES_DIR}/${file} is not in the export`);

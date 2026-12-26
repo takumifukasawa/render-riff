@@ -69,6 +69,7 @@ describe('loadExport', () => {
     expect((await api.files()).files).toEqual([{ file: 'w.png', bytes: 3, mtimeMs: 0 }]);
     expect((await api.read('w.png')).data).toEqual(bytes);
     await expect(api.read('x.png')).rejects.toThrow('textures/x.png');
+    await expect(api.importFiles(['/a.png'])).rejects.toThrow('cannot import');
     expect(await load(files)).toEqual({
       ok: false,
       error: { failure: { kind: 'fetch', path: 'textures/w.png', status: 404 } },

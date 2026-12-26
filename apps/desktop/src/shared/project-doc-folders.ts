@@ -6,7 +6,8 @@
  * - `<a>.post.json` -> `<b>.post.json` changes the `id` in it, and the param ids `post.<a>.*` that
  *   other places keep (MIDI slots, timeline tracks) become `post.<b>.*`; a material's
  *   `material.<a>.*` likewise (M3a);
- * - `<a>.glsl` -> `<b>.glsl` changes `shader` in EVERY file of the folder that names it.
+ * - `<a>.glsl` -> `<b>.glsl` changes `shader` in EVERY file of the folder that names it;
+ * - an image of `textures/` changes `textures` in every material that names it (M4U).
  * The edit is on the JSON as it is, so a file with another mistake in it follows too.
  */
 import { isPostShaderFile, POST_DIR, postIdOfFile } from '@render-riff/features';
@@ -18,6 +19,7 @@ import {
 } from '@render-riff/scene';
 import type { DocOp, TimelineAsset } from '@render-riff/timeline';
 import { renamedPath, type RenamedItem } from './project-rename-refs';
+import { renameTexturesInDoc, touchesTextures } from './project-texture-refs';
 
 export type DocFolder = {
   readonly folder: string;
@@ -33,6 +35,8 @@ export type DocFolder = {
   readonly shaderNote?: string;
   /** Namespace of the live params `<ns>.<id>.<param>` a document makes (absent: none). */
   readonly params?: string;
+  /** M4U: a document names images of `textures/` (`textures`). */
+  readonly images?: true;
 };
 
 export const DOC_FOLDERS: readonly DocFolder[] = [
@@ -54,6 +58,7 @@ export const DOC_FOLDERS: readonly DocFolder[] = [
     idOf: materialIdOfFile,
     isShader: isMaterialShaderFile,
     params: 'material',
+    images: true,
   },
 ];
 
@@ -64,11 +69,12 @@ const fileIn = (f: DocFolder, path: string): string | null => {
 };
 const NAME = '<letters, digits, _ or ->';
 
-/** Whether `item` moves a document or a shader of folder `f` (else its files stay unread). */
+/** Whether `item` moves a document, a shader or an image of folder `f` (else its files stay unread). */
 export const touchesDocFolder = (f: DocFolder, item: RenamedItem): boolean =>
   item.from === f.folder ||
   fileIn(f, item.from)?.endsWith(f.suffix) === true ||
-  fileIn(f, item.from)?.endsWith('.glsl') === true;
+  fileIn(f, item.from)?.endsWith('.glsl') === true ||
+  (f.images === true && touchesTextures(item));
 
 export type DocRename =
   /** `count` 0: the file does not change. */
@@ -97,6 +103,7 @@ export function renameInDoc(
       return { problem: `a ${f.what} file must be ${f.folder}/${NAME}${f.suffix} (at most 64)` };
     return record['id'] === id ? { doc, count: 0 } : { doc: { ...record, id }, count: 1 };
   }
+  if (f.images && touchesTextures(item)) return renameTexturesInDoc(record, item);
   if (typeof record['shader'] !== 'string') return { doc, count: 0 };
   const moved = renamedPath(`${f.folder}/${record['shader']}`, item);
   if (moved === null) return { doc, count: 0 };

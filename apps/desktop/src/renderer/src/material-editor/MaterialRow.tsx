@@ -72,6 +72,7 @@ type NumberSpec = {
 };
 
 function specOf(row: MaterialRow): NumberSpec {
+  if (row.field === 'uv') return { step: 0.01, precision: 3 };
   if (row.field !== 'param') {
     const max = row.max ?? 1;
     return { min: 0, max, step: 0.005 * max, precision: 3 };
@@ -156,6 +157,7 @@ function FileValue({
 }
 
 const AXIS_NAMES = ['x', 'y', 'z', 'w'];
+const UV_NAMES = ['u', 'v'];
 
 function VectorPart(p: FieldProps & { names: readonly string[] }) {
   const values = p.view.shown as readonly number[];
@@ -236,7 +238,10 @@ function Field(p: FieldProps): ReactNode {
   if (typeof shown === 'object')
     return (
       <div className="rr-material-vector">
-        <VectorPart {...p} names={AXIS_NAMES.slice(0, shown.length)} />
+        <VectorPart
+          {...p}
+          names={row.field === 'uv' ? UV_NAMES : AXIS_NAMES.slice(0, shown.length)}
+        />
         {/* the axes leave no room beside them: always here, so nothing moves when it differs */}
         <Readout muted truncate testId={`${testId}-file`} tip={fileWords(view)}>
           {fileWords(view)}

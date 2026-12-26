@@ -24,6 +24,7 @@ export function textureKit(files: Record<string, string>) {
   });
   const api: TextureFilesApi = {
     files: async () => snapshot(),
+    importFiles: () => Promise.reject(new Error('not in this kit')),
     onSnapshot: (cb) => {
       told = cb;
       return () => (told = () => {});
