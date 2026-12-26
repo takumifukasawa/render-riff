@@ -14,10 +14,12 @@
  * M4X: a pair reads the images of the material (the textured variant of the template) when its GLSL
  * does, or while a material that draws it has a built-in image; the pipeline it had draws until then. A
  * map file whose material has images but no GLSL makes a "pair" with `shader` null (`tex:map`).
+ * M4F2: so no pair is built for the first time while a material is still being read (`reading`).
  *
  * At most `MAX_SDF_MATERIAL_PAIRS`, both kinds together; more get no pipeline of their own, with one diagnostic. A pair
  * nothing uses is given up after `PAIR_KEEP_MS`, so a script that switches back and forth, or a
- * material on its way, does not build it again. After a device loss both files are built again on
+ * material on its way, does not build it again. An object that keeps its look while its new material
+ * is on its way uses the pair it is drawn with (M4F2). After a device loss both files are built again on
  * the new device, then the pairs.
  * Plain data + functions.
  */
@@ -50,6 +52,7 @@ import {
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { materialFunctionId, sdfMapFunctionId } from '../functions/function-table';
 import { materialTextureLayout } from '../stage3/scene/material-textures';
+import { dropOldLooks, keptLook, type MaterialLooks } from '../stage3/scene/material-looks';
 import type { MeshMaterialSource } from '../stage3/scene/mesh-material-source';
 import type { SdfPairSource } from '../stage3/scene/sdf-pair-source';
 import { backoff } from './file-slots';
@@ -75,6 +78,8 @@ export type SdfPairsDeps = {
   /** The text the map file / the material's GLSL file runs on `device` (undefined: none does). */
   mapText: (map: string, device: GPUDevice) => string | undefined;
   shaderText: (shader: string, device: GPUDevice) => string | undefined;
+  /** The file of a material in use is read for the first time (material-first-read.ts). */
+  reading?: () => boolean;
   /** What `source` (a pair) says about function `id` now. */
   onDiagnostics: (source: string, id: string, list: readonly EditorDiagnostic[]) => void;
   /** The pair with these requests was given up. */
@@ -125,6 +130,8 @@ export type SdfPairs = {
   readonly byMap: Map<string, Map<string | null, SdfPair>>;
   size: number;
   scans: number;
+  /** M4F2: the material each SDF object is drawn with, by the rule of the packer (sdf-objects.ts). */
+  readonly looks: MaterialLooks<null>;
   sceneRevision: number;
   materialRevision: number;
   /** Used pairs without room: the function id the diagnostic is on, and what it says. */
@@ -145,6 +152,7 @@ export function createSdfPairs(d: SdfPairsDeps): SdfPairs {
     byMap: new Map(),
     size: 0,
     scans: 0,
+    looks: new Map(),
     sceneRevision: -1,
     materialRevision: -1,
     over: null,
@@ -233,32 +241,45 @@ function sayErrors(self: SdfPairs, p: SdfPair, errors: PairErrors): void {
   if (p.shader !== null) self.d.onDiagnostics(p.name, materialFunctionId(p.shader), shader);
 }
 
-type Wanted = { readonly map: string; readonly shader: string | null; images: boolean };
+type Wanted = {
+  readonly map: string;
+  readonly shader: string | null;
+  images: boolean;
+  /** Only for objects that keep their look: a pair that is there stays, none is made. */
+  kept: boolean;
+};
 
 /** Which pairs the drawn scene uses. An object that is off counts: switching it on needs no build. */
 function scan(self: SdfPairs, view: DrawnScene, materials: MeshMaterialSource): void {
   self.scans++;
   const wanted: Wanted[] = [];
+  const want = (map: string, id: string, kept: boolean) => {
+    const { shader } = materials.of(id);
+    const images = materials.imaged(id);
+    if (shader === null && !images) return;
+    const same = wanted.find((x) => x.map === map && x.shader === shader);
+    if (same) {
+      same.images ||= images;
+      same.kept &&= kept;
+    } else wanted.push({ map, shader, images, kept });
+  };
   const see = ({ entities }: Scene) => {
     for (const e of entities) {
       const c = primaryComponent(e);
       if (c?.type !== 'sdf') continue;
       const map = String(c.data['map']);
       const id = materialIdOf('sdf', c.data);
-      if (id === undefined) continue;
-      const { shader } = materials.of(id);
-      const images = materials.imaged(id);
-      if (shader === null && !images) continue;
-      const same = wanted.find((x) => x.map === map && x.shader === shader);
-      if (same) same.images ||= images;
-      else wanted.push({ map, shader, images });
+      const look = keptLook(self.looks, self.scans, e.id, id, null, materials);
+      if (look?.material !== undefined) want(map, look.material, true);
+      if (id !== undefined) want(map, id, false);
     }
   };
   see(view.scene);
   see(view.runtime);
+  dropOldLooks(self.looks, self.scans);
   const missing = wanted.filter((w) => {
     const pair = self.byMap.get(w.map)?.get(w.shader);
-    if (!pair) return true;
+    if (!pair) return !w.kept;
     pair.seen = self.scans;
     pair.images = w.images;
     return false;
@@ -328,12 +349,17 @@ export function frameSdfPairs(
   for (const p of pairsOf(self)) {
     if (p.unusedAt !== null && nowMs(self) - p.unusedAt >= PAIR_KEEP_MS) releasePair(self, p);
     else if (p.building !== null) building = p;
-    else if (!next && p.retryAt <= nowMs(self) && buildSource(self, p)) next = p;
+    else if (!next && p.retryAt <= nowMs(self) && buildSource(self, p) && !isHeld(self, p))
+      next = p;
   }
   // one at a time, but a build whose texts are old already is replaced at once
   if (building) next = buildSource(self, building) ? building : null;
   if (next) void build(self, next, buildSource(self, next)!);
 }
+
+/** Never built, and which variant it needs is not known yet. */
+const isHeld = (self: SdfPairs, p: SdfPair): boolean =>
+  p.requested === null && (self.d.reading?.() ?? false);
 
 /** What `p` is to be built of; null = nothing to do, or a file of it runs no text yet. */
 function buildSource(self: SdfPairs, p: SdfPair): NonNullable<SdfPair['tried']> | null {

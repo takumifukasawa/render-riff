@@ -114,6 +114,7 @@ import {
 } from './material-live';
 import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
+import { readsFirstMaterials } from './material-first-read';
 import { isOldVariant, unreadableImages } from './material-images';
 import {
   createMergedDiagnostics,
@@ -779,6 +780,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
             materials.source.pipeline(shader, device)
               ? ctx.applied.get(materialFunctionId(shader))
               : undefined,
+          reading: () => readsFirstMaterials(materials),
           onDiagnostics: (source, id, list) => {
             setDiagnosticsOf(fileDiagnostics, source, id, list);
             materials.dirty = true; // the report has the errors of the GLSL files

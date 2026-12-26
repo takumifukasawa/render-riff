@@ -137,12 +137,17 @@ export function pendingImages(self: Materials, e: MaterialEntry, all = true): st
 export const givesBuiltin = (f: MaterialFile | null): boolean =>
   MATERIAL_TEXTURE_SLOTS.some((slot) => f?.textures?.[slot] !== undefined);
 
-/** The GLSL files a material in use gives a built-in texture: compiled as the textured variant. */
-export function followVariants(self: Materials): void {
+/** Bring `textured` up to date: the GLSL files a material in use gives a built-in texture. */
+export function noteTextured(self: Materials): void {
   self.textured.clear();
   for (const e of inUse(self))
     for (const f of [e.file, e.live])
       if (f?.shader !== undefined && givesBuiltin(f)) self.textured.add(f.shader);
+}
+
+/** Those are compiled as the textured variant; a file that changes sides is compiled again. */
+export function followVariants(self: Materials): void {
+  noteTextured(self);
   for (const file of self.slots.referenced) {
     const p = self.params.get(file);
     if (!p || p.variant === null || p.variant === wantsTextured(self, file, p.text)) continue;

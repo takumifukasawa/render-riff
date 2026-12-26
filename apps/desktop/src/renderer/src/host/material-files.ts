@@ -81,6 +81,11 @@ import {
   noteLeavingMaterials,
 } from './material-waiting';
 import {
+  firstMaterialsRead,
+  readsFirstMaterials,
+  releaseHeldCompiles,
+} from './material-first-read';
+import {
   createLiveMaterial,
   drawnMaterial,
   dropMaterialParams,
@@ -91,6 +96,7 @@ import {
 import {
   createEntryImages,
   followVariants,
+  noteTextured,
   givesBuiltin,
   imageProblems,
   pendingImages,
@@ -194,6 +200,8 @@ export type Materials = {
   texturesSeen: number;
   /** The GLSL files that a material in use gives a built-in texture. */
   readonly textured: Set<string>;
+  /** M4F2: first compiles that wait for the materials to be read (material-first-read.ts). */
+  readonly held: (() => void)[];
   /** The material ids of the last `sync` that are within the cap. */
   referenced: ReadonlySet<string>;
   overLimit: ReadonlySet<string>;
@@ -255,9 +263,13 @@ export function createMaterials(d: MaterialsDeps): Materials {
     compile: async (req) => {
       const file = materialShaderFileOf(req.fragmentId);
       if (!file) return d.compile(req);
+      paramsOf(params, file).text = req.code;
+      if (paramsOf(params, file).variant === null) {
+        if (readsFirstMaterials(self)) await firstMaterialsRead(self);
+        noteTextured(self); // (one may have arrived since the last frame)
+      }
       const fragmentId = materialRequestId(file, req.code, textured.has(file));
       const p = paramsOf(params, file);
-      p.text = req.code;
       p.variant = fragmentId !== req.fragmentId;
       const res = await d.compile({ ...req, fragmentId });
       const declaration = res.result?.material;
@@ -298,6 +310,7 @@ export function createMaterials(d: MaterialsDeps): Materials {
       : null,
     texturesSeen: 0,
     textured,
+    held: [],
     referenced: new Set(),
     overLimit: new Set(),
     leaving: new Set(),
@@ -666,6 +679,7 @@ export const applyMaterial = (
 /** Frame boundary: pipelines swap in, and what the meshes are drawn with is brought up to date. */
 export function frameMaterials(self: Materials): void {
   giveUpUnasked(self);
+  releaseHeldCompiles(self);
   if (self.renamed.size > 0) dropRenamedMaterials(self);
   retryReads(self);
   reportGoneShaders(self);

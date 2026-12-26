@@ -51,6 +51,8 @@ function setup() {
   const maps = new Map([['ball.glsl', SPHERE]]);
   const shaders = new Map([['tint.glsl', TINT]]);
   const materials: Record<string, string | null> = { plain: null, tint: 'tint.glsl' };
+  /** The materials still being read or compiled. */
+  const waits = new Set<string>();
   /** The materials with an image for a built-in slot. */
   const imaged = new Set<string>();
   const state = {
@@ -60,6 +62,8 @@ function setup() {
     materials: 0,
     entities: [] as Entity[],
     hidden: [] as Entity[],
+    /** A material file is read for the first time. */
+    reading: false,
   };
   const requests: CompileRequest[] = [];
   const real = compileWith(sc);
@@ -79,6 +83,7 @@ function setup() {
     },
     mapText: (map) => maps.get(map),
     shaderText: (shader) => shaders.get(shader),
+    reading: () => state.reading,
     onDiagnostics: (source, id, list) => setDiagnosticsOf(merged, source, id, list),
     onReleased: (r) => void released.push(`${r.sketchPath} ${r.fragmentIds.join()}`),
     now: () => state.now,
@@ -86,7 +91,7 @@ function setup() {
   const source: MeshMaterialSource = {
     revision: () => state.materials,
     of: (id) => ({ shader: materials[id] ?? null, values: {}, declaration: undefined }),
-    waiting: () => false,
+    waiting: (id) => waits.has(id),
     imaged: (id) => imaged.has(id),
     pipeline: () => null,
   };
@@ -100,6 +105,7 @@ function setup() {
   };
   return {
     ...{
+      waits,
       imaged,
       pairs,
       maps,
@@ -208,6 +214,105 @@ describe('which pairs there are', () => {
     await t.frame(8);
     expect(t.messages('material.tint')).toEqual([]);
     expect(t.drawn('m33.glsl')).not.toBeNull();
+  }, 30_000);
+});
+
+describe('M4F2: an object that keeps its look while its new material is on its way', () => {
+  const NEXT = 'next.glsl';
+  /** `x` is drawn with `tint`, then gets `next`, whose GLSL file runs no text yet. */
+  const switched = async (more: Entity[] = []) => {
+    const t = setup();
+    t.materials['next'] = NEXT;
+    t.place(sdf('x', 'tint'), ...more);
+    await t.frame(3);
+    t.waits.add('next');
+    t.place(sdf('x', 'next'), ...more);
+    await t.frame(2);
+    const arrive = async () => {
+      t.shaders.set(NEXT, TINT);
+      t.waits.clear();
+      t.state.materials++;
+      await t.frame(3);
+    };
+    return { ...t, arrive };
+  };
+
+  it('its pair stays however long that takes, then goes as any other', async () => {
+    const t = await switched();
+    const kept = t.drawn();
+    t.state.now = PAIR_KEEP_MS * 3;
+    await t.frame(2);
+    expect(kept).not.toBeNull();
+    expect(t.drawn()).toBe(kept);
+    // a third material meanwhile: still the first look
+    t.materials['third'] = NEXT;
+    t.waits.add('third');
+    t.place(sdf('x', 'third'));
+    t.state.now += PAIR_KEEP_MS;
+    await t.frame(2);
+    expect(t.drawn()).toBe(kept);
+    await t.arrive();
+    expect(t.drawn('ball.glsl', NEXT)).not.toBeNull();
+    expect(t.released).toEqual([]);
+    t.state.now += PAIR_KEEP_MS;
+    await t.frame();
+    expect(t.released).toHaveLength(1);
+    expect(t.drawn()).toBeNull();
+  });
+
+  it('it keeps the images of that material too', async () => {
+    const t = setup();
+    t.imaged.add('tint');
+    t.place(sdf('x', 'tint'));
+    await t.frame(3);
+    t.materials['next'] = NEXT;
+    t.waits.add('next');
+    t.place(sdf('x', 'next'));
+    await t.frame(3);
+    expect(t.requests.map((r) => r.fragmentId)).toEqual(['tex:sdfMaterial:ball:tint']);
+  });
+
+  it('the object is gone, or has no material any more: its pair goes', async () => {
+    for (const after of [[], [sdf('x')]]) {
+      const t = await switched();
+      t.place(...after);
+      await t.frame();
+      t.state.now = PAIR_KEEP_MS;
+      await t.frame();
+      expect(t.drawn()).toBeNull();
+    }
+  });
+
+  it('a pair that never was is not built for it', async () => {
+    const t = await switched();
+    t.maps.set('cube.glsl', SPHERE);
+    t.place(sdf('x', 'next', 'cube.glsl'));
+    await t.frame(3);
+    expect(t.requests).toHaveLength(1);
+  });
+
+  it('counts for the limit; the new pair gets its room once the look is given up', async () => {
+    const others = Array.from({ length: MAX_SDF_MATERIAL_PAIRS - 1 }, (_, i) =>
+      sdf(`e${i}`, 'tint', `m${i}.glsl`),
+    );
+    const t = setup();
+    others.forEach((_, i) => t.maps.set(`m${i}.glsl`, SPHERE));
+    t.materials['next'] = NEXT;
+    t.place(sdf('x', 'tint'), ...others);
+    await t.frame(MAX_SDF_MATERIAL_PAIRS * 3);
+    expect(statsSdfPairs(t.pairs).pairs).toHaveLength(MAX_SDF_MATERIAL_PAIRS);
+    t.waits.add('next');
+    t.place(sdf('x', 'next'), ...others);
+    await t.frame(2);
+    expect(t.drawn()).not.toBeNull();
+    expect(t.messages('material.next')).toEqual([expect.stringMatching(/limit 32/)]);
+    t.shaders.set(NEXT, TINT);
+    t.waits.clear();
+    t.state.materials++;
+    await t.frame(3);
+    expect(t.drawn('ball.glsl', NEXT)).not.toBeNull();
+    expect(t.messages('material.next')).toEqual([]);
+    expect(statsSdfPairs(t.pairs).pairs).toHaveLength(MAX_SDF_MATERIAL_PAIRS);
   }, 30_000);
 });
 
@@ -409,6 +514,32 @@ Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r + texTri_mask(vObjectPo
     t.state.materials++;
     await t.frame(3);
     expect(t.pairs.source.live('ball.glsl', 'tint.glsl')?.textured).toBe(false);
+  });
+
+  it('M4F2: no first build while a material file is still being read; a pair that has one goes on', async () => {
+    const t = setup();
+    Object.assign(t.materials, { late: 'late.glsl', twin: 'late.glsl' });
+    t.maps.set('cube.glsl', SPHERE);
+    const both = [sdf('b', 'late'), sdf('a', 'tint', 'cube.glsl')];
+    t.place(...both);
+    await t.frame(3);
+    expect(t.requests).toHaveLength(1);
+    // its GLSL file runs now, but another material may name it too
+    t.state.reading = true;
+    t.shaders.set('late.glsl', TINT);
+    t.place(...both, sdf('c', 'twin'));
+    await t.frame(3);
+    expect(t.requests).toHaveLength(1);
+    expect(pendingSdfPairs(t.pairs)).toEqual(['ball.glsl with late.glsl']);
+    t.maps.set('cube.glsl', `${SPHERE}// edited\n`);
+    await t.frame(3);
+    expect(t.requests.map((r) => r.sketchPath)).toEqual(['sdf/cube.glsl', 'sdf/cube.glsl']);
+    // the file is there: it has an image
+    t.state.reading = false;
+    t.imaged.add('twin');
+    t.state.materials++;
+    await t.frame(3);
+    expect(t.requests.slice(2).map((r) => r.fragmentId)).toEqual(['tex:sdfMaterial:ball:late']);
   });
 
   it('a material of values only with an image: the map file as tex:map, one per map file', async () => {

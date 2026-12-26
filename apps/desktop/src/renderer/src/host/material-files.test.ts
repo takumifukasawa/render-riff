@@ -105,6 +105,8 @@ function setup(
   const compiled: CompileRequest[] = [];
   const loads: string[] = [];
   const unreadable = new Set<string>();
+  /** The files whose read does not end before the promise does. */
+  const slow = new Map<string, Promise<void>>();
   const diags = new Map<string, readonly EditorDiagnostic[]>();
   const log: [string, string][] = [];
   const applied = new Map(Object.entries(o.restored ?? {}));
@@ -120,6 +122,7 @@ function setup(
     list: async () => [...disk.keys()].sort(),
     load: async (_dir, file) => {
       loads.push(file!);
+      await slow.get(file!);
       if (unreadable.has(file!)) throw new Error('busy');
       const t = disk.get(file!);
       if (t === undefined) throw new Error('ENOENT');
@@ -174,6 +177,7 @@ function setup(
     compiled,
     loads,
     unreadable,
+    slow,
     diags,
     log,
     applied,
@@ -989,6 +993,92 @@ describe('M4T: textures', () => {
     syncMaterials(t.m, ['a']);
     await t.settle();
     expect(ids(t).slice(2)).toEqual(['material.s']);
+  });
+
+  describe('M4F2: the variant is known once every material was read', () => {
+    const FILES = {
+      'a.material.json': json('a', { shader: 's.glsl' }),
+      'b.material.json': json('b', { shader: 's.glsl', textures: { color: 'x.png' } }),
+      's.glsl': STRIPES,
+    };
+    const slowly = async (files: Record<string, string>, file: string) => {
+      const t = await run(files, { 'x.png': '4x4' });
+      let arrive = () => {};
+      t.slow.set(file, new Promise((r) => (arrive = r)));
+      return { ...t, arrive: () => arrive() };
+    };
+
+    it('the material with the image comes last: the other variant is never asked for', async () => {
+      const t = await slowly(FILES, 'b.material.json');
+      syncMaterials(t.m, ['a', 'b']);
+      await t.settle();
+      expect(ids(t)).toEqual([]);
+      expect(t.m.source.waiting('a')).toBe(true);
+      expect(pendingMaterials(t.m, ['a', 'b'])).toEqual(['b.material.json', 's.glsl']);
+      t.arrive();
+      await t.settle();
+      expect(ids(t)).toEqual(['tex:material.s']);
+      expect(pendingMaterials(t.m, ['a', 'b'])).toEqual([]);
+    });
+
+    it('named while the GLSL file is still being read: the same', async () => {
+      const t = await slowly(FILES, 's.glsl');
+      let arriveB = () => {};
+      t.slow.set('b.material.json', new Promise((r) => (arriveB = r)));
+      syncMaterials(t.m, ['a']);
+      await t.settle();
+      syncMaterials(t.m, ['a', 'b']);
+      t.arrive();
+      await t.settle();
+      expect(ids(t)).toEqual([]);
+      arriveB();
+      await t.settle();
+      expect(ids(t)).toEqual(['tex:material.s']);
+    });
+
+    it('both arrive between two frames: the same', async () => {
+      const t = await slowly(FILES, 's.glsl');
+      syncMaterials(t.m, ['a']);
+      await t.settle();
+      syncMaterials(t.m, ['a', 'b']);
+      await new Promise((r) => setTimeout(r, 0));
+      t.arrive();
+      await new Promise((r) => setTimeout(r, 0));
+      await t.settle();
+      expect(ids(t)).toEqual(['tex:material.s']);
+    });
+
+    it('one that is missing, broken, cannot be read or is no longer used holds nothing up', async () => {
+      const t = await slowly(
+        { ...FILES, 'bad.material.json': '{', 'busy.material.json': json('busy') },
+        'b.material.json',
+      );
+      t.unreadable.add('busy.material.json');
+      syncMaterials(t.m, ['a', 'gone', 'bad', 'busy']);
+      await t.settle();
+      expect(ids(t)).toEqual(['material.s']);
+      const u = await slowly(FILES, 'b.material.json');
+      syncMaterials(u.m, ['a', 'b']);
+      await u.settle();
+      syncMaterials(u.m, ['a']);
+      await u.settle();
+      expect(ids(u)).toEqual(['material.s']);
+    });
+
+    it('once a file has its variant, an edit of it does not wait for a material read later', async () => {
+      const t = await slowly(FILES, 'b.material.json');
+      syncMaterials(t.m, ['a']);
+      await t.settle();
+      syncMaterials(t.m, ['a', 'b']);
+      t.change('s.glsl', `${STRIPES} edited`);
+      t.change('a.material.json', json('a', { shader: 's.glsl', values: { width: 3 } }));
+      await t.settle();
+      expect(ids(t)).toEqual(['material.s', 'material.s']);
+      expect(t.of('a').values?.user?.get('width')).toBe(3);
+      t.arrive();
+      await t.settle();
+      expect(ids(t).slice(2)).toEqual(['tex:material.s']);
+    });
   });
 
   it('a shader that reads vUv or declares a texture is compiled textured; other names are reported', async () => {

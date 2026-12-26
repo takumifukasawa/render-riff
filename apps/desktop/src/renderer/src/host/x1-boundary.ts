@@ -67,6 +67,7 @@ export const RENDERER_PATHS = [
     'material-state',
     'material-shader-errors',
     'material-waiting',
+    'material-first-read',
     'material-images',
     'material-variant',
     'texture-store',
