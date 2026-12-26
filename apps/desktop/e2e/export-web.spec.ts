@@ -59,7 +59,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { decomposeRigid } from '@render-riff/scene';
+import { decomposeRigid } from '../../../packages/scene/src/pose';
 import { rolePathOf, rot, rotQuat, testEntity } from '../../../packages/scene/src/test-builders';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { SceneGetResult } from '../src/shared/api/methods-document';
@@ -69,13 +69,7 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
-import {
-  quarters,
-  BLUE as BLUE_PIXEL,
-  GREEN as GREEN_PIXEL,
-  RED,
-  YELLOW,
-} from './material-textures-check';
+import { quarters, BLUE as BLUE_PIXEL, GREEN as GREEN_PIXEL, RED, YELLOW } from './test-images';
 import { seedSketchRoot } from './sketch-root';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

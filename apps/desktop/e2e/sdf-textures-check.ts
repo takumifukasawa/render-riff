@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SceneOp } from '@render-riff/scene';
-import { decomposeRigid } from '@render-riff/scene';
+import { decomposeRigid } from '../../../packages/scene/src/pose';
 import { rotQuat, testEntity } from '../../../packages/scene/src/test-builders';
 import type { CaptureResult } from '../src/shared/api/methods-capture';
 import type {} from '../src/renderer/src/preload-check'; // Window.api typing
@@ -20,20 +20,11 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { expect } from './fixtures';
-import {
-  BLACK,
-  BLUE,
-  GREEN,
-  png,
-  quarters,
-  RED,
-  WHITE,
-  YELLOW,
-  type Quat,
-  type Rgb,
-  type Vec3,
-} from './material-textures-check';
+import { BLACK, BLUE, GREEN, png, quarters, RED, WHITE, YELLOW, type Rgb } from './test-images';
 import { seedSketchRoot } from './sketch-root';
+
+type Vec3 = [number, number, number];
+type Quat = [number, number, number, number];
 
 const BOX = `float map(vec3 p) {
     vec3 q = abs(p) - 0.5;
