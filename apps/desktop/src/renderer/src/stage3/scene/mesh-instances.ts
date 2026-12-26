@@ -39,6 +39,7 @@ import {
   type MeshData,
   type Scene,
 } from '@render-riff/scene';
+import type { MaterialTextureSet } from './material-textures';
 import {
   BUILTIN_MATERIAL,
   type MeshMaterial,
@@ -66,8 +67,11 @@ export interface MeshSceneSource {
   name?: string | null;
 }
 
-/** The instances of one shape whose material has the GLSL file `shader` (null = none). */
-export type MeshDraw = MeshShapeRange & { shader: string | null };
+/** The instances of one shape whose material has the GLSL file `shader` and the images `textures` (null = none). */
+export type MeshDraw = MeshShapeRange & {
+  shader: string | null;
+  textures: MaterialTextureSet | null;
+};
 
 export type MeshInstances = {
   /** Packed instances (only the first `count` are valid). */
@@ -152,13 +156,17 @@ function collectLayer(
   }
 }
 
-/** Shape, then shader ('' = none, first); the sort is stable, so entity order stays inside. */
+/** Shape, then shader, then images ('' = none, first); the sort is stable, so entity order stays inside. */
 function byDraw(a: MeshItem, b: MeshItem): number {
   if (a.shape !== b.shape) return a.shape - b.shape;
   const x = a.material.shader ?? '';
   const y = b.material.shader ?? '';
-  return x < y ? -1 : x > y ? 1 : 0;
+  if (x !== y) return x < y ? -1 : 1;
+  const s = imagesOf(a.material);
+  const t = imagesOf(b.material);
+  return s < t ? -1 : s > t ? 1 : 0;
 }
+const imagesOf = (m: MeshMaterial): string => m.textures?.key ?? '';
 
 function packItem(m: MeshInstances, item: MeshItem, i: number, warned: Set<string>): void {
   const { entity, data, material } = item;
@@ -167,7 +175,7 @@ function packItem(m: MeshInstances, item: MeshItem, i: number, warned: Set<strin
   m.data.set(item.world, o);
   dropped.length = 0;
   const v = resolveMeshMaterial(data, material.values, dropped, material.declaration);
-  packMaterialRecord(m.materials, mo, v, material.declaration);
+  packMaterialRecord(m.materials, mo, v, material.declaration, material.textures?.mask);
   // the vertex colour (`vColor`) = the record's colour
   for (let k = 0; k < 4; k++) m.data[o + 16 + k] = m.materials[mo + k]!;
   warnDroppedParams('mesh', entity.id, dropped, m.warned, warned, m.log);
@@ -210,12 +218,13 @@ export function packMeshInstances(
   items.forEach((item, i) => {
     packItem(m, item, i, warned);
     const shape: MeshShapeId = MESH_SHAPE_IDS[item.shape]!;
-    const { shader } = item.material;
+    const { shader, textures = null } = item.material;
     if (range?.shape !== shape) {
       m.ranges.push((range = { shape, first: i, count: 0 }));
       draw = undefined;
     }
-    if (draw?.shader !== shader) m.draws.push((draw = { shape, first: i, count: 0, shader }));
+    if (!draw || draw.shader !== shader || draw.textures?.key !== textures?.key)
+      m.draws.push((draw = { shape, first: i, count: 0, shader, textures }));
     range.count++;
     draw.count++;
   });

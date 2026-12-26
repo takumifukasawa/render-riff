@@ -328,6 +328,29 @@ describe('errors (V8)', () => {
     ]);
   });
 
+  it('M4T: a GLSL file that reads a texture or vUv: one diagnostic, drawn as the map file until it does not', async () => {
+    const t = setup();
+    const mask = `/* rr-material
+{"params": {}, "textures": {"mask": {"doc": "Where."}}}
+*/
+Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r + tex_mask(vUv * 2.0).r; return s; }
+`;
+    t.place(sdf('a', 'tint'));
+    for (const text of [mask, 'Surface surface(Surface s) { s.albedo.rg = vUv; return s; }']) {
+      t.shaders.set('tint.glsl', text);
+      await t.frame(3);
+      expect(t.messages('material.tint')).toEqual([
+        expect.stringMatching(/^textures and vUv work on meshes only.*together with .*ball\.glsl/),
+      ]);
+      expect(t.drawn()).toBeNull();
+      expect(pendingSdfPairs(t.pairs)).toEqual([]);
+    }
+    t.shaders.set('tint.glsl', TINT);
+    await t.frame(3);
+    expect(t.messages('material.tint')).toEqual([]);
+    expect(t.drawn()).not.toBeNull();
+  });
+
   it('the compiler host is down: tried again after a while; the diagnostic goes', async () => {
     const t = setup();
     t.over.answer = async () => ({ result: null, hostError: 'gone' });

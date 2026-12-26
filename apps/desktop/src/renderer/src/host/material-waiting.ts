@@ -8,13 +8,14 @@
  */
 import type { MaterialFile } from '@render-riff/scene';
 import type { Materials } from './material-files';
+import { pendingImages } from './material-images';
 
 /** The shader of `f` has run once (true without one). */
 export const compiledOnce = (self: Materials, f: MaterialFile): boolean =>
   f.shader === undefined || (self.params.get(f.shader)?.live ?? null) !== null;
 
 /**
- * Whether material `id` is on its way. One the scene names since the last `sync` is, until the
+ * Whether material `id` is on its way (M4T: its images too). One the scene names since the last `sync` is, until the
  * next one had its turn (`giveUpUnasked`).
  */
 export function isWaitingMaterial(self: Materials, id: string): boolean {
@@ -27,7 +28,8 @@ export function isWaitingMaterial(self: Materials, id: string): boolean {
   }
   const f = e.live ?? e.file;
   if (!f) return e.state === 'idle' || e.state === 'loading';
-  if (f.shader === undefined || compiledOnce(self, f)) return false;
+  if (f.shader === undefined || compiledOnce(self, f))
+    return pendingImages(self, e, false).length > 0;
   const s = self.slots.slots.get(f.shader);
   if (!s) return !self.slots.overLimit.has(f.shader);
   // `wait`: for the device (its code may be good), or for a file that could not be read (a failure)

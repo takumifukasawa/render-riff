@@ -36,6 +36,7 @@ import type { MeshMaterialSource } from '../stage3/scene/mesh-material-source';
 import type { SdfPairSource } from '../stage3/scene/sdf-pair-source';
 import { backoff } from './file-slots';
 import type { DrawnScene } from './material-drawn';
+import { readsTextures } from './material-variant';
 import {
   NO_PAIR_ERRORS,
   pairCompileErrors,
@@ -290,6 +291,9 @@ function buildSource(self: SdfPairs, p: SdfPair): NonNullable<SdfPair['tried']> 
   return same ? null : { mapText, shaderText, device };
 }
 
+const NO_TEXTURES_ON_SDF =
+  'textures and vUv work on meshes only: SDF objects are not drawn with this shader';
+
 async function build(self: SdfPairs, p: SdfPair, of: NonNullable<SdfPair['tried']>): Promise<void> {
   const revision = ++self.buildRevision;
   p.tried = of;
@@ -338,7 +342,13 @@ async function run(
   if (p.building !== revision) return 'stale';
   if (!result) return hostDown(source, hostError ?? 'no result');
   const { wgsl, map, material } = result;
-  if (wgsl === null || result.diagnostics.length > 0) return pairCompileErrors(source, result);
+  if (wgsl === null || result.diagnostics.length > 0) {
+    const errors = pairCompileErrors(source, result);
+    // M4T: it runs on meshes, with the textures that an SDF pair does not have (M4X)
+    return errors.map.length === 0 && readsTextures(source.shaderText)
+      ? pairHostError(source, 'Validate', NO_TEXTURES_ON_SDF)
+      : errors;
+  }
   p.compiled.set(revision, material ? soundDeclaration(material).declaration : null);
   const r = await p.fragment.apply(wgsl, revision);
   if (r.status === 'applied') return NO_PAIR_ERRORS;

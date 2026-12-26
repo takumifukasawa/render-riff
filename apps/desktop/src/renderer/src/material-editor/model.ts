@@ -81,7 +81,8 @@ export function fileValues(copy: MaterialGetResult): Readonly<Record<string, unk
 
 export function materialRows(copy: MaterialGetResult): MaterialRow[] {
   const params = (copy.params ?? []).filter((p) => !BUILTIN.has(p.name));
-  const known = new Set([...BUILTIN, ...params.map((p) => p.name)]);
+  // (`uvScale` is built in too; its row comes with the texture rows, M4U)
+  const known = new Set([...BUILTIN, 'uvScale', ...params.map((p) => p.name)]);
   return [
     ...BUILTIN_ROWS,
     ...params.map((p): MaterialRow => ({

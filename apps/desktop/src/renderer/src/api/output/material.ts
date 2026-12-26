@@ -5,6 +5,7 @@
  * saved, and `list` / `get` say which meshes and SDF objects of the scene use one.
  */
 import {
+  checkMaterialTextures,
   checkMaterialValues,
   isMaterialId,
   MATERIAL_FILE_VERSION,
@@ -39,6 +40,7 @@ import {
 import { MAX_FOLDER_FILES } from '../../../../shared/ipc-validation';
 import { materialFunctionId } from '../../functions/function-table';
 import type { Materials } from '../../host/material-files';
+import { materialRequestId } from '../../host/material-variant';
 import { savedMaterialFile, stateMaterial } from '../../host/material-state';
 import type { ApiHandlerRegistry } from 'app-mcp-bridge/window';
 import { bad, nameOf, parseDocOps, parseLabel } from './doc-params';
@@ -82,11 +84,16 @@ const MATERIAL_SHADERS: ShaderDocFamily<MaterialFile, MaterialDeclaration> = {
   folder: MATERIALS_DIR,
   shaderOf: (f) => f.shader,
   functionIdOf: materialFunctionId,
+  requestIdOf: materialRequestId,
   declarationOf: (r) => r.material,
   judge: (file, declared) => {
     const sound = declared && soundDeclaration(declared);
+    const declaration = sound ? sound.declaration : declared;
     return {
-      errors: checkMaterialValues(file.values ?? {}, sound ? sound.declaration : declared),
+      errors: [
+        ...checkMaterialValues(file.values ?? {}, declaration),
+        ...checkMaterialTextures(file.textures, declaration),
+      ],
       notes: sound?.problems ?? [],
     };
   },
@@ -209,6 +216,13 @@ export async function materialGet(docs: MaterialDocs, params: unknown): Promise<
     ],
     params:
       read === null || read.declaration === null ? null : shaderApiParams(read.declaration ?? NONE),
+    ...(read?.declaration?.textures
+      ? {
+          textures: read.declaration.textures.map(({ name, doc, colorSpace }) => ({
+            ...{ name, doc, colorSpace },
+          })),
+        }
+      : {}),
     ...users.counts,
     meshes: listOf(users.meshes),
     sdfs: listOf(users.sdfs),
@@ -253,7 +267,7 @@ export const materialUndo = (docs: MaterialDocs, params: unknown): Promise<DocSt
 export const materialRedo = (docs: MaterialDocs, params: unknown): Promise<DocStepResult> =>
   stepFolderDoc(docs, nameOf(params), 'redo');
 
-const CREATE_KEYS: readonly string[] = ['name', 'shader', 'glsl', 'values'];
+const CREATE_KEYS: readonly string[] = ['name', 'shader', 'glsl', 'textures', 'values'];
 
 export async function materialCreate(
   docs: MaterialDocs,
@@ -279,6 +293,7 @@ export async function materialCreate(
       version: MATERIAL_FILE_VERSION,
       id: name,
       ...(shader === undefined ? {} : { shader }),
+      ...(p['textures'] === undefined ? {} : { textures: p['textures'] }),
       ...(p['values'] === undefined ? {} : { values: p['values'] }),
     },
     new Map(glsl === undefined ? [] : [[String(shader), glsl]]),

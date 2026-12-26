@@ -1,7 +1,6 @@
 /** Tests of the document methods (`post.*`, `material.*`): a folder in memory, a GPU that takes everything. */
 import {
   compileCallFor,
-  type compileOptionsFor,
   type CompileRequest,
   type CompileResponse,
 } from '../../../../../shared/compiler-protocol';
@@ -65,7 +64,7 @@ export function createDocDisk(files: Record<string, string>) {
 }
 
 type Compiler = {
-  compile: (code: string, o: ReturnType<typeof compileOptionsFor>) => CompileResult;
+  compile: (code: string, o: ReturnType<typeof compileCallFor>['options']) => CompileResult;
 };
 
 /** `sc` = the real shader compiler. */

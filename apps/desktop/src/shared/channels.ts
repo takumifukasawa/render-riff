@@ -109,6 +109,10 @@ export const CHANNELS = {
   audioGet: 'audio:get',
   audioSnapshot: 'audio:snapshot',
   audioImport: 'audio:import',
+  /** M4T: the images of `textures/` (main/texture-ipc.ts): list + watch, push, the bytes of one. */
+  texturesGet: 'textures:get',
+  texturesSnapshot: 'textures:snapshot',
+  texturesRead: 'textures:read',
   sceneOpenName: 'scene:open-name',
   sceneRemember: 'scene:remember',
   sceneCreate: 'scene:create',

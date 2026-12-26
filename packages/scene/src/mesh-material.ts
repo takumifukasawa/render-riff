@@ -1,8 +1,8 @@
 /**
  * M1b (plan f4-materials.md D2): the material values of a mesh or
  * (M4S) SDF entity. The built-in material's
- * values are `color` (stored as `mesh.data.color`), `roughness`, `metallic`, `emissive` and
- * `emissiveIntensity` (stored in `mesh.data.params`). `resolveMeshMaterial` is the one place that decides what a mesh is drawn
+ * values are `color` (stored as `mesh.data.color`), `roughness`, `metallic`, `emissive`,
+ * `emissiveIntensity` and `uvScale` (stored in `mesh.data.params`). `resolveMeshMaterial` is the one place that decides what a mesh is drawn
  * with: built-in default < the material's values (material files: M2b) < the entity's own values. The
  * instance packer, the Inspector and the timeline read it.
  *
@@ -41,6 +41,8 @@ export type MeshMaterialValues = {
   emissive: Rgb;
   /** M3d: 0..`MAX_EMISSIVE_INTENSITY`, times `emissive`: the one number a MIDI knob can drive. */
   emissiveIntensity: number;
+  /** M4T: how often the textures repeat along u and v (a negative number mirrors them). */
+  uvScale: [number, number];
   /** M2b-1: every declared param of the material's shader (absent: it has none, or not known yet). */
   user?: MaterialUserValues;
 };
@@ -58,25 +60,32 @@ export const BUILTIN_MESH_MATERIAL: Readonly<MeshMaterialValues> = {
   metallic: 0,
   emissive: [0, 0, 0],
   emissiveIntensity: 1,
+  uvScale: [1, 1],
 };
 
 export const MAX_EMISSIVE_INTENSITY = 10;
 
 /** The built-in values an entity overrides in `mesh.data.params`. */
-export type BuiltinMeshParam = 'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity';
+export type BuiltinMeshParam =
+  'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity' | 'uvScale';
 
 const isBuiltinMeshParam = (name: string): name is BuiltinMeshParam =>
   name === 'roughness' ||
   name === 'metallic' ||
   name === 'emissive' ||
-  name === 'emissiveIntensity';
+  name === 'emissiveIntensity' ||
+  name === 'uvScale';
 
 /** An entity value the material does not take. `reason` never holds the value (it may animate). */
 export type DroppedMeshParam = { id: string; value: unknown; reason: string };
 
-/** The highest number a built-in value takes (the lowest is 0). */
+/** The highest number a built-in value takes (the lowest is 0, but for `uvScale`: any). */
 const maxOf = (name: BuiltinMeshParam | 'color'): number =>
-  name === 'emissive' ? Infinity : name === 'emissiveIntensity' ? MAX_EMISSIVE_INTENSITY : 1;
+  name === 'emissive' || name === 'uvScale'
+    ? Infinity
+    : name === 'emissiveIntensity'
+      ? MAX_EMISSIVE_INTENSITY
+      : 1;
 
 const numberProblem = (v: unknown, max: number): string | null =>
   typeof v !== 'number' || !Number.isFinite(v)
@@ -102,6 +111,8 @@ export function meshParamProblem(
     case 'emissive':
       if (!finiteTuple(value, 3)) return 'expected 3 numbers (linear r, g, b)';
       return (value as number[]).some((x) => x < 0) ? 'out of range (each channel >= 0)' : null;
+    case 'uvScale':
+      return finiteTuple(value, 2) ? null : 'expected 2 numbers (repeats along u, v)';
     case 'color':
       return "the colour is the mesh's own field `color`, not a param";
     default: {
@@ -286,7 +297,8 @@ export function drivenDataValue(
   if (name === null || (typeof value !== 'number' && !Array.isArray(value))) return value;
   if (name === 'color' || isBuiltinMeshParam(name)) {
     const hi = maxOf(name);
-    return mapNumbers(value, (v) => clampFinite(v, 0, hi));
+    const lo = name === 'uvScale' ? -Infinity : 0;
+    return mapNumbers(value, (v) => clampFinite(v, lo, hi));
   }
   const p = declaredMaterialParam(item, keys, registry);
   return p && p.type !== 'bool' ? mapNumbers(value, (v) => nearestParamNumber(p, v)) : value;

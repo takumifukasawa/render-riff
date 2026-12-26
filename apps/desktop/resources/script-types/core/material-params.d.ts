@@ -17,9 +17,19 @@ export type MaterialParam = {
   readonly offset: number;
   readonly size: number;
 };
+/** A texture the shader declares: `tex_<name>(uv)` reads it. */
+export type MaterialTextureDecl = {
+  readonly name: string;
+  readonly doc: string;
+  readonly colorSpace: 'srgb' | 'linear';
+  /** Its place among the declared ones, 0..3. */
+  readonly slot: number;
+};
 export type MaterialDeclaration = {
   readonly doc: string | null;
   readonly params: readonly MaterialParam[];
+  /** M4T: the textures it reads (absent: none). */
+  readonly textures?: readonly MaterialTextureDecl[];
 };
 export type MaterialParamValue = number | boolean | readonly number[];
 /** Values of declared params by name (a Map: a param may be called `toString`). */

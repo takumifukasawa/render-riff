@@ -31,6 +31,7 @@ export * from './material-assign';
 export * from './material-params';
 export * from './material-values';
 export * from './material-file';
+export * from './material-textures';
 export * from './core';
 export * from './migrate';
 export * from './checks';

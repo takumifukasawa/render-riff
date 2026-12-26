@@ -11,6 +11,7 @@ import {
 } from '@render-riff/scene';
 import { pendingFileSlots } from './file-slots';
 import { addedMaterialFile, noteMaterialFile, type Materials } from './material-files';
+import { imageProblems, pendingImages } from './material-images';
 import { shaderErrors } from './material-shader-errors';
 import type { ShaderDocState } from './shader-doc-state';
 
@@ -46,7 +47,9 @@ export function stateMaterial(self: Materials, id: string): MaterialState {
     (pendingFileSlots(self.slots, [shader]).length > 0 || self.d.pairs?.pending(shader));
   if (self.dirty || loading || slot?.state === 'wait')
     return { ...none, state: 'pending', revision, declaration };
-  const warnings = e.ignored.map((m) => at + m);
+  if (pendingImages(self, e).length > 0)
+    return { ...none, state: 'pending', revision, declaration };
+  const warnings = [...e.ignored, ...imageProblems(self, e, true)].map((m) => at + m);
   const errors = shader === undefined ? [] : shaderErrors(self, shader);
   if (errors.length > 0) return { state: 'failed', revision, errors, warnings, declaration };
   // compiled, but its pipeline goes live at the next frame

@@ -23,6 +23,9 @@
  * Bindings: group 0 = the Camera block (vertex + fragment), group 1 = the fragment `Frame`
  * uniform (render-graph `fragment-contract.ts`, `FRAGMENT_FRAME_BYTES` = 192 B: resolution, time, dt, ...),
  * group 2 = the material records (fragment).
+ * M4T, textures: a pipeline that reads images (a material file's textured variant, or the built-in
+ * one's, made when the first image is drawn) has the uv as well and group 3 = the images
+ * (material-textures.ts); its meshes are drawn per set of images. Without images nothing changes.
  * T415 shadow caster: `drawShadow` draws the same instances depth-only (the vertex stage, no
  * fragment) into the shadow map with the light's Camera block (bind group cached per buffer).
  * Plain data + functions.
@@ -33,7 +36,6 @@ import {
   beginGBufferPass,
   beginShadowPass,
   drawMeshShapes,
-  GBUFFER_WGSL,
   gbufferColorTargets,
   MESH_SHAPES,
   MESH_VERTEX_BYTES,
@@ -45,8 +47,17 @@ import {
   FRAGMENT_ENTRY,
   FRAGMENT_FRAME_BYTES,
   FRAME_FLOAT_COUNT,
+  MATERIAL_TEXTURE_GROUP,
+  MATERIAL_UV_LOCATION,
   writeFrameUniform,
 } from '@render-riff/render-graph/standard';
+import {
+  drawsTextures,
+  materialTextureGroup,
+  materialTextureLayout,
+  type MaterialTextureSet,
+} from './material-textures';
+import { MESH_FRAGMENT_WGSL, MESH_TEXTURED_FRAGMENT_WGSL } from './mesh-fragment-wgsl';
 import {
   createMeshInstances,
   MESH_INSTANCE_BYTES,
@@ -64,14 +75,14 @@ export const MESH_SCENE_FORMAT: GPUTextureFormat = 'rgba16float';
 export const MESH_DEPTH_FORMAT: GPUTextureFormat = 'depth32float';
 
 /**
- * Vertex stage: @location(0) position, (1) normal (per vertex, inside -0.5..0.5; the
- * buffer's uv is not bound yet); (2..5)
+ * Vertex stage: @location(0) position, (1) normal (per vertex, inside -0.5..0.5); (2..5)
  * model matrix columns, (6) linear colour (per instance). Outputs = the `surface` template's
  * varyings (crates/shader-compiler `surface_prelude`): 0 world position, 1 world normal,
  * 2 colour, 3 object position, 4 clip position, 5 clip position with the previous viewProj,
- * 6 (flat) the instance index = the instance's material record.
+ * 6 (flat) the instance index = the instance's material record. `uv`: the textured variant, which
+ * hands the vertex's uv on (location 7 in and out).
  */
-export const MESH_VERTEX_WGSL = /* wgsl */ `
+const meshVertexWgsl = (uv: boolean): string => /* wgsl */ `
 ${CAMERA_WGSL}
 @group(0) @binding(0) var<uniform> cam: Camera;
 
@@ -83,13 +94,13 @@ struct Out {
   @location(3) object: vec3f,
   @location(4) clip: vec4f,
   @location(5) prevClip: vec4f,
-  @location(6) @interpolate(flat) instance: u32,
+  @location(6) @interpolate(flat) instance: u32,${uv ? `\n  @location(${MATERIAL_UV_LOCATION}) uv: vec2f,` : ''}
 };
 
 @vertex fn vs(
   @location(0) p: vec3f, @location(1) n: vec3f,
   @location(2) m0: vec4f, @location(3) m1: vec4f, @location(4) m2: vec4f, @location(5) m3: vec4f,
-  @location(6) color: vec4f,
+  @location(6) color: vec4f,${uv ? ` @location(${MATERIAL_UV_LOCATION}) uv: vec2f,` : ''}
   @builtin(instance_index) instance: u32,
 ) -> Out {
   let model = mat4x4f(m0, m1, m2, m3);
@@ -108,35 +119,13 @@ struct Out {
   let c2 = m2.xyz;
   o.n = mat3x3f(cross(c1, c2), cross(c2, c0), cross(c0, c1)) * n;
   o.color = color.rgb;
-  o.instance = instance; // counts from the draw's firstInstance
+  o.instance = instance; // counts from the draw's firstInstance${uv ? '\n  o.uv = uv;' : ''}
   return o;
 }
 `;
+export const MESH_VERTEX_WGSL = meshVertexWgsl(false);
 
-/**
- * The built-in material: the instance's record as it is. With the default values it equals what the
- * default `surface()` text compiles to (e2e compares them).
- */
-export const MESH_FRAGMENT_WGSL = /* wgsl */ `
-${GBUFFER_WGSL}
-struct MeshMaterial {
-  color: vec4f,    // linear, w = 1
-  emissive: vec4f, // linear, w = 0
-  rm: vec4f,       // x = roughness, y = metallic
-  user: array<vec4f, 4>,
-};
-@group(2) @binding(0) var<storage, read> materials: array<MeshMaterial>;
-@fragment fn ${FRAGMENT_ENTRY}(
-  @location(0) world: vec3f, @location(1) n: vec3f, @location(2) color: vec3f,
-  @location(3) object: vec3f, @location(4) clip: vec4f, @location(5) prevClip: vec4f,
-  @location(6) @interpolate(flat) instance: u32,
-  @builtin(front_facing) front: bool,
-) -> GBufferOut {
-  let nn = normalize(select(-n, n, front));
-  let m = materials[instance];
-  return gbufferLit(m.color.rgb, nn, m.rm.x, m.rm.y, m.emissive.rgb, gbufferVelocity(clip, prevClip));
-}
-`;
+export { MESH_FRAGMENT_WGSL };
 
 const VERTEX = 1;
 const FRAGMENT = 2;
@@ -181,12 +170,38 @@ export function meshShared(device: GPUDevice): MeshShared {
   return s;
 }
 
+type MeshTextured = Pick<MeshShared, 'layout' | 'vertex'>;
+const texturedByDevice = new WeakMap<GPUDevice, MeshTextured>();
+
+/** M4T: the layout with the images' group, and the vertex stage that hands the uv on. */
+function meshTextured(device: GPUDevice): MeshTextured {
+  let t = texturedByDevice.get(device);
+  if (t) return t;
+  const { camLayout, frameLayout, materialLayout } = meshShared(device);
+  t = {
+    layout: device.createPipelineLayout({
+      label: 'scene meshes, textured',
+      bindGroupLayouts: [camLayout, frameLayout, materialLayout, materialTextureLayout(device)],
+    }),
+    vertex: device.createShaderModule({
+      label: 'scene meshes vs, textured',
+      code: meshVertexWgsl(true),
+    }),
+  };
+  texturedByDevice.set(device, t);
+  return t;
+}
+
+/** The pipelines that read group 3. */
+const texturedPipelines = new WeakSet<GPURenderPipeline>();
+
 function meshPipelineDescriptor(
   device: GPUDevice,
   fragment: GPUShaderModule,
   label: string,
+  textured = false,
 ): GPURenderPipelineDescriptor {
-  const s = meshShared(device);
+  const s = textured ? meshTextured(device) : meshShared(device);
   return {
     label,
     layout: s.layout,
@@ -199,6 +214,15 @@ function meshPipelineDescriptor(
           attributes: [
             { shaderLocation: 0, offset: 0, format: 'float32x3' },
             { shaderLocation: 1, offset: 12, format: 'float32x3' },
+            ...(textured
+              ? [
+                  {
+                    shaderLocation: MATERIAL_UV_LOCATION,
+                    offset: 24,
+                    format: 'float32x2' as const,
+                  },
+                ]
+              : []),
           ],
         },
         {
@@ -225,11 +249,29 @@ function meshPipelineDescriptor(
   };
 }
 
-/** M2b: a material file's pipeline builder (template `fragmentMaterial`): the same layout. */
+async function buildTextured(
+  device: GPUDevice,
+  fragment: GPUShaderModule,
+  label: string,
+): Promise<GPURenderPipeline> {
+  const pipeline = await device.createRenderPipelineAsync(
+    meshPipelineDescriptor(device, fragment, label, true),
+  );
+  texturedPipelines.add(pipeline);
+  return pipeline;
+}
+
+/**
+ * M2b: a material file's pipeline builder (template `fragmentMaterial`): the same layout, or (M4T) the
+ * one with images when `wgsl` is the textured variant's.
+ */
 export function buildMaterialPipeline(
   device: GPUDevice,
   fragment: GPUShaderModule,
+  wgsl: string,
 ): Promise<GPURenderPipeline> {
+  if (wgsl.includes(`@group(${MATERIAL_TEXTURE_GROUP})`))
+    return buildTextured(device, fragment, 'material, textured');
   return device.createRenderPipelineAsync(meshPipelineDescriptor(device, fragment, 'material'));
 }
 
@@ -254,6 +296,8 @@ export interface MeshPassStats {
   /** Draw calls of the last view, and the pipeline changes between them (first one included). */
   draws: number;
   pipelines: number;
+  /** M4T: bind groups of images set in the last view. */
+  textureGroups: number;
 }
 
 export type MeshPass = Pass & {
@@ -262,6 +306,8 @@ export type MeshPass = Pass & {
   readonly instances: MeshInstances;
   device: GPUDevice | null;
   pipeline: GPURenderPipeline | null;
+  /** M4T: the built-in material with images; made when one is drawn (null `pipeline`: not ready). */
+  textured: { pipeline: GPURenderPipeline | null } | null;
   verts: GPUBuffer | null;
   inst: GPUBuffer | null;
   /** The material records, one per instance, and their bind group (replaced with the buffer). */
@@ -279,6 +325,7 @@ export type MeshPass = Pass & {
   bindCamera: GPUBuffer | null;
   draws: number;
   pipelines: number;
+  textureGroups: number;
   /** T415: depth-only pipeline + the light camera's bind group. */
   shadowPipeline: { format: GPUTextureFormat; pipeline: GPURenderPipeline } | null;
   shadowBind: { camera: GPUBuffer; group: GPUBindGroup } | null;
@@ -298,6 +345,7 @@ export function createMeshPass(o: MeshPassOptions): MeshPass {
     instances: createMeshInstances(),
     device: null,
     pipeline: null,
+    textured: null,
     verts: null,
     inst: null,
     materials: null,
@@ -312,6 +360,7 @@ export function createMeshPass(o: MeshPassOptions): MeshPass {
     bindCamera: null,
     draws: 0,
     pipelines: 0,
+    textureGroups: 0,
     shadowPipeline: null,
     shadowBind: null,
     shadowDraws: 0,
@@ -332,6 +381,7 @@ export function statsMeshPass(self: MeshPass): MeshPassStats {
     capacity: self.capacity,
     draws: self.draws,
     pipelines: self.pipelines,
+    textureGroups: self.textureGroups,
   };
 }
 
@@ -432,6 +482,23 @@ function uploadMeshPass(self: MeshPass, device: GPUDevice): void {
   self.uploaded = m.version;
 }
 
+/** The built-in material for a mesh with the images `set`: the plain one until the other is ready. */
+function builtinPipeline(self: MeshPass, set: MaterialTextureSet | null, device: GPUDevice) {
+  if (!drawsTextures(set)) return self.pipeline!;
+  if (!self.textured) {
+    const made: NonNullable<MeshPass['textured']> = (self.textured = { pipeline: null });
+    const module = device.createShaderModule({
+      label: 'scene meshes material, textured',
+      code: MESH_TEXTURED_FRAGMENT_WGSL,
+    });
+    buildTextured(device, module, 'scene meshes, textured').then(
+      (p) => (made.pipeline = p),
+      (e: unknown) => console.error('[mesh] the textured built-in material failed:', e),
+    );
+  }
+  return self.textured.pipeline ?? self.pipeline!;
+}
+
 export function encodeMeshPass(
   self: MeshPass,
   encoder: GPUCommandEncoder,
@@ -449,19 +516,29 @@ export function encodeMeshPass(
   rp.setVertexBuffer(0, self.verts);
   rp.setVertexBuffer(1, self.inst);
   let bound: GPURenderPipeline | null = null;
+  let images: GPUBindGroup | null = null;
   self.draws = 0;
   self.pipelines = 0;
+  self.textureGroups = 0;
   for (const d of self.instances.draws) {
     if (d.first >= self.capacity) continue;
     const own =
       d.shader === null || bypass
         ? null
         : (self.o.materials?.pipeline(d.shader, ctx.device) ?? null);
-    const pipeline = own ?? self.pipeline;
+    const pipeline = own ?? builtinPipeline(self, d.textures, ctx.device);
     if (pipeline !== bound) {
       rp.setPipeline(pipeline);
       bound = pipeline;
       self.pipelines++;
+    }
+    if (texturedPipelines.has(pipeline)) {
+      const group = materialTextureGroup(ctx.device, d.textures);
+      if (group !== images) {
+        rp.setBindGroup(MATERIAL_TEXTURE_GROUP, group);
+        images = group;
+        self.textureGroups++;
+      }
     }
     const s = MESH_SHAPES[d.shape];
     rp.draw(s.count, Math.min(d.count, self.capacity - d.first), s.first, d.first);
@@ -533,6 +610,7 @@ export function destroyMeshPass(self: MeshPass): void {
   self.capacity = 0;
   self.uploaded = -1;
   self.pipeline = null;
+  self.textured = null;
   self.bind = null;
   self.bindCamera = null;
   self.shadowPipeline = null;

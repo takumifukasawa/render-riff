@@ -42,6 +42,7 @@ export const OUTPUT_POWERS = {
   versions: null,
   compiler: 'Compile shaders in the app’s compiler process',
   sketch: 'Read and write the project’s sketch files',
+  textures: 'Read the project’s images (read-only)',
   capture:
     'Find and connect to iPhones over USB and Wi-Fi (local network), record their feed to the app’s data folder and play recordings',
   timelineFiles: 'Read the project’s timeline files (read-only)',

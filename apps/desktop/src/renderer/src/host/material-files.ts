@@ -20,7 +20,8 @@
  * have the built-in look: a deleted one whose version is still drawn is reported like the others.
  * The app's own saves are not outside edits: the Code tab applies the text it saved (App.tsx), the
  * API tells what it wrote (`savedMaterialFile`, material-state.ts).
- * The values also have live params (`material.<id>.<param>`, material-live.ts).
+ * The values also have live params (`material.<id>.<param>`, material-live.ts), and a material may have
+ * images of `textures/` (M4T: material-images.ts, texture-store.ts).
  * Plain data + functions.
  */
 import {
@@ -29,6 +30,7 @@ import {
   materialFileName,
   materialIdOfFile,
   MATERIALS_DIR,
+  materialTextureUses,
   MAX_MATERIAL_FILES,
   parseMaterialFile,
   resolveMaterialValues,
@@ -40,6 +42,7 @@ import {
 } from '@render-riff/scene';
 import type { ParamValue } from '@render-riff/params';
 import type { SketchApi } from '../../../shared/preload-api';
+import type { TextureFilesApi } from '../../../shared/texture-files';
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { lineColAt } from '../../../shared/line-col';
 import { materialFunctionId, materialShaderFileOf } from '../functions/function-table';
@@ -85,10 +88,28 @@ import {
   resumeFirstMaterials,
   type LiveMaterial,
 } from './material-live';
+import {
+  createEntryImages,
+  followVariants,
+  imageProblems,
+  pendingImages,
+  refreshMaterialImages,
+  withImages,
+  type EntryImages,
+} from './material-images';
+import { materialRequestId } from './material-variant';
 import { reportMisnamed } from './misnamed-files';
 import type { PostParams } from './post-params';
 import { shaderErrors } from './material-shader-errors';
 import type { MaterialInfo, MaterialsReport } from './protocol/material-report';
+import {
+  createTextureStore,
+  disposeTextures,
+  frameTextures,
+  statsTextures,
+  type TextureStore,
+  type TextureStoreDeps,
+} from './texture-store';
 
 /** `MAX_MATERIAL_FILES` named ones + `default` (the scene's cap does not count it). */
 export const MAX_MATERIAL_SLOTS = MAX_MATERIAL_FILES + 1;
@@ -129,6 +150,8 @@ export type MaterialEntry = {
   now: MeshMaterial;
   /** Its live params `material.<id>.<param>`: they stay as long as the entry. */
   readonly liveSet: LiveMaterial;
+  /** M4T: its images; `now.textures` is their set. */
+  readonly images: EntryImages;
   /** The version `now` was made from. */
   nowOf: MaterialFile | null;
   problem: string | null;
@@ -154,6 +177,8 @@ type ShaderParams = {
   readonly compiled: Map<number, ReturnType<typeof soundDeclaration>>;
   /** The text of the latest compile (its diagnostics' positions). */
   text: string;
+  /** M4T: that compile was of the textured variant (null: none yet). */
+  variant: boolean | null;
   /** What its diagnostics say now. */
   shown: readonly EditorDiagnostic[];
 };
@@ -163,6 +188,11 @@ export type Materials = {
   readonly slots: FileSlots;
   readonly entries: Map<string, MaterialEntry>;
   readonly params: Map<string, ShaderParams>;
+  /** M4T: the images (null: this window has no access to the files), its `revision` last followed. */
+  readonly textures: TextureStore | null;
+  texturesSeen: number;
+  /** The GLSL files that a material in use gives a built-in texture. */
+  readonly textured: Set<string>;
   /** The material ids of the last `sync` that are within the cap. */
   referenced: ReadonlySet<string>;
   overLimit: ReadonlySet<string>;
@@ -204,6 +234,9 @@ export type MaterialsDeps = FileSlotsDeps & {
   params?: PostParams;
   /** These live params do not exist any more. */
   onParamsGone?: (ids: readonly string[]) => void;
+  /** M4T: the images of `textures/` (absent: no material has any), and their decoder (tests). */
+  textures?: TextureFilesApi | undefined;
+  images?: Pick<TextureStoreDeps, 'decode' | 'upload'>;
   /** What the editor is told (`material.files`), when any of it changed. */
   onChange?: (now: MaterialsReport) => void;
   /** M4S: the compiles of a GLSL file together with the SDF map files (sdf-material-pairs.ts). */
@@ -215,14 +248,19 @@ export type MaterialsDeps = FileSlotsDeps & {
 
 export function createMaterials(d: MaterialsDeps): Materials {
   const params = new Map<string, ShaderParams>();
+  const textured = new Set<string>();
   const slots = createFileSlots(MATERIAL_SHADERS, {
     ...d,
     compile: async (req) => {
       const file = materialShaderFileOf(req.fragmentId);
-      if (file) paramsOf(params, file).text = req.code;
-      const res = await d.compile(req);
+      if (!file) return d.compile(req);
+      const fragmentId = materialRequestId(file, req.code, textured.has(file));
+      const p = paramsOf(params, file);
+      p.text = req.code;
+      p.variant = fragmentId !== req.fragmentId;
+      const res = await d.compile({ ...req, fragmentId });
       const declaration = res.result?.material;
-      if (file && declaration)
+      if (declaration)
         paramsOf(params, file).compiled.set(req.revision, soundDeclaration(declaration));
       return res;
     },
@@ -250,6 +288,15 @@ export function createMaterials(d: MaterialsDeps): Materials {
     slots,
     entries: new Map(),
     params,
+    textures: d.textures
+      ? createTextureStore({
+          ...{ api: d.textures, device: d.device, onDiagnostics: d.onDiagnostics },
+          ...(d.now ? { now: d.now } : {}),
+          ...d.images,
+        })
+      : null,
+    texturesSeen: 0,
+    textured,
     referenced: new Set(),
     overLimit: new Set(),
     leaving: new Set(),
@@ -292,6 +339,7 @@ function paramsOf(params: Map<string, ShaderParams>, file: string): ShaderParams
         problems: [],
         compiled: new Map(),
         text: '',
+        variant: null,
         shown: [],
       }),
     );
@@ -393,6 +441,7 @@ function entryOf(self: Materials, id: string): MaterialEntry {
       live: null,
       now: UNKNOWN_MATERIAL,
       liveSet: createLiveMaterial(),
+      images: createEntryImages(),
       nowOf: null,
       problem: null,
       ignored: [],
@@ -631,6 +680,10 @@ export function frameMaterials(self: Materials): void {
     for (const r of p.compiled.keys()) if (r <= rev) p.compiled.delete(r);
     self.dirty = true;
   }
+  if (self.textures) {
+    frameTextures(self.textures);
+    if (self.textures.revision !== self.texturesSeen) self.dirty = true;
+  }
   if (!self.dirty) {
     if (self.waited.size > 0) followWaitingMaterials(self);
     return;
@@ -638,6 +691,7 @@ export function frameMaterials(self: Materials): void {
   self.dirty = false;
   refresh(self);
   syncFileSlots(self.slots, shadersInUse(self));
+  followVariants(self);
   followWaitingMaterials(self);
   tellChange(self);
 }
@@ -718,8 +772,13 @@ function refresh(self: Materials): void {
       self.fileRevision++;
       followMaterialFile(self, e);
     }
-    showProblems(self, e, e.problem !== null ? [e.problem] : e.ignored);
   }
+  refreshMaterialImages(self);
+  for (const e of self.entries.values())
+    showProblems(self, e, [
+      ...(e.problem !== null ? [e.problem] : e.ignored),
+      ...imageProblems(self, e),
+    ]);
 }
 
 /** True = changed. */
@@ -739,10 +798,13 @@ function updateNow(self: Materials, e: MaterialEntry): boolean {
   const dropped: DroppedMeshParam[] = [];
   const values = resolveMaterialValues(e.live.values ?? {}, declaration, dropped);
   if (e.now.declaration !== declaration) self.declarations++;
-  e.now = { shader: shader ?? null, values, declaration };
+  const undeclared: string[] = [];
+  materialTextureUses(e.live.textures, declaration, undeclared);
+  e.now = withImages({ shader: shader ?? null, values, declaration }, e.images.set);
   e.nowOf = e.live;
   e.ignored = [
     ...dropped.map((x) => `values.${x.id}: ${x.reason} (this value is ignored)`),
+    ...undeclared.map((x) => `${x} (this one is ignored)`),
     ...((shader !== undefined && self.params.get(shader)?.problems) || []),
   ];
   return true;
@@ -767,6 +829,7 @@ export function pendingMaterials(self: Materials, ids: Iterable<string>): string
     const e = self.entries.get(id);
     if (!e || e.state === 'idle' || e.state === 'loading') out.push(materialFileName(id));
     if (e?.file?.shader !== undefined) shaders.add(e.file.shader);
+    if (e) out.push(...pendingImages(self, e));
   }
   return [...out, ...pendingFileSlots(self.slots, shaders)];
 }
@@ -786,6 +849,8 @@ export interface MaterialsStats extends FileSlotsStats {
   /** Pipelines built since the start (a value-only change adds none). */
   builds: number;
   revision: number;
+  /** M4T: the images (absent: this window has none). */
+  images?: ReturnType<typeof statsTextures>;
 }
 
 export function statsMaterials(self: Materials): MaterialsStats {
@@ -798,10 +863,12 @@ export function statsMaterials(self: Materials): MaterialsStats {
     })),
     builds: self.slots.builds,
     revision: self.revision,
+    ...(self.textures ? { images: statsTextures(self.textures) } : {}),
   };
 }
 
 export function disposeMaterials(self: Materials): void {
   for (const e of self.entries.values()) dropMaterialParams(self, e);
+  if (self.textures) disposeTextures(self.textures);
   disposeFileSlots(self.slots);
 }

@@ -434,6 +434,7 @@ describe('mesh pass on a fake device (SC02)', () => {
       capacity: 16,
       draws: 1,
       pipelines: 1,
+      textureGroups: 0,
     });
     // without a G-buffer the pass refuses to draw (a deferred writer never drops it silently)
     expect(() =>
@@ -609,7 +610,7 @@ describe('mesh instances with materials (M2b)', () => {
     mats.rev++;
     syncMeshInstances(m, src, mats);
     expect(user(m, 0)).toEqual([0, 0, 0, 0, 0]);
-    expect(m.draws).toEqual([{ shape: 'cube', first: 0, count: 1, shader: null }]);
+    expect(m.draws).toEqual([{ shape: 'cube', first: 0, count: 1, shader: null, textures: null }]);
   });
 
   it('an unknown param is reported only once the shader is known', () => {

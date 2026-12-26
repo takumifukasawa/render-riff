@@ -12,6 +12,7 @@
 // restart shows the saved text.
 // M2b-3: what a mesh does not store is its material's: a key on one channel of a declared vec3 keeps
 // the file's other two, Stop returns to the file; the Inspector shows its values and changes the material.
+// M4T: images of `textures/` on the meshes: material-textures-check.ts.
 // F4R: a script gives a mesh a material no mesh names, and a colour, while it plays; Stop restores both.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,6 +23,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import type { SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
+import { checkMaterialTextures } from './material-textures-check';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, chooseOption, openInspector, toLayout } from './ui';
@@ -594,4 +596,9 @@ test('M2c: an edited scene.surface file is the default material after the open; 
     await run.app.close().catch(() => {});
     for (const d of [dir, ...apiDirs]) rmSync(d, { recursive: true, force: true });
   }
+});
+
+test('M4T: images on meshes: orientation, uvScale, mips, GLSL, a new file, a broken one, the limit', async () => {
+  test.setTimeout(300_000);
+  await checkMaterialTextures();
 });

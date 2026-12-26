@@ -254,7 +254,7 @@ Surface surface(Surface s, float width, vec3 tint, bool flip) {
     ]);
     expect(l.materialParamFloats).toBe(16);
     expect(l.materialReserved).toEqual([
-      ...['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'],
+      ...['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity', 'uvScale'],
     ]);
   });
 

@@ -37,6 +37,7 @@ import {
   removeFolderWatchLimits,
   isWatchedSketchFile,
 } from './sketch-watch-limits';
+import { registerTextureIpc } from './texture-ipc';
 import type { WriteGate } from './write-gate';
 
 /** What one window watches. */
@@ -54,6 +55,7 @@ export function registerSketchIpc(gate: WriteGate): {
 } {
   // PJ01: sketch folders (`<project>/<sketch>/<file>`) and LUTs live in the project folder
   const files = createSketchFiles(projectRoot(), undefined, gate);
+  registerTextureIpc(files); // M4T: `textures/`, read as bytes
   // Non-default files (the editable functions of T309) are watched from their first load, per
   // sending window; the default file is watched by `watchFor` (window creation).
   const watched = new WeakMap<object, WindowWatches>();

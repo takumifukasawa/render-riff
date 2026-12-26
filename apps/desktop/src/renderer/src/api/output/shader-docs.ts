@@ -44,6 +44,8 @@ export type ShaderDocFamily<T, D> = {
   readonly shaderOf: (doc: T) => string | undefined;
   /** Function id = fragment id of a shader file. */
   readonly functionIdOf: (shader: string) => string;
+  /** What it is compiled as, when that depends on its text (M4T; absent: the function id). */
+  readonly requestIdOf?: (shader: string, text: string) => string;
   readonly declarationOf: (result: CompileResult) => D | undefined;
   /**
    * What is wrong with the document's values. `declaration`: absent = it names no shader, null =
@@ -70,7 +72,12 @@ export async function compileDocShader<T, D>(
   if (text === null)
     return failed(`shader: ${path} does not exist (${family.api}.create {glsl} writes one)`);
   const fragmentId = family.functionIdOf(file);
-  const res = await d.compile({ sketchPath: path, fragmentId, code: text, revision: 0 });
+  const res = await d.compile({
+    sketchPath: path,
+    fragmentId: family.requestIdOf?.(file, text) ?? fragmentId,
+    code: text,
+    revision: 0,
+  });
   if (!res.result) return failed(`${path}: not compiled: ${res.hostError ?? 'no result'}`);
   const errors = res.result.diagnostics.map((x) => {
     const m = fromCompilerDiagnostic(x, path, fragmentId);

@@ -47,12 +47,13 @@ pub const MATERIAL_HEADER_TAG: &str = "rr-material";
 /// Fragment id of a material file when the caller names none (`material.<name>` otherwise).
 pub const MATERIAL_FRAGMENT_ID: &str = "material";
 /// Built-in values of every material: not available as param names.
-pub const MATERIAL_RESERVED: [&str; 5] = [
+pub const MATERIAL_RESERVED: [&str; 6] = [
     "color",
     "roughness",
     "metallic",
     "emissive",
     "emissiveIntensity",
+    "uvScale",
 ];
 /// Bind group / binding of `readonly buffer RrMaterials { MeshMaterial rrMaterials[]; }`.
 pub const MATERIAL_GROUP: u32 = 2;

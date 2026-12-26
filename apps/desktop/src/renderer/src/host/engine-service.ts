@@ -8,6 +8,7 @@
 import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
 import { shaderVariantOf } from '../../../shared/shader-variant';
+import type { TextureFilesApi } from '../../../shared/texture-files';
 import {
   cleanSessionValues,
   createSessionSender,
@@ -114,6 +115,7 @@ import {
 } from './material-live';
 import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
+import { isOldVariant } from './material-images';
 import {
   createMergedDiagnostics,
   repeatDiagnosticsOf,
@@ -331,6 +333,8 @@ export interface EngineServiceDeps {
   surfaces: OutputSurfaces;
   compiler: CompilerApi | undefined;
   sketch: SketchApi | undefined;
+  /** M4T: the images of `textures/` (absent: the materials have none). */
+  textures?: TextureFilesApi | undefined;
   /** Last-good persistence (T410): absent = nothing is saved or restored. */
   lastGood?: PreloadApi['lastGood'] | undefined;
   /**
@@ -743,6 +747,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const materials = slotDeps
     ? createMaterials({
         ...slotDeps,
+        textures: d.textures,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
         onReleased: forgetSource,
         onChange: (now) => {
@@ -1181,6 +1186,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       compileRecord,
       (t) =>
         inUse((slots) => compiledFileOf(slots, t)) &&
+        !(materials && isOldVariant(materials, t.fragmentId)) &&
         (shaderVariantOf(t.fragmentId).pair === null ||
           (sdfPairs !== null && usesSdfPair(sdfPairs, t.fragmentId))),
     );

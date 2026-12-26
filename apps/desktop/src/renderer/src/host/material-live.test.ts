@@ -260,7 +260,14 @@ describe('live params of the materials (M3a)', () => {
     });
     t.place(mesh('1', { material: 'a' }));
     await t.settle();
-    const builtin = ['a.color', 'a.roughness', 'a.metallic', 'a.emissive', 'a.emissiveIntensity'];
+    const builtin = [
+      'color',
+      'roughness',
+      'metallic',
+      'emissive',
+      'emissiveIntensity',
+      'uvScale',
+    ].map((x) => `a.${x}`);
     expect(t.ids()).toEqual([
       ...builtin,
       ...['a.width', 'a.box_x', 'a.box_y', 'a.box_z', 'a.box_w'],

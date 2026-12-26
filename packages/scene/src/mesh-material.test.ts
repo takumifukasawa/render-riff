@@ -7,6 +7,7 @@ import {
   componentDefaultData,
   componentDataProblem,
   DEFAULT_CUBE_COLOR,
+  drivenDataValue,
   meshParamProblem,
   resolveMaterialValues,
   resolveMeshMaterial,
@@ -43,6 +44,7 @@ describe('resolveMeshMaterial', () => {
       metallic: 0,
       emissive: [0, 0, 0],
       emissiveIntensity: 1,
+      uvScale: [1, 1],
     });
     expect(
       resolveMeshMaterial(
@@ -55,6 +57,7 @@ describe('resolveMeshMaterial', () => {
       metallic: 0,
       emissive: [4, 0, 0],
       emissiveIntensity: 1,
+      uvScale: [1, 1],
     });
   });
 
@@ -140,5 +143,19 @@ describe('mesh data in the scene', () => {
     const r = applySceneOp(scene, { op: 'set', id: 'm', path: rolePathOf('mesh', 'color') });
     expect(roleDataOf(r.scene.entities[0]!)).toEqual({ kind: 'cube' });
     expect(applySceneOp(r.scene, r.inverse[0]!).scene).toEqual(scene);
+  });
+});
+
+describe('M4T: uvScale', () => {
+  it('is a built-in value of 2 numbers, negative ones too; a mesh has its own over the material', () => {
+    expect(resolveMeshMaterial({}).uvScale).toEqual([1, 1]);
+    const material = { uvScale: [2, 2] as [number, number] };
+    expect(resolveMeshMaterial({}, material).uvScale).toEqual([2, 2]);
+    expect(resolveMeshMaterial({ params: { uvScale: [-3, 1] } }, material).uvScale).toEqual([
+      -3, 1,
+    ]);
+    expect(meshParamProblem('uvScale', 2)).toMatch(/2 numbers/);
+    const item = { type: 'mesh', data: {} };
+    expect(drivenDataValue(item, ['params', 'uvScale'], [-4, 20])).toEqual([-4, 20]);
   });
 });
