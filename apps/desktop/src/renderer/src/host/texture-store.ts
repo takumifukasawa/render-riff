@@ -248,6 +248,11 @@ function giveBack(self: TextureStore, now: boolean): void {
     self.entries.delete(e.key);
   }
   if (self.entries.size + self.retired.length === before) return;
+  retryOver(self);
+}
+
+/** There is room again: what found none is tried once more. */
+function retryOver(self: TextureStore): void {
   for (const e of self.entries.values()) if (e.state === 'over') e.state = 'idle';
 }
 
@@ -310,12 +315,18 @@ async function put(
   try {
     texture = await (self.d.upload ?? uploadImage)(device, image, e.colorSpace, `texture ${e.key}`);
   } catch (err) {
+    // (this one stays `failed` until its file changes: no loop)
     if (mine()) settle(self, e, 'failed', `does not go to the GPU: ${reasonOf(err)}`);
+    retryOver(self);
     return;
   } finally {
     self.reserved -= bytes;
   }
-  if (!mine()) return texture.destroy();
+  if (!mine()) {
+    texture.destroy();
+    retryOver(self);
+    return;
+  }
   if (e.image) self.retired.push({ image: e.image, frame: self.frame });
   e.image = { id: ++self.images, device, texture, view: texture.createView(), bytes };
   self.uploads++;

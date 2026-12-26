@@ -169,6 +169,58 @@ describe('texture store (M4T)', () => {
     expect(t.diags.get('textures')).toEqual([]);
   });
 
+  /** Six images of 85.3 MB fit; `a`-`e` are in, the upload of `f` waits, `g` finds no room. */
+  const waitingUpload = async () => {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => `${n}.png`);
+    const t = setup(Object.fromEntries(names.map((n) => [n, '4096x4096'])));
+    const { upload } = t.images;
+    const uploads: string[] = [];
+    let end: (how: 'fail' | 'work') => void = () => {};
+    t.s.d.upload = async (...args) => {
+      uploads.push(args[3]);
+      if (args[3].includes('f.png'))
+        await new Promise<void>((ok, fail) => {
+          end = (how) => (how === 'work' ? ok() : fail(new Error('out of GPU memory')));
+        });
+      return upload(...args);
+    };
+    syncTextures(t.s, names.map(srgb));
+    await t.settle();
+    expect(t.of(srgb('g.png'))).toMatchObject({ image: null, over: true });
+    expect(t.log).toEqual([expect.stringMatching(/^too many textures: g\.png not loaded/)]);
+    return { ...t, names, uploads, end: (how: 'fail' | 'work') => end(how) };
+  };
+
+  it('M4F1: an upload that fails makes room: what was over is loaded, the failed one is left alone', async () => {
+    const t = await waitingUpload();
+    t.end('fail');
+    await t.settle();
+    expect(t.of(srgb('g.png'))).toMatchObject({ over: false, problem: null });
+    expect(t.of(srgb('g.png')).image).not.toBeNull();
+    expect(t.of(srgb('f.png')).problem).toMatch(/does not go to the GPU: out of GPU memory/);
+    expect(t.diags.get('textures')).toEqual([]);
+    const { length } = t.uploads;
+    const reads = t.reads.length;
+    await t.settle();
+    expect(t.uploads).toHaveLength(length);
+    expect(t.reads).toHaveLength(reads);
+    expect(t.uploads.filter((u) => u.includes('f.png'))).toHaveLength(1);
+  });
+
+  it('M4F1: so does one that nothing wants any more when it ends', async () => {
+    const t = await waitingUpload();
+    syncTextures(t.s, t.names.filter((n) => n !== 'f.png').map(srgb));
+    t.advance(5000);
+    await t.settle();
+    // its bytes are taken until it ends
+    expect(t.of(srgb('g.png')).over).toBe(true);
+    t.end('work');
+    await t.settle();
+    expect(t.of(srgb('g.png')).image).not.toBeNull();
+    expect(t.live.size).toBe(6);
+    expect(t.diags.get('textures')).toEqual([]);
+  });
+
   it('what nothing uses is given back after a while, not when it is used again before', async () => {
     const t = setup({ 'a.png': '4x4' });
     syncTextures(t.s, [srgb('a.png')]);
