@@ -90,6 +90,25 @@ describe('Keep after Stop (SA07)', () => {
     expect(store.doc.undo).toHaveLength(1);
   });
 
+  it('M4S: the same for an SDF object', () => {
+    const data = { map: 'm.glsl', size: [1, 1, 1] };
+    const ball = testEntity({ id: 's', name: 's', role: 'sdf', data });
+    const store = createEditorScene('main', scene(ball));
+    const id = ball.components[0]!.id;
+    const path = (...keys: string[]) => ['components', id, 'data', ...keys];
+    beginPlayEditorScene(store);
+    for (const keys of [['material'], ['params', 'metallic']])
+      setKeepAfterStop(store, { id: 's', path: path(...keys) });
+    applyEditorScene(store, [{ op: 'set', id: 's', path: path('material'), value: 'gold' }]);
+    const patch = { s: { components: { [id]: { data: { params: { metallic: 1 } } } } } };
+    expect(endPlayEditorScene(store, { patch: patch as never })).toEqual({ kept: 2, skipped: [] });
+    expect(store.doc.scene.entities[0]!.components[0]!.data).toEqual({
+      ...data,
+      material: 'gold',
+      params: { metallic: 1 },
+    });
+  });
+
   it('a script-driven value is the effective one (the patch), not the Play copy', () => {
     const store = createEditorScene('main', scene(ent('a', 1)));
     beginPlayEditorScene(store);

@@ -2,7 +2,7 @@
  * M2d: the output window's `material.*` handlers (catalogue: shared/api/methods-material.ts) over the
  * documents of `materials/` (folder-docs.ts, shader-docs.ts). This file has what is special about
  * materials: no shader is needed, the running materials (host/material-files.ts) are told what was
- * saved, and `list` / `get` say which meshes of the scene use one.
+ * saved, and `list` / `get` say which meshes and SDF objects of the scene use one.
  */
 import {
   checkMaterialValues,
@@ -12,8 +12,9 @@ import {
   materialIdOfFile,
   MATERIALS_DIR,
   MAX_MATERIAL_FILES,
-  meshesOfMaterial,
+  entitiesOfMaterial,
   parseMaterialFile,
+  primaryType,
   resolveMaterialValues,
   resolveMeshMaterial,
   serializeMaterialFile,
@@ -130,6 +131,16 @@ const stateOf = (docs: MaterialDocs, name: string) => {
   return m && stateMaterial(m, name);
 };
 
+/** The entities drawn with material `name`, by type. */
+function usersOf(entities: readonly Entity[], name: string) {
+  const all = entitiesOfMaterial(entities, name);
+  const sdfs = all.filter((e) => primaryType(e) === 'sdf');
+  const meshes = sdfs.length === 0 ? all : all.filter((e) => !sdfs.includes(e));
+  return { meshes, sdfs, counts: { meshCount: meshes.length, sdfCount: sdfs.length } };
+}
+const listOf = (users: readonly Entity[]) =>
+  users.slice(0, MATERIAL_MAX_MESHES).map((e) => ({ id: e.id, name: e.name }));
+
 export async function materialList(docs: MaterialDocs): Promise<MaterialListResult> {
   const list = await listFolderDocs(docs);
   const entities = docs.from.entities();
@@ -139,7 +150,7 @@ export async function materialList(docs: MaterialDocs): Promise<MaterialListResu
       name,
       status: file ? 'ok' : 'bad',
       state: stateOf(docs, name)?.state ?? 'unused',
-      meshCount: meshesOfMaterial(entities, name).length,
+      ...usersOf(entities, name).counts,
       ...(file?.shader === undefined ? {} : { shader: file.shader }),
       ...(problem === null ? {} : { problems: [problem] }),
     })),
@@ -176,7 +187,7 @@ export async function materialGet(docs: MaterialDocs, params: unknown): Promise<
   const name = nameOf(params);
   const d = await getFolderDoc(docs, name);
   const state = stateOf(docs, name);
-  const meshes = meshesOfMaterial(docs.from.entities(), name);
+  const users = usersOf(docs.from.entities(), name);
   const read = d.file
     ? state?.state === 'ready' && d.file.shader !== undefined
       ? { declaration: state.declaration, problems: [] }
@@ -198,8 +209,9 @@ export async function materialGet(docs: MaterialDocs, params: unknown): Promise<
     ],
     params:
       read === null || read.declaration === null ? null : shaderApiParams(read.declaration ?? NONE),
-    meshCount: meshes.length,
-    meshes: meshes.slice(0, MATERIAL_MAX_MESHES).map((e) => ({ id: e.id, name: e.name })),
+    ...users.counts,
+    meshes: listOf(users.meshes),
+    sdfs: listOf(users.sdfs),
     revision: state?.revision ?? null,
     ...docStepsInfo(d),
   };

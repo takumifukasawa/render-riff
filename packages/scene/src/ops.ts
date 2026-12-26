@@ -12,7 +12,7 @@
  * Order: `scene.entities` order is the sibling order (the hierarchy shows children in array
  * order), so positions are final indices in `scene.entities`.
  */
-import { materialFilesProblem, meshMaterialRefOf } from './material-ref';
+import { materialFilesProblem, materialRefOf } from './material-ref';
 import { sceneRegistry } from './core';
 import { KIND_KEY, type SceneRegistry } from './registry';
 import { primaryComponent } from './role';
@@ -314,7 +314,7 @@ function applySet(
     const maps = sdfMapFilesProblem(entities);
     if (maps) fail(`set ${path.join('.')}: ${maps}`);
   }
-  if (meshMaterialRefOf(next) !== meshMaterialRefOf(before)) {
+  if (materialRefOf(next) !== materialRefOf(before)) {
     const materials = materialFilesProblem(entities);
     if (materials) fail(`set ${path.join('.')}: ${materials}`);
   }

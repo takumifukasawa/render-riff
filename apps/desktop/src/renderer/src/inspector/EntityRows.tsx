@@ -20,6 +20,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createScaleLock } from './scale-lock';
 import {
+  takesMaterial,
   roleLabel,
   TIMELINE_DIRECTOR_COMPONENT,
   roleIcon,
@@ -35,6 +36,7 @@ import {
   PROJECT_COMPONENT_OWNER,
   primaryData,
   primaryDataPath,
+  shownDataValue,
   type ComponentItem,
   type Entity,
   type KeepMark,
@@ -1329,13 +1331,20 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
         label: 'Colour',
         keywords: ['color', 'albedo', 'rgb'],
         render: (ctx) => {
-          const color = (roleData(ctx)['color'] ?? [1, 1, 1]) as readonly number[];
+          const data = roleData(ctx);
+          // M4S: without a colour of its own, the material's; the first edit stores all three
+          const color = shownDataValue(
+            { type: 'sdf', data },
+            ['color'],
+            appSceneRegistry,
+          ) as readonly number[];
           return (
             <div className="rr-row">
               <VecRow
                 ctx={ctx}
                 base={rolePath(ctx, 'color')}
                 values={color}
+                whole={data['color'] === undefined}
                 names={['r', 'g', 'b']}
                 label="SDF colour"
                 testId="inspector-sdf-color"
@@ -1347,6 +1356,8 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           );
         },
       },
+      // M4S: the values besides the colour (`data.params`), which `+ Track` offers too
+      ...MESH_MATERIAL_ROWS.filter((r) => r.key !== 'mesh-color'),
       enabledRow('sdf'),
     ],
   });
@@ -1792,7 +1803,7 @@ export function renderEntityRow(section: SectionSpec, key: string, ctx0: EntityR
       </Readout>
     );
   }
-  const param = b.actor === 'mesh' ? meshParamOfRow(key) : null;
+  const param = takesMaterial(b.actor ?? '') ? meshParamOfRow(key) : null;
   if (param !== null) return <MeshParamRow ctx={ctx} name={param} />;
   const def = getComponentSections().sections.get(b.sectionType ?? b.component ?? b.actor ?? '');
   return def?.rows.find((r) => r.key === key)?.render(ctx) ?? null;
@@ -1914,7 +1925,7 @@ export function EntityRow(p: {
   // M1c: a material row has its own columns over the whole width (`OverrideBox`: the marker and
   // Keep stand before its Menu); outside it they would wrap to a second line
   if (
-    p.section.entity?.actor === 'mesh' &&
+    takesMaterial(p.section.entity?.actor ?? '') &&
     (meshParamOfRow(p.rowKey) !== null || MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
   )
     return (

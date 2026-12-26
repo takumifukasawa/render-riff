@@ -13,6 +13,7 @@
 import {
   ACTOR_GONE,
   readEntityPath,
+  takesMaterial,
   unstoredDataValue,
   type Entity,
   type KeepMark,
@@ -25,12 +26,12 @@ import { appSceneRegistry } from './app-registry';
 import { playingEditorScene, setKeepEditorScene, type EditorScene } from './scene-store';
 
 /**
- * M2b-3: `path` is a mesh's material choice or a value of its material the entity stores none of:
+ * M2b-3: `path` is the material choice of a mesh or an SDF object or a value of its material the entity stores none of:
  * a script or a Play edit may write one, and Stop then stores it.
  */
-function storableMeshValue(e: Entity, path: ScenePath): boolean {
+function storableMaterialValue(e: Entity, path: ScenePath): boolean {
   const item = path[0] === 'components' ? e.components.find((c) => c.id === path[1]) : undefined;
-  if (item?.type !== 'mesh' || path[2] !== 'data') return false;
+  if (!item || !takesMaterial(item.type) || path[2] !== 'data') return false;
   const keys = path.slice(3).map(String);
   return (
     (keys.length === 1 && keys[0] === 'material') ||
@@ -48,7 +49,7 @@ export function keepProblem(store: EditorScene, mark: KeepMark): string | null {
   if (mark.path[0] === 'actor') return `${mark.path.join('.')}: ${ACTOR_GONE}`;
   const e = store.doc.scene.entities.find((x) => x.id === mark.id);
   if (!e) return `no entity ${mark.id} in the scene`;
-  if (!readEntityPath(e, mark.path).found && !storableMeshValue(e, mark.path))
+  if (!readEntityPath(e, mark.path).found && !storableMaterialValue(e, mark.path))
     return `${mark.id} has no value at ${mark.path.join('.')}`;
   return null;
 }

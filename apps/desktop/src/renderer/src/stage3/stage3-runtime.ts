@@ -48,6 +48,7 @@ import {
   castsShadowsVfxLayer,
 } from '@render-riff/vfx';
 import type { MeshMaterialSource } from './scene/mesh-material-source';
+import type { SdfPairSource } from './scene/sdf-pair-source';
 import { LIGHTING_PARAMS } from './scene/lighting-params';
 import { SHADOW_PARAMS } from './scene/shadow-params';
 import { SDF_PARAMS } from './scene/sdf-params';
@@ -204,6 +205,8 @@ export interface Stage3RuntimeDeps {
   materials?: MeshMaterialSource | undefined;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled yet). */
   sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
+  /** M4S: the pipelines of the map files shaded by a material's GLSL. */
+  sdfPairs?: SdfPairSource | undefined;
   /** R416: the engine service's `particles.*` set (MIDI target `particles.reset`). */
   particlesReset?: ParamSet;
   /** C403: the engine service's `scene.*` set (MIDI target `scene.restart`). */
@@ -379,6 +382,7 @@ function buildStage3Runtime(
     sceneEffective: d.sceneEffective,
     materials: d.materials,
     sdfPipeline: d.sdfPipeline,
+    sdfPairs: d.sdfPairs,
     // T414: a light intensity given as `{ param }` reads this view's registry (C401: the Orbit
     // camera's yaw / pitch / distance too)
     resolveParam: (id) => {

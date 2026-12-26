@@ -27,6 +27,7 @@ export * from './registry';
 export * from './project-types';
 export * from './mesh-material';
 export * from './material-ref';
+export * from './material-assign';
 export * from './material-params';
 export * from './material-values';
 export * from './material-file';

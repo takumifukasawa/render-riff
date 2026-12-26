@@ -6,7 +6,7 @@ import {
   componentDefaultData,
   DEFAULT_MATERIAL_ID,
   MAX_MATERIAL_FILES,
-  meshMaterialId,
+  materialIdOf,
   sceneMaterialIds,
   sceneRegistry,
   switchedKindData,
@@ -49,9 +49,9 @@ describe('mesh.data.material', () => {
     });
   });
 
-  it('meshMaterialId: its own, else the default material', () => {
-    expect(meshMaterialId({ material: 'stripes' })).toBe('stripes');
-    expect(meshMaterialId({})).toBe(DEFAULT_MATERIAL_ID);
+  it('materialIdOf: its own, else the default material', () => {
+    expect(materialIdOf('mesh', { material: 'stripes' })).toBe('stripes');
+    expect(materialIdOf('mesh', {})).toBe(DEFAULT_MATERIAL_ID);
   });
 
   it('sceneMaterialIds: each needed file once; default only when a mesh names none', () => {

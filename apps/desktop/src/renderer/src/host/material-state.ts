@@ -41,7 +41,9 @@ export function stateMaterial(self: Materials, id: string): MaterialState {
   const { shader } = e.file;
   const slot = shader === undefined ? undefined : self.slots.slots.get(shader);
   const revision = slot?.fragment.revision() ?? null;
-  const loading = shader !== undefined && pendingFileSlots(self.slots, [shader]).length > 0;
+  const loading =
+    shader !== undefined &&
+    (pendingFileSlots(self.slots, [shader]).length > 0 || self.d.pairs?.pending(shader));
   if (self.dirty || loading || slot?.state === 'wait')
     return { ...none, state: 'pending', revision, declaration };
   const warnings = e.ignored.map((m) => at + m);

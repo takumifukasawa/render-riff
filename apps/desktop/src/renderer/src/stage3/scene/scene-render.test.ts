@@ -211,15 +211,15 @@ describe('material records (M1b)', () => {
     const grey = Math.fround(srgbToLinear(0.8));
     const user = new Array<number>(16).fill(0);
     // sorted by shape: the records follow the instances
-    expect(record(m, 0)).toEqual([1, 0, 0, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, ...user]);
-    expect(record(m, 1)).toEqual([grey, grey, grey, 1, 4, 0, 2, 0, 0.25, 1, 0, 0, ...user]);
+    expect(record(m, 0)).toEqual([1, 0, 0, 1, 0, 0, 0, 0, 0.5, 0, 1, 1, ...user]);
+    expect(record(m, 1)).toEqual([grey, grey, grey, 1, 4, 0, 2, 0, 0.25, 1, 1, 1, ...user]);
     for (const i of [0, 1])
       expect(Array.from(m.data.subarray(i * 20 + 16, i * 20 + 20))).toEqual(
         record(m, i).slice(0, 4),
       );
     // the slot's next owner starts from its own values
     syncMeshInstances(m, mirror(scene(cube('x'), values('y', {})), emptyScene(), 2));
-    expect(record(m, 1)).toEqual([grey, grey, grey, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, ...user]);
+    expect(record(m, 1)).toEqual([grey, grey, grey, 1, 0, 0, 0, 0, 0.5, 0, 1, 1, ...user]);
   });
 
   it('M3d: emissiveIntensity multiplies the emissive; without it the bytes are the same', () => {

@@ -1,6 +1,7 @@
 /** Tests of the document methods (`post.*`, `material.*`): a folder in memory, a GPU that takes everything. */
 import {
-  compileOptionsFor,
+  compileCallFor,
+  type compileOptionsFor,
   type CompileRequest,
   type CompileResponse,
 } from '../../../../../shared/compiler-protocol';
@@ -18,6 +19,9 @@ export const fakeDevice = () =>
     createSampler: () => ({}),
     createTexture: () => ({ createView: () => ({}) }),
     createRenderPipelineAsync: async () => ({}),
+    createBuffer: () => ({}),
+    createBindGroup: () => ({}),
+    queue: { writeTexture: () => {}, writeBuffer: () => {} },
   }) as unknown as GPUDevice;
 
 /** The GPU constants the pipelines read (`vi.stubGlobal` each). */
@@ -67,15 +71,18 @@ type Compiler = {
 /** `sc` = the real shader compiler. */
 export const compileWith =
   (sc: Compiler) =>
-  async (req: CompileRequest): Promise<CompileResponse> => ({
-    sketchPath: req.sketchPath,
-    fragmentId: req.fragmentId,
-    revision: req.revision,
-    result: sc.compile(req.code, compileOptionsFor(req.fragmentId)),
-    hostError: null,
-    timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
-    wasmLoads: 1,
-  });
+  async (req: CompileRequest): Promise<CompileResponse> => {
+    const { code, options } = compileCallFor(req);
+    return {
+      sketchPath: req.sketchPath,
+      fragmentId: req.fragmentId,
+      revision: req.revision,
+      result: sc.compile(code, options),
+      hostError: null,
+      timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
+      wasmLoads: 1,
+    };
+  };
 
 export type Reply = {
   result?: Record<string, unknown>;

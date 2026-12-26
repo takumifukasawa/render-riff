@@ -126,12 +126,20 @@ export interface LightData {
  * shader files). `map` names its `float map(vec3 p)` GLSL file in the sketch folder `sdf/`
  * (`sketches/sdf/<map>`, e.g. `sphere.glsl`; one compiled pipeline per file, shared by every
  * entity that references it). `size` = the proxy box's half extents in object units (the march
- * runs only inside it; the transform scales / places it). `color` is sRGB-authored.
+ * runs only inside it; the transform scales / places it).
+ * M4S: `material`, `params` and `color` are as a mesh's, with one difference: without `material` it
+ * has none (never `default`). It is then drawn with its colour and the map file's `surface()`. A
+ * material with a GLSL file replaces that `surface()`; one with values only gives its start values.
  */
 export interface SdfData {
   map: string;
   size: Vec3;
-  color: [number, number, number];
+  /** sRGB-authored 0..1. Absent = the material's colour, without a material an orange. */
+  color?: [number, number, number];
+  /** The id of a project file `materials/<id>.material.json`. Absent = none. */
+  material?: string;
+  /** This entity's values of the material's params, as `MeshData.params`. */
+  params?: MeshParamOverrides;
   /** Absent = true: drawn. */
   enabled?: boolean;
 }

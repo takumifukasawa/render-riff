@@ -7,18 +7,22 @@
 import {
   BUILTIN_MATERIAL_VALUES,
   isPlainObject,
-  meshMaterialId,
+  materialAnswerOf,
   type JsonObject,
   type MaterialAnswer,
   type MaterialParam,
   type SceneRegistry,
 } from '@render-riff/scene';
 
-/** The material of a mesh with this data, as the window knows it (undefined: it knows none). */
+/**
+ * The material of a mesh (or, M4S, an SDF object: `type`) with this data, as the window knows it
+ * (undefined: it knows none).
+ */
 export const materialOfMesh = (
   data: JsonObject,
   registry: SceneRegistry,
-): MaterialAnswer | undefined => registry.materials?.of(meshMaterialId(data));
+  type = 'mesh',
+): MaterialAnswer | undefined => materialAnswerOf({ type, data }, registry.materials?.of);
 
 const PARAM_ROW = 'mesh-param-';
 export const meshParamRowKey = (name: string): string => `${PARAM_ROW}${name}`;
@@ -30,8 +34,10 @@ export const meshParamOfRow = (key: string): string | null =>
  * The params that get a row besides the built-in ones: the declared ones in their order, then those
  * the entity stores and the material does not declare (or is not known to).
  */
-export function meshParamNames(data: JsonObject, registry: SceneRegistry): string[] {
-  const names = new Set(materialOfMesh(data, registry)?.declaration?.params.map((p) => p.name));
+export function meshParamNames(data: JsonObject, registry: SceneRegistry, type = 'mesh'): string[] {
+  const names = new Set(
+    materialOfMesh(data, registry, type)?.declaration?.params.map((p) => p.name),
+  );
   if (isPlainObject(data['params']))
     for (const name of Object.keys(data['params'])) names.add(name);
   for (const name of BUILTIN_MATERIAL_VALUES) names.delete(name);
