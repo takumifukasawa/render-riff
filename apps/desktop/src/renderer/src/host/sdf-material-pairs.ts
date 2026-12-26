@@ -18,7 +18,8 @@
  *
  * At most `MAX_SDF_MATERIAL_PAIRS`, both kinds together; more get no pipeline of their own, with one diagnostic. A pair
  * nothing uses is given up after `PAIR_KEEP_MS`, so a script that switches back and forth, or a
- * material on its way, does not build it again. After a device loss both files are built again on
+ * material on its way, does not build it again. An object that keeps its look while its new material
+ * is on its way uses the pair it is drawn with (M4F2). After a device loss both files are built again on
  * the new device, then the pairs.
  * Plain data + functions.
  */
@@ -51,6 +52,7 @@ import {
 import type { EditorDiagnostic } from '../editor/diagnostics';
 import { materialFunctionId, sdfMapFunctionId } from '../functions/function-table';
 import { materialTextureLayout } from '../stage3/scene/material-textures';
+import { dropOldLooks, keptLook, type MaterialLooks } from '../stage3/scene/material-looks';
 import type { MeshMaterialSource } from '../stage3/scene/mesh-material-source';
 import type { SdfPairSource } from '../stage3/scene/sdf-pair-source';
 import { backoff } from './file-slots';
@@ -128,6 +130,8 @@ export type SdfPairs = {
   readonly byMap: Map<string, Map<string | null, SdfPair>>;
   size: number;
   scans: number;
+  /** M4F2: the material each SDF object is drawn with, by the rule of the packer (sdf-objects.ts). */
+  readonly looks: MaterialLooks<null>;
   sceneRevision: number;
   materialRevision: number;
   /** Used pairs without room: the function id the diagnostic is on, and what it says. */
@@ -148,6 +152,7 @@ export function createSdfPairs(d: SdfPairsDeps): SdfPairs {
     byMap: new Map(),
     size: 0,
     scans: 0,
+    looks: new Map(),
     sceneRevision: -1,
     materialRevision: -1,
     over: null,
@@ -236,32 +241,45 @@ function sayErrors(self: SdfPairs, p: SdfPair, errors: PairErrors): void {
   if (p.shader !== null) self.d.onDiagnostics(p.name, materialFunctionId(p.shader), shader);
 }
 
-type Wanted = { readonly map: string; readonly shader: string | null; images: boolean };
+type Wanted = {
+  readonly map: string;
+  readonly shader: string | null;
+  images: boolean;
+  /** Only for objects that keep their look: a pair that is there stays, none is made. */
+  kept: boolean;
+};
 
 /** Which pairs the drawn scene uses. An object that is off counts: switching it on needs no build. */
 function scan(self: SdfPairs, view: DrawnScene, materials: MeshMaterialSource): void {
   self.scans++;
   const wanted: Wanted[] = [];
+  const want = (map: string, id: string, kept: boolean) => {
+    const { shader } = materials.of(id);
+    const images = materials.imaged(id);
+    if (shader === null && !images) return;
+    const same = wanted.find((x) => x.map === map && x.shader === shader);
+    if (same) {
+      same.images ||= images;
+      same.kept &&= kept;
+    } else wanted.push({ map, shader, images, kept });
+  };
   const see = ({ entities }: Scene) => {
     for (const e of entities) {
       const c = primaryComponent(e);
       if (c?.type !== 'sdf') continue;
       const map = String(c.data['map']);
       const id = materialIdOf('sdf', c.data);
-      if (id === undefined) continue;
-      const { shader } = materials.of(id);
-      const images = materials.imaged(id);
-      if (shader === null && !images) continue;
-      const same = wanted.find((x) => x.map === map && x.shader === shader);
-      if (same) same.images ||= images;
-      else wanted.push({ map, shader, images });
+      const look = keptLook(self.looks, self.scans, e.id, id, null, materials);
+      if (look?.material !== undefined) want(map, look.material, true);
+      if (id !== undefined) want(map, id, false);
     }
   };
   see(view.scene);
   see(view.runtime);
+  dropOldLooks(self.looks, self.scans);
   const missing = wanted.filter((w) => {
     const pair = self.byMap.get(w.map)?.get(w.shader);
-    if (!pair) return true;
+    if (!pair) return !w.kept;
     pair.seen = self.scans;
     pair.images = w.images;
     return false;
