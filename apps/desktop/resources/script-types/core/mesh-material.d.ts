@@ -20,6 +20,8 @@ export type MeshMaterialValues = {
   emissive: Rgb;
   /** M3d: 0..`MAX_EMISSIVE_INTENSITY`, times `emissive`: the one number a MIDI knob can drive. */
   emissiveIntensity: number;
+  /** M4T: how often the textures repeat along u and v (a negative number mirrors them). */
+  uvScale: [number, number];
   /** M2b-1: every declared param of the material's shader (absent: it has none, or not known yet). */
   user?: MaterialUserValues;
 };
@@ -29,7 +31,8 @@ export declare const DEFAULT_CUBE_COLOR: Rgb;
 export declare const BUILTIN_MESH_MATERIAL: Readonly<MeshMaterialValues>;
 export declare const MAX_EMISSIVE_INTENSITY = 10;
 /** The built-in values an entity overrides in `mesh.data.params`. */
-export type BuiltinMeshParam = 'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity';
+export type BuiltinMeshParam =
+  'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity' | 'uvScale';
 /** An entity value the material does not take. `reason` never holds the value (it may animate). */
 export type DroppedMeshParam = {
   id: string;

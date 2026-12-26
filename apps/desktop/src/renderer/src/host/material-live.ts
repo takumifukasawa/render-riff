@@ -108,6 +108,10 @@ export function materialParamDecls(
       knob('metallic', 1),
       rgb('emissive', 'linear r, g, b, may be above 1'),
       { ...knob('emissiveIntensity', MAX_EMISSIVE_INTENSITY), description: 'times emissive' },
+      {
+        ...{ id: 'uvScale', label: 'uvScale', group, type: 'vec2', default: v.uvScale },
+        description: 'repeats of the textures along u, v',
+      },
     ],
     slots: [],
     problems: [],

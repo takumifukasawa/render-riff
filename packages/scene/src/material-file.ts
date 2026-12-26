@@ -1,13 +1,15 @@
 /**
  * M2b-1 (plan f4-materials.md D1): a material is a project file `materials/<id>.material.json`:
- * `{version: 1, id, shader?, values?}`. `shader` names a GLSL file in the same folder (absent = the
- * built-in look), `values` its params' values. Parsing checks the shape only, since the shader may
+ * `{version: 1, id, shader?, textures?, values?}`. `shader` names a GLSL file in the same folder (absent
+ * = the built-in look), `textures` (M4T) the images of `textures/` by slot or declared name
+ * (material-textures.ts), `values` its params' values. Parsing checks the shape only, since the shader may
  * not be compiled yet: `checkMaterialValues` / `resolveMaterialValues` compare the values with
  * the shader's declaration. Every error starts with `materials/<file>: ` and names the key.
  */
-import { isPlainObject } from './checks';
+import { isId, isPlainObject } from './checks';
 import { layoutJson } from './file';
 import { isMaterialId } from './material-ref';
+import { isTextureFile, TEXTURE_FILE_RULE, type MaterialTextureFiles } from './material-textures';
 import { meshParamsProblem } from './mesh-material';
 import { MATERIAL_ID_RE, type MeshParamOverrides } from './types';
 
@@ -22,12 +24,14 @@ export type MaterialFile = {
   id: string;
   /** `<name>.glsl` in `materials/`. */
   shader?: string;
+  /** M4T: built-in slot (`MATERIAL_TEXTURE_SLOTS`) or declared texture -> file name in `textures/`. */
+  textures?: MaterialTextureFiles;
   values?: MeshParamOverrides;
 };
 
 export type MaterialFileResult = { ok: true; file: MaterialFile } | { ok: false; error: string };
 
-const KEYS = ['version', 'id', 'shader', 'values'];
+const KEYS = ['version', 'id', 'shader', 'textures', 'values'];
 
 /** `<id>.material.json` (throws on an invalid id). */
 export function materialFileName(id: string): string {
@@ -80,9 +84,23 @@ export function parseMaterialFile(file: string, text: string): MaterialFileResul
     );
   if (raw['shader'] !== undefined && !isMaterialShaderFile(raw['shader']))
     return fail(`shader: expected a <name>.glsl file name in ${MATERIALS_DIR}/ (no folder)`);
+  const textures = materialTexturesProblem(raw['textures']);
+  if (textures !== null) return fail(textures);
   const values = meshParamsProblem(raw, 'values');
   if (values !== null) return fail(values);
   return { ok: true, file: raw as MaterialFile };
+}
+
+/** Why `textures` is malformed (shape only: its names are the shader's to declare), or null. */
+function materialTexturesProblem(textures: unknown): string | null {
+  if (textures === undefined) return null;
+  if (!isPlainObject(textures)) return 'textures must be an object {"<slot>": "<file>"}';
+  for (const [name, file] of Object.entries(textures)) {
+    if (!isId(name) || name.includes('.'))
+      return `textures: key ${JSON.stringify(name)} is not a texture name`;
+    if (!isTextureFile(file)) return `textures.${name}: expected ${TEXTURE_FILE_RULE}`;
+  }
+  return null;
 }
 
 /** The file text: fixed key order (the built-in values first, the others by name), one newline. */

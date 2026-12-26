@@ -63,5 +63,6 @@ export const BUILTIN_MATERIAL_VALUES = [
   'metallic',
   'emissive',
   'emissiveIntensity',
+  'uvScale',
 ] as const;
 const BUILTIN_NAMES: ReadonlySet<string> = new Set(BUILTIN_MATERIAL_VALUES);

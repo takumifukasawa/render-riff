@@ -46,6 +46,8 @@ export type MaterialGetResult = MaterialEntryState &
     problems: string[];
     /** The params its shader declares ([]: no shader; null: it does not compile). */
     params: ShaderApiParam[] | null;
+    /** The textures its shader declares (absent: none, or the shader does not compile). */
+    textures?: { name: string; doc: string; colorSpace: 'srgb' | 'linear' }[];
     /** At most `MATERIAL_MAX_MESHES` of the `meshCount`. */
     meshes: { id: string; name: string }[];
     revision: number | null;
@@ -70,15 +72,17 @@ const STATE = { enum: ['unused', 'pending', 'waiting', 'failed', 'ready'] } as c
 const FLOW =
   ' Flow: material.create {name, glsl, values} -> scene.apply {ops: [{op: "set", id: "<entity>", path: ["components", "<id of its mesh component, see scene.get>", "data", "material"], value: "<name>"}]} -> capture -> material.apply {ops: [{op: "set", path: ["values", "<param>"], value: ...}]}.';
 const ENTITY_VALUES =
-  ' One mesh can differ from its material: its own data.params {"<param>": value} (roughness, metallic, emissive, emissiveIntensity and the declared params) and data.color [r, g, b] win over the file; set data.params as a whole when the mesh has none.';
+  ' One mesh can differ from its material: its own data.params {"<param>": value} (roughness, metallic, emissive, emissiveIntensity, uvScale and the declared params) and data.color [r, g, b] win over the file; set data.params as a whole when the mesh has none.';
 /** In the description of `material.create`; material.test.ts compiles it. */
 export const MATERIAL_EXAMPLE =
   '/* rr-material {"params": {"width": {"type": "float", "default": 0.1, "min": 0.001, "unit": "m", "doc": "Stripe width."}}} */ Surface surface(Surface s, float width) { s.albedo *= step(0.5, fract(vWorldPos.y / width)); return s; }';
 const GLSL =
-  ' The GLSL file defines Surface surface(Surface s, <every declared param, in order, by its type and name>) and returns s. struct Surface {vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal;}: s arrives with the built-in values of the mesh (albedo = its color, linear; emissive = its emissive x emissiveIntensity), normal = unit world normal. Readable: vec3 vWorldPos, vObjectPos (-0.5..0.5 in the mesh), vNormal, vColor (the color of the mesh, linear); float time, deltaTime, timelineTime, timelineDeltaTime (seconds); vec2 resolution. rrMidi(i) and rrAudio(i) compile but read 0 here: let a MIDI slot (a float / int with min and max), a timeline or a script drive a declared param instead. Not allowed: texture(), dFdx / dFdy, fwidth. Params are declared in an optional comment at the top: /* rr-material {"doc": "...", "params": {"<name>": {"type": "float" | "int" | "bool" | "vec2" | "vec3" | "vec4", "default": ..., "doc": "...", "unit"?, "min"?, "max"?, "ui"?}}} */ (doc is required for each; "ui": "color", only on a vec3: editors show it as a colour, the value stays linear RGB; at most 16 floats together; color, roughness, metallic, emissive and emissiveIntensity are built in: do not declare them). Example: ' +
+  ' The GLSL file defines Surface surface(Surface s, <every declared param, in order, by its type and name>) and returns s. struct Surface {vec3 albedo; float roughness; float metallic; vec3 emissive; vec3 normal;}: s arrives with the built-in values of the mesh (albedo = its color, linear; emissive = its emissive x emissiveIntensity), normal = unit world normal. Readable: vec3 vWorldPos, vObjectPos (-0.5..0.5 in the mesh), vNormal, vColor (the color of the mesh, linear); float time, deltaTime, timelineTime, timelineDeltaTime (seconds); vec2 resolution. rrMidi(i) and rrAudio(i) compile but read 0 here: let a MIDI slot (a float / int with min and max), a timeline or a script drive a declared param instead. vec2 vUv = the uv of the mesh x uvScale (v goes down). Not allowed: texture(), dFdx / dFdy, fwidth; an image is read with vec4 tex_<name>(vec2 uv), texLod_<name>(vec2 uv, float lod) or texTri_<name>(vec3 p, vec3 n) (projected from three sides) after declaring it beside params: "textures": {"<name>": {"doc": "...", "colorSpace": "srgb" | "linear"}} (default linear, at most 4). Params are declared in an optional comment at the top: /* rr-material {"doc": "...", "params": {"<name>": {"type": "float" | "int" | "bool" | "vec2" | "vec3" | "vec4", "default": ..., "doc": "...", "unit"?, "min"?, "max"?, "ui"?}}} */ (doc is required for each; "ui": "color", only on a vec3: editors show it as a colour, the value stays linear RGB; at most 16 floats together; color, roughness, metallic, emissive, emissiveIntensity and uvScale are built in: do not declare them). Example: ' +
   MATERIAL_EXAMPLE;
 const VALUES =
-  ' values: color [r, g, b] (sRGB 0..1), roughness and metallic (0..1), emissive [r, g, b] (linear, >= 0, may be above 1), emissiveIntensity (0..10, default 1, multiplies emissive) and the params the shader declares.';
+  ' values: color [r, g, b] (sRGB 0..1), roughness and metallic (0..1), emissive [r, g, b] (linear, >= 0, may be above 1), emissiveIntensity (0..10, default 1, multiplies emissive), uvScale [u, v] (default [1, 1], how often the textures repeat) and the params the shader declares.';
+const TEXTURES =
+  ' textures: {"<slot>": "<file>"}, files of the project folder textures/ (<name>.png, .jpg, .jpeg or .webp, at most 64 MB; larger than 4096 pixels: drawn smaller; put them there yourself, a replaced file is read again). Slots without any GLSL: color (sRGB, times the color value), roughness (its G channel, times the value), metallic (its B channel, times the value; one glTF image can be both), normal (accepted, not drawn yet); the others are the textures the shader declares. At most 32 images are loaded at once. An image that is missing or cannot be read is a warning: the last good one, or none, is drawn.';
 /** In the description of `material.get`: the live params (host/material-live.ts). */
 const LIVE =
   " Live params: every value also exists as material.<name>.<param> (params.list with namespace material.<name>; a vec4 as four floats <param>_x .. <param>_w) while the output has the material. A live write moves every mesh without a value of its own at once and does not change the file. Who can write it: params.set, a MIDI slot and the iPhone remote only those with midi: true (roughness, metallic, emissiveIntensity and each float / int param with both min and max), a timeline param track all of them; change the others with material.apply. values here is always the file's: while a knob or a track moves a value, params.list has what is drawn. A scene switch or restart goes back to the file's values.";
@@ -122,7 +126,7 @@ export const MATERIAL_API_METHODS: readonly ApiMethodSpec[] = [
     target: 'output',
     traits: { access: 'read' },
     summary:
-      'One material. material = the file as JSON: {version, id, shader?, values?}. params = what its shader declares {name, type, default, doc, unit?, min?, max?, ui?} (ui "color": a vec3 that is a colour, linear RGB) ([]: no shader or no params; null: the shader does not compile). values = every value a mesh without its own gets: the built-in color, roughness, metallic, emissive, emissiveIntensity and the declared params (declared default < the file).' +
+      'One material. material = the file as JSON: {version, id, shader?, textures?, values?}. params = what its shader declares {name, type, default, doc, unit?, min?, max?, ui?} (ui "color": a vec3 that is a colour, linear RGB) ([]: no shader or no params; null: the shader does not compile); textures = the images it declares {name, doc, colorSpace} (absent: none). values = every value a mesh without its own gets: the built-in color, roughness, metallic, emissive, emissiveIntensity, uvScale and the declared params (declared default < the file).' +
       LIVE +
       ENTITY_VALUES +
       ' meshes = the meshes of the open scene that use it {id, name} (at most 100; meshCount = all), for default also those that name no material. status, state: see material.list. problems = what is wrong with the file, its shader or a value (also with status ok). canUndo / canRedo / undoLabel / redoLabel = the steps material.undo / material.redo would move; build = the outcome of the last edit in this session (absent: none).',
@@ -149,6 +153,7 @@ export const MATERIAL_API_METHODS: readonly ApiMethodSpec[] = [
         values: { type: 'object' },
         problems: STRINGS,
         params: { type: ['array', 'null'], items: { type: 'object' } },
+        textures: { type: 'array', items: { type: 'object' } },
         meshCount: { type: 'integer' },
         meshes: {
           type: 'array',
@@ -171,7 +176,8 @@ export const MATERIAL_API_METHODS: readonly ApiMethodSpec[] = [
       'Create materials/<name>.material.json; an existing file is refused (invalid), never written over. Not undoable. The picture changes only when a mesh already uses the name ("default": every mesh that names no material). glsl = the text of its shader, written to materials/<shader> (default <name>.glsl; must not exist yet); shader without glsl names an existing file (one GLSL file can serve several materials); neither: the built-in look with values.' +
       GLSL +
       VALUES +
-      ' The shader is compiled and the values are checked against its declaration first: an error is refused with invalid + data.problems (GLSL errors as materials/<file>:<line>:<column>) and nothing is written. Returns {name, material, status, revision, errors, warnings} as material.apply (stored: no mesh uses it yet).' +
+      TEXTURES +
+      ' The shader is compiled and the values and texture names are checked against its declaration first: an error is refused with invalid + data.problems (GLSL errors as materials/<file>:<line>:<column>) and nothing is written. Returns {name, material, status, revision, errors, warnings} as material.apply (stored: no mesh uses it yet).' +
       FLOW +
       ENTITY_VALUES,
     params: {
@@ -182,6 +188,10 @@ export const MATERIAL_API_METHODS: readonly ApiMethodSpec[] = [
         shader: { type: 'string', description: 'GLSL file name in materials/, <name>.glsl.' },
         glsl: { type: 'string', minLength: 1, description: 'Text of a new shader file.' },
         values: { type: 'object', description: 'Param name -> number, boolean or [numbers].' },
+        textures: {
+          type: 'object',
+          description: 'Slot or declared texture -> file name in textures/.',
+        },
       },
       additionalProperties: false,
     },
@@ -197,8 +207,9 @@ export const MATERIAL_API_METHODS: readonly ApiMethodSpec[] = [
     target: 'output',
     traits: { access: 'write', undo: 'own', effects: ['live', 'file'] },
     summary:
-      "Edit a material file, for every mesh that uses it, with generic ops as ONE undo step: set {path, value} / insert {path, index?, value} / remove {path} / test {path, value?} (changes nothing; the call is refused unless the value at path deep-equals value, or, without value, unless path does not exist: put it first when the ops come from a copy that may be stale). A path starts at the file root: ['values', 'roughness'], ['shader'] (set the whole ['values'] when the file has none; removing a value gives the default back)." +
+      "Edit a material file, for every mesh that uses it, with generic ops as ONE undo step: set {path, value} / insert {path, index?, value} / remove {path} / test {path, value?} (changes nothing; the call is refused unless the value at path deep-equals value, or, without value, unless path does not exist: put it first when the ops come from a copy that may be stale). A path starts at the file root: ['values', 'roughness'], ['shader'], ['textures', 'color'] (set the whole ['values'] / ['textures'] when the file has none; removing a value gives the default back)." +
       VALUES +
+      TEXTURES +
       " An op that does not apply is refused (invalid + data.path ['ops', i]). The result is checked (file rules, the shader compiles, values fit its declaration): a new error answers {status: failed, stage: validate, errors} and nothing is written; an error the file had before is a warning. Else the file is written and the answer waits for the output: applied (the meshes are drawn with it), stored (no mesh of the open scene uses it, or over the limit), staged (not taken in yet: the output draws no frames), failed + stage build (the file holds the edit, the shader fails: errors). The GLSL is edited in its file (materials/<shader>; written from outside it is compiled at once; try a text first with material.check {glsl})." +
       CONFLICT,
     params: {

@@ -17,6 +17,7 @@
  * newer envelope / scene version, a foreign / corrupt file or a scene that does not validate is a
  * `problem` (the caller keeps a `.bad` copy and starts from last-good / empty). Pure: no fs.
  */
+import { MATERIAL_TEXTURE_SLOTS } from './material-textures';
 import { BUILTIN_MATERIAL_VALUES } from './material-values';
 import type { SceneMigrationInput } from './migrate';
 import type { Scene } from './types';
@@ -59,7 +60,8 @@ const KEY_ORDER: Record<string, readonly string[]> = {
   // V604: a component's kind and on / off flag first (the rest of its data sorted)
   data: ['kind', 'enabled'],
   // M2b-1: a material file (material-file.ts)
-  material: ['version', 'id', 'shader', 'values'],
+  material: ['version', 'id', 'shader', 'textures', 'values'],
+  materialTextures: MATERIAL_TEXTURE_SLOTS,
   materialValues: BUILTIN_MATERIAL_VALUES,
 };
 /** The layout role of a child, by parent role + key (`[]` = every element of the array). */
@@ -68,7 +70,7 @@ const CHILD_ROLE: Record<string, Record<string, string>> = {
   scene: { entities: 'entity' },
   entity: { transform: 'transform', components: 'component' },
   component: { data: 'data' },
-  material: { values: 'materialValues' },
+  material: { textures: 'materialTextures', values: 'materialValues' },
 };
 
 const isNumberArray = (v: unknown[]): v is number[] => v.every((x) => typeof x === 'number');

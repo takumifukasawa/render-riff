@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   materialFileName,
   materialIdOfFile,
+  materialTextureUses,
   parseMaterialFile,
   serializeMaterialFile,
   type MaterialFile,
@@ -47,7 +48,11 @@ describe('parseMaterialFile', () => {
     ['a newer version with new keys', { version: 2, new: 1 }, /version: 2 is newer/],
     ['no id', { version: 1 }, /id: .*expected "stripes"/],
     ['another id', { ...base, id: 'dots' }, /id: "dots" differs .*expected "stripes"/],
-    ['an unknown key', { ...base, colour: 1 }, /colour: unknown key .*version, id, shader, values/],
+    [
+      'an unknown key',
+      { ...base, colour: 1 },
+      /colour: unknown key .*version, id, shader, textures, values/,
+    ],
     ['a shader path', { ...base, shader: 'a/b.glsl' }, /shader: expected .*no folder/],
     ['a shader of another kind', { ...base, shader: 'a.wgsl' }, /shader: expected/],
     ['a null shader', { ...base, shader: null }, /shader: expected/],
@@ -101,5 +106,71 @@ describe('serializeMaterialFile', () => {
     expect(serializeMaterialFile({ version: 1, id: 'a' })).toBe(
       '{\n  "version": 1,\n  "id": "a"\n}\n',
     );
+  });
+});
+
+describe('M4T: textures of a material file', () => {
+  const parseA = (rest: object) => parse({ version: 1, id: 'a', ...rest }, 'a.material.json');
+
+  it('takes image file names by slot or declared name; the slots come first in the text', () => {
+    const textures = { mask: 'm_1.webp', metallic: 'orm.jpg', color: 'wood.png' };
+    const r = parseA({ values: { uvScale: [2, 3] }, textures });
+    expect(r).toMatchObject({ ok: true, file: { textures } });
+    if (!r.ok) return;
+    expect(serializeMaterialFile(r.file)).toBe(`{
+  "version": 1,
+  "id": "a",
+  "textures": {
+    "color": "wood.png",
+    "metallic": "orm.jpg",
+    "mask": "m_1.webp"
+  },
+  "values": {
+    "uvScale": [2, 3]
+  }
+}
+`);
+  });
+
+  it.each([
+    [[], /textures must be an object/],
+    [{ color: 'a.gif' }, /textures\.color: expected a <name>\.png/],
+    [{ color: '../a.png' }, /textures\.color/],
+    [{ color: 'sub/a.png' }, /textures\.color/],
+    [{ color: 3 }, /textures\.color/],
+    [{ 'a.b': 'a.png' }, /key "a\.b"/],
+  ])('refuses %j', (textures, message) => {
+    const r = parseA({ textures });
+    expect(r.ok ? '' : r.error).toMatch(message);
+  });
+});
+
+describe('M4T: materialTextureUses', () => {
+  const declaration = {
+    ...{ doc: null, params: [] },
+    textures: [{ name: 'mask', doc: '', colorSpace: 'linear' as const, slot: 1 }],
+  };
+  const files = { mask: 'm.png', nope: 'n.png', color: 'c.png', roughness: 'r.png' };
+
+  it('gives slot and colour space, in slot order; an undeclared name is a problem', () => {
+    const problems: string[] = [];
+    expect(materialTextureUses(files, declaration, problems)).toEqual([
+      { name: 'color', file: 'c.png', slot: 0, colorSpace: 'srgb' },
+      { name: 'roughness', file: 'r.png', slot: 2, colorSpace: 'linear' },
+      { name: 'mask', file: 'm.png', slot: 5, colorSpace: 'linear' },
+    ]);
+    expect(problems).toEqual(['textures.nope: the material has no such texture']);
+  });
+
+  it('judges no name while the declaration is not known; without a shader only the slots exist', () => {
+    const problems: string[] = [];
+    expect(materialTextureUses(files, null, problems).map((u) => u.name)).toEqual([
+      'color',
+      'roughness',
+    ]);
+    expect(problems).toEqual([]);
+    materialTextureUses(files, undefined, problems);
+    expect(problems).toHaveLength(2);
+    expect(materialTextureUses(undefined)).toEqual([]);
   });
 });
