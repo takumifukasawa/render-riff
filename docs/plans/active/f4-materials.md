@@ -1,6 +1,6 @@
 # F4 マテリアル（G4a / G4b）の計画
 
-状態: M1a〜M3 は実装済み（[f4-m3-materials.md](f4-m3-materials.md)）、試用待ち。M4 は 2026-12-25 に開始（[f4-m4-materials.md](f4-m4-materials.md)）。
+状態: M1a〜M3 は実装済み（[f4-m3-materials.md](f4-m3-materials.md)）、試用待ち。M4 は 2026-12-26 に完了、試用待ち（[f4-m4-materials.md](../completed/f4-m4-materials.md)）。
 元になる決定: [0043](../../decisions/0043-f4-effect-stacks.md) #10、[f4-node-graph.md](f4-node-graph.md) の P8。
 
 ## 目的
@@ -132,7 +132,7 @@ M1b 以降の入口は、着手する前に埋める。
 | M2e | **済み（2026-12-24）。** web player への書き出し（D7） | 書き出した player で同じに見える | M2c |
 | M2F / F4R | **済み（2026-12-24）。** 最終レビューの前の修正と、最終レビューの指摘（高 1、中 3、低 11）の修正 | 決定ログの M2F と F4R の行 | M2e |
 | M3 | **実装済み（2026-12-25）。** マテリアルのファイルの編集 UI、MIDI の割り当て | [f4-m3-materials.md](f4-m3-materials.md) | M2 |
-| M4 | SDF への適用、テクスチャ（G4b）、改名と作成 | [f4-m4-materials.md](f4-m4-materials.md) | M3 |
+| M4 | SDF への適用、テクスチャ（G4b）、改名と作成 | [f4-m4-materials.md](../completed/f4-m4-materials.md) | M3 |
 
 ### M1a の入口
 

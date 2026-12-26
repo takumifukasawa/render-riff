@@ -351,3 +351,12 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - Repaid 2026-12-24 (RQ1): the sketch, scene and timeline saves and the Project panel's Rename / Delete share one gate (`main/write-gate.ts`). A Rename waits for the saves under way and holds new ones until it ended (every path, because the files it rewrites are only known once it has read them); a Delete holds only the paths it deletes. Choice: a save that waited FOLLOWS the rename, as open documents do (F4R): it goes to the new name, and the references in its text are changed as the rename changes them on disk (`main/rename-queued.ts`). It is refused with an error when the new name is not one the app saves, when the renamed file took its name, or when its file went to the trash. Tests: `main/project-files-saves.test.ts` (11 failed before the fix).
 - Repaid 2026-12-25 (SV1): a save the window sends after the rename ended but before it handled the answer goes to the new name too, when it comes within 5 s (`LATE_SAVE_MS`) and no file has the old name (`main/write-gate.ts`; sketch, scene and timeline saves).
 - Still not covered: such a save more than 5 s after the rename; another program that writes a scene or an effect file between the rename's read and its write (only the documents of `post/` and `materials/` are compared before the write).
+
+## 2026-12-26 Materials: what M4 left open
+- Web player: a material that only a script names, first after the GLSL file it shares was compiled, can still leave a "shader missing" line; materials only a script switches to are not exported (`host/material-first-read.ts`, `shared/export/manifest.ts`).
+- The compile of an SDF pair (map file + material) is outside the crash-loop marker (`host/sdf-material-pairs.ts`).
+- The first material a script gives an SDF object does not take the default colour off, as the Inspector does.
+- The mesh normal formula exists twice: `rrMeshNormal` (`crates/shader-compiler/src/material_textures.rs`) and `mappedNormal` (`stage3/scene/mesh-fragment-wgsl.ts`). Change both.
+- Normal maps lean less on slanted parts of an SDF object (30 degrees read 24 where the normal is 35 degrees off an axis): a property of the three-side blend.
+- Not measured or not tried: frame time with images and normal maps; device loss, release and the 512 MB limit on a real GPU (fake GPU only); an image over 4096 pixels being made smaller; dropping files from the Finder.
+- `+ Track` and Record do not offer `uvScale`.
