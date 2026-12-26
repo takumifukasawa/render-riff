@@ -378,11 +378,13 @@ export type WritePlan = { ok: true; deleteFiles: string[] } | { ok: false; reaso
  * (relative, `/`), `previous` = the parsed previous `export.json` (null when there is none or it
  * cannot be read). An empty folder: nothing to delete. A folder with a previous manifest: only
  * the files that manifest lists (and `export.json`) are deleted, never a folder and never a path
- * outside it. Anything else is refused.
+ * outside it. Anything else is refused. `key`: equal for paths that are one file in that folder
+ * (a file system that ignores case).
  */
 export function planExportWrite(
   entries: readonly string[],
   previous: { files?: readonly { path?: unknown }[] } | null,
+  key: (path: string) => string = (path) => path,
 ): WritePlan {
   if (entries.length === 0) return { ok: true, deleteFiles: [] };
   if (!entries.includes(EXPORT_MANIFEST_FILE) || previous === null)
@@ -393,8 +395,8 @@ export function planExportWrite(
   const listed = new Set<string>();
   for (const f of previous.files ?? []) {
     if (typeof f.path !== 'string' || relativePathProblem(f.path) !== null) continue;
-    listed.add(f.path);
+    listed.add(key(f.path));
   }
-  const deleteFiles = entries.filter((e) => listed.has(e)).sort();
+  const deleteFiles = entries.filter((e) => listed.has(key(e))).sort();
   return { ok: true, deleteFiles };
 }

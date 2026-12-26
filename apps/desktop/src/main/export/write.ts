@@ -21,7 +21,8 @@
  * Re-export (F6-R2): a transitional `export.json` listing the old and the new files goes in first,
  * then the new files, then the old files the new export lacks are deleted, then the final
  * `export.json`. A run stopped anywhere leaves a folder the next export accepts (every file in it
- * is listed) and the old `index.html` keeps its files until the new one is in.
+ * is listed) and the old `index.html` keeps its files until the new one is in. Where the folder
+ * ignores case, a file renamed in case only is one file, not an old and a new one (path-case.ts).
  *
  * Every file is read once (F6-R2): the hash in `export.json` is of the bytes that are written.
  * Audio and images are copied (they can be large) and the copy is hashed again; a mismatch stops the write.
@@ -70,6 +71,7 @@ import { EXPORT_SHADERS_FILE, type ExportShaders } from '../../shared/export/sha
 import type { FunctionFiles } from '../../shared/function-files';
 import { SCRIPTS_DIR, type ScriptModulesInfo } from '../../shared/scripts';
 import { findFallback, withoutFallback } from './fallback';
+import { ignoresCase, pathKey, respell } from './path-case';
 import { exportedScriptPath, exportScripts } from './scripts';
 
 /** The file system the export uses (main: node-fs.ts; tests: in memory). Absolute paths. */
@@ -650,6 +652,9 @@ export async function exportWebPlayer(
   let existing: string[] | null = null;
   let deleteFiles: string[] = [];
   let previousFiles: { path?: unknown }[] = [];
+  /** The folder takes `a.png` and `A.png` for one file. */
+  let caseless = false;
+  const keyOf = (p: string) => (caseless ? pathKey(p) : p);
   if (dir !== null) {
     if (deps.checkDir) {
       const c = await deps.checkDir(dir);
@@ -688,13 +693,15 @@ export async function exportWebPlayer(
           previous = null;
         }
       previousFiles = previous?.files ?? [];
-      const plan = planExportWrite(withoutFallback(existing ?? []), previous);
+      caseless = await ignoresCase(fs, target!, existing ?? []);
+      const plan = planExportWrite(withoutFallback(existing ?? []), previous, keyOf);
       if (!plan.ok) report.problems.folder = plan.reason;
       else {
         deleteFiles = plan.deleteFiles;
         // a file the previous export did not write is never replaced
+        const takenKeys = new Set([...taken].map(keyOf));
         const kept = (existing ?? []).filter(
-          (p) => p !== EXPORT_MANIFEST_FILE && !deleteFiles.includes(p) && taken.has(p),
+          (p) => p !== EXPORT_MANIFEST_FILE && !deleteFiles.includes(p) && takenKeys.has(keyOf(p)),
         );
         if (kept.length > 0)
           report.problems.folder = `the folder has ${kept[0]}, which the previous export did not write`;
@@ -798,7 +805,8 @@ export async function exportWebPlayer(
         await fs.rename(join(tmp, ...from.split('/')), join(into, ...rel.split('/')));
       };
       // 1. a transitional export.json listing the old and the new files: a run stopped from here
-      //    on leaves a folder whose every file is listed (the next export accepts it)
+      //    on leaves a folder whose every file is listed (the next export accepts it). Paths are
+      //    compared as they are spelled: until step 4 a file may have its old spelling
       const newPaths = new Set(all);
       const oldOnly = previousFiles.filter(
         (f): f is ExportJson['files'][number] =>
@@ -820,12 +828,19 @@ export async function exportWebPlayer(
         wrote.splice(wrote.indexOf(p), 1);
       }
       // 3. the previous export's files that the new one does not have
+      const newKeys = new Set(all.map(keyOf));
       for (const p of deleteFiles)
-        if (!newPaths.has(p)) {
+        if (!newKeys.has(keyOf(p))) {
           await noLink(into, p);
           await fs.unlink(join(into, ...p.split('/')));
         }
-      // 4. the final export.json
+      // 4. a file moved onto its old spelling has kept that one
+      if (caseless)
+        for (const [have, want] of await respell(fs, into, all, (p) => noLink(into, p)))
+          report.warnings.push(
+            `${want} is named ${have} in the folder (it could not be renamed): a server that tells upper from lower case will not find it`,
+          );
+      // 5. the final export.json
       await move(EXPORT_MANIFEST_FILE, EXPORT_MANIFEST_FILE);
       wrote.splice(wrote.indexOf(EXPORT_MANIFEST_FILE), 1);
       await removeTmp();

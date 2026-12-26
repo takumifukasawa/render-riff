@@ -92,6 +92,33 @@ describe('texture store (M4T)', () => {
     expect(t.reads).toHaveLength(length);
   });
 
+  it('M4F1: an image too large by its header is not decoded: a broken one, until the file changes', async () => {
+    // a PNG of 30000 x 9
+    const header = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 117, 48, 0, 0, 0, 9]; // prettier-ignore
+    const t = setup({ 'a.png': '4x4' });
+    const a = srgb('a.png');
+    let decoded = 0;
+    const { decode } = t.images;
+    t.s.d.decode = (data) => (decoded++, decode(data));
+    const { read } = t.api;
+    let large = true;
+    t.s.d.api.read = async (file) =>
+      large ? { ...(await read(file)), data: new Uint8Array(header) } : read(file);
+    syncTextures(t.s, [a]);
+    await t.settle();
+    expect(t.of(a)).toMatchObject({
+      ...{ image: null, loading: false, over: false },
+      problem: 'textures/a.png is 30000 x 9: an image over 16384 pixels a side is not read',
+    });
+    expect(decoded).toBe(0);
+    expect(t.reads).toHaveLength(1);
+    large = false;
+    t.put('a.png', '8x8');
+    await t.settle();
+    expect(t.of(a).problem).toBeNull();
+    expect(decoded).toBe(1);
+  });
+
   it('a missing file is found when it comes; one that cannot be read is tried again later', async () => {
     const t = setup({ 'big.png': '4x4' });
     t.unreadable.add('big.png');
@@ -139,6 +166,58 @@ describe('texture store (M4T)', () => {
     await t.settle();
     expect(t.live.size).toBe(5);
     expect(t.of(srgb('g.png')).image).not.toBeNull();
+    expect(t.diags.get('textures')).toEqual([]);
+  });
+
+  /** Six images of 85.3 MB fit; `a`-`e` are in, the upload of `f` waits, `g` finds no room. */
+  const waitingUpload = async () => {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => `${n}.png`);
+    const t = setup(Object.fromEntries(names.map((n) => [n, '4096x4096'])));
+    const { upload } = t.images;
+    const uploads: string[] = [];
+    let end: (how: 'fail' | 'work') => void = () => {};
+    t.s.d.upload = async (...args) => {
+      uploads.push(args[3]);
+      if (args[3].includes('f.png'))
+        await new Promise<void>((ok, fail) => {
+          end = (how) => (how === 'work' ? ok() : fail(new Error('out of GPU memory')));
+        });
+      return upload(...args);
+    };
+    syncTextures(t.s, names.map(srgb));
+    await t.settle();
+    expect(t.of(srgb('g.png'))).toMatchObject({ image: null, over: true });
+    expect(t.log).toEqual([expect.stringMatching(/^too many textures: g\.png not loaded/)]);
+    return { ...t, names, uploads, end: (how: 'fail' | 'work') => end(how) };
+  };
+
+  it('M4F1: an upload that fails makes room: what was over is loaded, the failed one is left alone', async () => {
+    const t = await waitingUpload();
+    t.end('fail');
+    await t.settle();
+    expect(t.of(srgb('g.png'))).toMatchObject({ over: false, problem: null });
+    expect(t.of(srgb('g.png')).image).not.toBeNull();
+    expect(t.of(srgb('f.png')).problem).toMatch(/does not go to the GPU: out of GPU memory/);
+    expect(t.diags.get('textures')).toEqual([]);
+    const { length } = t.uploads;
+    const reads = t.reads.length;
+    await t.settle();
+    expect(t.uploads).toHaveLength(length);
+    expect(t.reads).toHaveLength(reads);
+    expect(t.uploads.filter((u) => u.includes('f.png'))).toHaveLength(1);
+  });
+
+  it('M4F1: so does one that nothing wants any more when it ends', async () => {
+    const t = await waitingUpload();
+    syncTextures(t.s, t.names.filter((n) => n !== 'f.png').map(srgb));
+    t.advance(5000);
+    await t.settle();
+    // its bytes are taken until it ends
+    expect(t.of(srgb('g.png')).over).toBe(true);
+    t.end('work');
+    await t.settle();
+    expect(t.of(srgb('g.png')).image).not.toBeNull();
+    expect(t.live.size).toBe(6);
     expect(t.diags.get('textures')).toEqual([]);
   });
 
