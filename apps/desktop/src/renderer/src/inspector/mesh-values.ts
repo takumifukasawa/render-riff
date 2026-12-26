@@ -85,6 +85,11 @@ export const EMISSIVE_SCALE = {
   label: 'Emissive colour scale',
   tip: 'Scale of the Emissive colour, stored in its r g b (above 1 = HDR). The Emissive Intensity row multiplies the result',
 };
+/** UV Scale, for the entity's row and the material screen. */
+export const UV_SCALE_TIP =
+  'How often the textures repeat along u and v (2 = twice, negative = mirrored)';
+export const UV_NAMES = ['u', 'v'] as const;
+export const UV_SCALE_FIELD = { step: 0.01, precision: 3 } as const;
 
 /** The entity's own value (undefined: the material's is used). */
 export function storedMeshValue(data: JsonObject, name: string): unknown {

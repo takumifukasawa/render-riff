@@ -1,6 +1,6 @@
 /**
  * M1b (plan f4-materials.md D2 / D6): the material rows of the Mesh section: Colour, Roughness,
- * Metallic, Emissive, Emissive Intensity, and (M2b-3) one per param the material's shader declares. A row shows what
+ * Metallic, Emissive, Emissive Intensity, UV Scale, and (M2b-3) one per param the material's shader declares. A row shows what
  * the mesh is drawn with (`resolveMeshMaterial`: the material's value, else the entity's own) and edits the entity's own value: `data.color`, or
  * `data.params.<param>`. A row whose value is the entity's has the marks of the VFX override rows
  * (`OverrideBox`: hollow dot, bar at the left edge, pressed Menu) and "Revert to material value".
@@ -67,6 +67,9 @@ import {
   meshParamOfRow,
   meshParamTip,
   storedMeshValue,
+  UV_NAMES,
+  UV_SCALE_FIELD,
+  UV_SCALE_TIP,
 } from './mesh-values';
 import { OverrideBox } from './override-row';
 
@@ -108,13 +111,14 @@ function paramTarget(ctx: EntityRowCtx, name: string): FieldTarget {
   return { path: rolePath(ctx, ...edit.keys), wrap: edit.wrap };
 }
 
-type BuiltinRow = 'color' | 'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity';
+type BuiltinRow = 'color' | 'roughness' | 'metallic' | 'emissive' | 'emissiveIntensity' | 'uvScale';
 const LABELS: Readonly<Record<BuiltinRow, string>> = {
   color: 'Colour',
   roughness: 'Roughness',
   metallic: 'Metallic',
   emissive: 'Emissive',
   emissiveIntensity: 'Emissive Intensity',
+  uvScale: 'UV Scale',
 };
 
 /** The marks and the Menu around a material value's field. */
@@ -293,6 +297,30 @@ function EmissiveRow({ ctx }: { ctx: EntityRowCtx }) {
   );
 }
 
+/** True when the material's vector is shown: the first edit of a channel stores all of them. */
+const storesWhole = (ctx: EntityRowCtx, name: string): boolean =>
+  storedMeshValue(savedData(ctx), name) === undefined || ignoredReason(ctx, name) !== null;
+
+function UvScaleRow({ ctx }: { ctx: EntityRowCtx }) {
+  return (
+    <MeshValueBox ctx={ctx} name="uvScale" label={LABELS.uvScale}>
+      <div className="rr-row">
+        <VecRow
+          ctx={ctx}
+          base={rolePath(ctx, 'params', 'uvScale')}
+          values={valuesOf(ctx).uvScale}
+          names={UV_NAMES}
+          label={LABELS.uvScale}
+          testId="inspector-mesh-uvScale"
+          {...UV_SCALE_FIELD}
+          whole={storesWhole(ctx, 'uvScale')}
+          target={() => paramTarget(ctx, 'uvScale')}
+        />
+      </div>
+    </MeshValueBox>
+  );
+}
+
 const AXES = ['x', 'y', 'z', 'w'];
 
 /** The field of a declared param, by its type. */
@@ -333,8 +361,7 @@ function ParamField({ ctx, param }: { ctx: EntityRowCtx; param: MaterialParam })
         param={param}
       />
     );
-  if (typeof value === 'object') {
-    const stored = storedMeshValue(savedData(ctx), name);
+  if (typeof value === 'object')
     return (
       <div className="rr-row">
         <VecRow
@@ -348,13 +375,11 @@ function ParamField({ ctx, param }: { ctx: EntityRowCtx; param: MaterialParam })
           precision={precision}
           min={min}
           max={max}
-          // the material's vector is shown: the first edit of a channel stores all of them
-          whole={stored === undefined || ignoredReason(ctx, name) !== null}
+          whole={storesWhole(ctx, name)}
           target={() => paramTarget(ctx, name)}
         />
       </div>
     );
-  }
   return (
     <div className="rr-slider">
       <SceneNumber
@@ -394,6 +419,7 @@ export function MeshParamRow({ ctx, name }: { ctx: EntityRowCtx; name: string })
 const BUILTIN_TIPS: Readonly<Record<string, string>> = {
   'mesh-emissive': EMISSIVE_TIP,
   'mesh-emissiveIntensity': EMISSIVE_INTENSITY_TIP,
+  'mesh-uvScale': UV_SCALE_TIP,
 };
 
 /** The tooltip of a mesh row's label: a declared param's doc, unit and range; why a value is ignored. */
@@ -519,4 +545,5 @@ export const MESH_MATERIAL_ROWS: readonly MeshRow[] = [
   row('emissiveIntensity', ['material', 'emission', 'glow', 'light', 'strength'], (ctx) => (
     <NumberRow ctx={ctx} name="emissiveIntensity" />
   )),
+  row('uvScale', ['material', 'texture', 'tiling', 'repeat'], (ctx) => <UvScaleRow ctx={ctx} />),
 ];

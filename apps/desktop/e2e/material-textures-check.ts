@@ -4,7 +4,7 @@
 // - a material with only `"textures": {"color": ...}` shows the image, the right way up, on a cube, a
 //   sphere and a plane; `uvScale` repeats it; roughness reads G and metallic B;
 // - a GLSL file with a declared texture (`tex_mask`), and one without that gets a color texture;
-// - a plane far away reads mips (a checker averages in linear light);
+// - a plane far away reads mips (a checker averages in linear light); a near one does not (M4F3);
 // - a file replaced on disk is drawn; a broken one keeps the last good picture and is reported;
 // - more than 32 textures: one diagnostic.
 // Sharing, release, the byte limit and a lost device: host/texture-store.test.ts.
@@ -20,6 +20,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { expect } from './fixtures';
+import { NEAR_CONTRAST, nearContrast, nearSize, stripes } from './near-stripes';
 import { BLACK, BLUE, GREEN, png, quarters, RED, WHITE, YELLOW, type Rgb } from './test-images';
 import { seedSketchRoot } from './sketch-root';
 
@@ -74,6 +75,7 @@ export async function checkMaterialTextures(): Promise<void> {
     'checker.png',
     png(256, (x, y) => ((x + y) % 2 ? WHITE : BLACK)),
   );
+  image('stripes.png', stripes());
   writeFileSync(join(root, 'materials', 'mask.glsl'), MASK);
   writeFileSync(join(root, 'materials', 'swap.glsl'), PLAIN_GLSL);
   material('quarters', { textures: { color: 'q.png' } });
@@ -85,6 +87,10 @@ export async function checkMaterialTextures(): Promise<void> {
   });
   material('mask', { shader: 'mask.glsl', textures: { mask: 'mask.png' } });
   material('swap', { shader: 'swap.glsl', textures: { color: 'q.png' }, values: white });
+  material('stripes', { textures: { color: 'stripes.png' }, values: white });
+  material('stripes-glsl', {
+    ...{ shader: 'swap.glsl', textures: { color: 'stripes.png' }, values: white },
+  });
   material('checker', {
     textures: { color: 'checker.png' },
     values: { ...white, uvScale: [20, 20] },
@@ -243,9 +249,30 @@ export async function checkMaterialTextures(): Promise<void> {
       .toEqual([0.7, 0.7, 0.7]);
     for (const v of await grey()) expect(Math.abs(v - 0.735)).toBeLessThan(0.02);
 
-    // a file replaced on disk, then a broken one
+    // near: less than one texel per pixel, with the built-in shader and through the GLSL template
+    const s = await nearSize(page, place(0, 0), place(0.1, 0));
+    const near = { near: -0.4, nearGlsl: 0.4 };
     await apply([
       ...remove(['far']),
+      {
+        op: 'add',
+        entities: Object.entries(near).map(([id, x]) =>
+          mesh(id, 'cube', {
+            ...{ data: { material: id === 'near' ? 'stripes' : 'stripes-glsl' } },
+            ...{ at: place(x, 0, 3, -s / 2), s },
+          }),
+        ),
+      },
+    ]);
+    for (const [id, x] of Object.entries(near)) {
+      const contrast = async () => Math.min(...(await nearContrast(page, place(x, 0))));
+      await expect.poll(contrast, { message: id, timeout: 15_000 }).toBeGreaterThan(NEAR_CONTRAST);
+      console.log(`[m4f3] mesh ${id}: contrast ${(await contrast()).toFixed(3)}`);
+    }
+
+    // a file replaced on disk, then a broken one
+    await apply([
+      ...remove(Object.keys(near)),
       { op: 'add', entities: [mesh('cube', 'cube', { data: { material: 'image' } })] },
     ]);
     await expect.poll(() => quartersOf('cube'), { timeout: 15_000 }).toEqual(upright);

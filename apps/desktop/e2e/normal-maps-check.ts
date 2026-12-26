@@ -3,7 +3,8 @@
 //   where the image's right and top are on the surface; the normal of a tilted map must lean there.
 //   That is the rule the colour is drawn by, not a second copy of the shader's axes;
 // - on every side of a cube and of an SDF box, on a sphere, a ball and both sides of a plane, on
-//   mirrored and unevenly scaled objects, and with a mirrored image (a negative uvScale);
+//   mirrored and unevenly scaled objects, and with a mirrored image (a negative uvScale); on a mesh
+//   also with GLSL that changes nothing (the GLSL template has its own copy of the mesh's rule);
 // - a flat map gives the picture of none;
 // - lit: a map that leans to a side is as bright as a surface turned to that side.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -61,6 +62,9 @@ const GLSL = `Surface surface(Surface s) {
 }
 `;
 
+/** Changes nothing: the maps through the GLSL template. */
+const IDENTITY = 'Surface surface(Surface s) { return s; }\n';
+
 /** 30 degrees to one side: the tangent-space normal of the texel. */
 const LEAN = 0.5;
 const UPRIGHT = Math.sqrt(1 - LEAN * LEAN);
@@ -82,6 +86,8 @@ type Object3 = Shape & {
   /** The mean of the leaned normal is that much off at most (a curved surface). */
   within?: number;
   uvScale?: [number, number];
+  /** Drawn with the GLSL materials (`IDENTITY`). */
+  glsl?: boolean;
 };
 const NONE: Quat = [0, 0, 0, 1];
 /** Every side of a box to the camera. */
@@ -121,6 +127,13 @@ export async function checkNormalMaps(role: 'mesh' | 'sdf'): Promise<void> {
         textures: { color: 'ramp.png', ...(normal ? { normal: `${normal}.png` } : {}) },
         values: { ...values, uvScale },
       });
+  writeFileSync(join(root, 'materials', 'identity.glsl'), IDENTITY);
+  for (const normal of maps)
+    material(`${normal ?? 'ramp'}-glsl`, {
+      shader: 'identity.glsl',
+      textures: { color: 'ramp.png', ...(normal ? { normal: `${normal}.png` } : {}) },
+      values,
+    });
   // only the normal image
   material('none', { values });
   for (const normal of ['flat', 'right', 'left'])
@@ -162,6 +175,7 @@ export async function checkNormalMaps(role: 'mesh' | 'sdf'): Promise<void> {
         data: { material: mat, ...(o.map ? { map: o.map, size: [0.55, 0.55, 0.55] } : {}) },
         transform: { t: spotOf(i), r: rotQuat(...mul(facing, o.r)), s: scaleOf(o) },
       });
+    const suffixOf = (o: Object3) => (o.glsl ? '-glsl' : o.uvScale ? '-mirrored' : '');
     let shown: string[] = [];
     const show = async (objects: Record<string, Object3>, mat: string) => {
       const ids = Object.keys(objects);
@@ -170,7 +184,7 @@ export async function checkNormalMaps(role: 'mesh' | 'sdf'): Promise<void> {
         {
           op: 'add',
           entities: ids.map((id, i) =>
-            entity(id, i, objects[id]!, objects[id]!.uvScale ? `${mat}-mirrored` : mat),
+            entity(id, i, objects[id]!, `${mat}${suffixOf(objects[id]!)}`),
           ),
         },
       ]);
@@ -307,6 +321,10 @@ export async function checkNormalMaps(role: 'mesh' | 'sdf'): Promise<void> {
       await checkLeans({
         below: { ...plane, r: turn(0, -90) },
         'mirrored plane': { ...plane, r: turn(0, 70), s: [-0.4, 0.4, 0.4] },
+      });
+      await checkLeans({
+        'GLSL side': { ...box, r: NONE, glsl: true },
+        'GLSL mirrored': { ...box, r: tilted, s: [-0.4, 0.4, 0.4], glsl: true },
       });
     }
 

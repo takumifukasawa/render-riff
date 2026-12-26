@@ -25,6 +25,8 @@ import {
   fitColour,
   isColourParam,
   meshParamTip,
+  UV_NAMES,
+  UV_SCALE_FIELD,
 } from '../inspector/mesh-values';
 import { DropdownMenu, NumberField, Tooltip } from '../kit';
 import { ColorInput } from '../vfx-stack/ColorParam';
@@ -72,7 +74,7 @@ type NumberSpec = {
 };
 
 function specOf(row: MaterialRow): NumberSpec {
-  if (row.field === 'uv') return { step: 0.01, precision: 3 };
+  if (row.field === 'uv') return UV_SCALE_FIELD;
   if (row.field !== 'param') {
     const max = row.max ?? 1;
     return { min: 0, max, step: 0.005 * max, precision: 3 };
@@ -157,8 +159,6 @@ function FileValue({
 }
 
 const AXIS_NAMES = ['x', 'y', 'z', 'w'];
-const UV_NAMES = ['u', 'v'];
-
 function VectorPart(p: FieldProps & { names: readonly string[] }) {
   const values = p.view.shown as readonly number[];
   return (

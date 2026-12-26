@@ -52,6 +52,7 @@ const MESH_PARAM_ROWS: Readonly<Record<string, string>> = {
   'mesh-metallic': 'metallic',
   'mesh-emissive': 'emissive',
   'mesh-emissiveIntensity': 'emissiveIntensity',
+  'mesh-uvScale': 'uvScale',
 };
 
 /** The data key a row of this section edits, or null. */

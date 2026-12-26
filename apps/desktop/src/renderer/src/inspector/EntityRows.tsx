@@ -1364,7 +1364,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           );
         },
       },
-      // M4S: the values besides the colour (`data.params`), which `+ Track` offers too
+      // M4S: the values besides the colour (`data.params`); `+ Track` offers them too, but for UV Scale
       ...MESH_MATERIAL_ROWS.filter((r) => r.key !== 'mesh-color'),
       enabledRow('sdf'),
     ],

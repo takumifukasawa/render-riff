@@ -16,7 +16,7 @@ import { getAppSelection, setSelection } from '../selection/selection';
 import { createEditorScene, undoEditorScene, type EditorScene } from '../scene/scene-store';
 import { entitySectionSpecs } from './entity-sections';
 import { EntityRow, getComponentSections } from './EntityRows';
-import { fieldPathOfRow } from './keep-paths';
+import { fieldPathOfRow, keepPathOfRow } from './keep-paths';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -181,6 +181,33 @@ describe('the rows of a mesh with a material file', () => {
     click('mesh-value-revert');
     expect(data()['params']).toEqual({ count: 5, flip: false });
     expect(shown('inspector-mesh-param-tint-y')).toBe(3);
+  });
+
+  it('M4F3: UV Scale shows the material value or the own one; edit, undo, Revert', () => {
+    const uv = () => ['u', 'v'].map((a) => shown(`inspector-mesh-uvScale-${a}`));
+    const material = { ...stripes, values: { ...stripes.values, uvScale: [2, 3] } };
+    open({ material: 'stripes' }, { materials: [material] });
+    expect(uv()).toEqual([2, 3]);
+    expect(source('uvScale')).toBe('UV Scale: material value');
+    // the first edit stores both numbers; negative = mirrored
+    type('inspector-mesh-uvScale-u', '-4');
+    expect(data()['params']).toEqual({ uvScale: [-4, 3] });
+    expect(source('uvScale')).toBe('UV Scale: set on this entity');
+    type('inspector-mesh-uvScale-v', '5');
+    expect(data()['params']).toEqual({ uvScale: [-4, 5] });
+    expect(store.doc.undo).toHaveLength(2);
+    act(() => void undoEditorScene(store));
+    render();
+    expect(uv()).toEqual([-4, 3]);
+    const { rows, entity: binding } = section();
+    expect(rows.filter((r) => r.label === 'UV Scale').map((r) => r.key)).toEqual(['mesh-uvScale']);
+    expect(keepPathOfRow(binding, 'mesh-uvScale', entity())!.slice(-2)).toEqual([
+      ...['params', 'uvScale'],
+    ]);
+    click('inspector-mesh-uvScale-menu');
+    click('mesh-value-revert');
+    expect(data()).not.toHaveProperty('params');
+    expect(uv()).toEqual([2, 3]);
   });
 
   describe('M3e2: a vec3 marked `"ui": "color"`', () => {
@@ -420,6 +447,15 @@ describe('the Material row', () => {
       render();
       expect(data()).toMatchObject({ color: DEFAULT_SDF_COLOR });
       expect(data()).not.toHaveProperty('material');
+    });
+    it('M4F3: an own UV Scale has its row, and Revert removes it', () => {
+      openSdf({ material: 'metal', params: { uvScale: [4, 4] } });
+      expect(shown('inspector-mesh-uvScale-u')).toBe(4);
+      expect(source('uvScale')).toBe('UV Scale: set on this entity');
+      click('inspector-mesh-uvScale-menu');
+      click('mesh-value-revert');
+      expect(data()).not.toHaveProperty('params');
+      expect(shown('inspector-mesh-uvScale-u')).toBe(1);
     });
     it('a colour somebody chose stays, and can be given back to the material', () => {
       openSdf({ color: [1, 0, 0], material: 'metal' });
