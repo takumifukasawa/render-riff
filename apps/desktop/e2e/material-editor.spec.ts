@@ -2,6 +2,7 @@
 // WebGPU: the file chosen in the Project panel, one drag that moves two meshes at once and is saved
 // on the release, and Mod+Z in the Inspector; a hex typed in a colour field (M3e2). What a row shows, Esc, a timeline's hold, the states and
 // the routing of the keys are in renderer/src/material-editor/material-editor.test.tsx.
+// M4U: textures, and the material of an SDF object: material-textures-ui-check.ts.
 // RENDER_RIFF_SHOTS=<folder>: also a picture of the screen.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,7 @@ import type {} from '../src/renderer/src/stage3/test-hook';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
+import { checkMaterialTexturesUi } from './material-textures-ui-check';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, openInspector, toLayout } from './ui';
 
@@ -210,4 +212,9 @@ test('M3c: a drag on a material moves every mesh of it, is saved once, and undon
     rmSync(sketchRoot, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('M4U: an SDF object takes a material; an image chosen in the Inspector is on the mesh, undone and kept', async () => {
+  test.setTimeout(240_000);
+  await checkMaterialTexturesUi();
 });

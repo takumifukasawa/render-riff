@@ -5,11 +5,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShaderApiParam } from '../../../shared/api/doc-schemas';
+import type { TextureSnapshot } from '../../../shared/texture-files';
 import { parseChord } from '../commands/chord';
 import { createCommandRegistry } from '../commands/registry';
 import { dispatchKey } from '../commands/window-commands';
 import { keymapFor } from '../commands/keymap';
 import { engineDocChanges } from '../doc-edit/engine-io';
+import { stepDocEdit } from '../doc-edit/store';
+import { startProjectDrag } from '../project/project-dnd';
+import { PROJECT_ITEM_MIME } from '../project/project-drop';
 import { startSceneEditCommands } from '../hierarchy/scene-edit-commands';
 import { entityItems } from '../hierarchy/hierarchy-state';
 import type { MaterialsReport } from '../host/protocol/material-report';
@@ -65,8 +69,9 @@ const el = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${
 const now = (id: string) => Number(el(id).getAttribute('aria-valuenow'));
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 const tick = () => act(() => tickMaterialLive(live, fake.out.tick(), (clock += 250)));
+let images: TextureSnapshot | null = null;
 const render = (id = 'wash', report: MaterialsReport | null = REPORT) =>
-  act(() => root.render(<MaterialView {...{ id, store, live, report }} users={2} />));
+  act(() => root.render(<MaterialView {...{ id, store, live, report, images }} users={2} />));
 
 beforeEach(async () => {
   fake = createFakeOutput(
@@ -494,5 +499,118 @@ describe('Mod+Z', () => {
     render('veil');
     el('material-roughness').focus();
     expect([run('material.undo'), run('scene.undo')]).toEqual([false, false]);
+  });
+});
+
+describe('M4U: textures', () => {
+  const listed = (...files: string[]): TextureSnapshot => ({
+    seq: 1,
+    files: files.map((file) => ({ file, bytes: 1, mtimeMs: 1 })),
+    truncated: false,
+  });
+  const file = () => fake.out.files['wash']!;
+  const shown = (name: string) => el(`material-texture-${name}`);
+  const choose = async (name: string, option: string) => {
+    act(() => shown(name).click());
+    act(() => el(`material-texture-${name}-option-${option}`).click());
+    await settle();
+  };
+  const put = async (textures?: Record<string, string>) => {
+    const rest = { ...file() };
+    delete rest.textures;
+    act(() => fake.out.put('wash', { ...rest, ...(textures ? { textures } : {}) }));
+    await settle();
+  };
+  beforeEach(async () => {
+    images = listed('bump.png', 'wood.png');
+    fake.out.textures = [{ name: 'mask', doc: 'Where it glows.', colorSpace: 'linear' }];
+    await put();
+    render();
+  });
+  afterEach(() => void (images = null));
+
+  it('a row per slot, per declared texture and per name nothing declares, then UV Scale', async () => {
+    await put({ color: 'wood.png', old: 'bump.png' });
+    const rows = [
+      ...host.querySelectorAll('[data-testid="inspector-section-material-textures"] [data-row]'),
+    ].map((r) => r.getAttribute('data-row'));
+    expect(rows).toEqual([
+      ...['color', 'normal', 'roughness', 'metallic', 'mask', 'old'].map(
+        (n) => `material-texture-${n}`,
+      ),
+      'material-uvScale',
+    ]);
+    expect(shown('color').textContent).toContain('wood.png');
+    expect(shown('normal').textContent).toContain('None');
+    expect(shown('mask').getAttribute('data-tip')).toBe('Where it glows.');
+    expect(shown('old').textContent).toBe('bump.png');
+    act(() => el('material-texture-old-menu').click());
+    act(() => el('material-texture-reset').click());
+    await settle();
+    expect(file().textures).toEqual({ color: 'wood.png' });
+  });
+
+  it('choose, choose another, None, undo: one step each; no empty `textures` stays', async () => {
+    await choose('color', 'wood.png');
+    await choose('mask', 'bump.png');
+    expect(file().textures).toEqual({ color: 'wood.png', mask: 'bump.png' });
+    await choose('color', '+none');
+    expect(file().textures).toEqual({ mask: 'bump.png' });
+    act(() => el('material-texture-mask-menu').click());
+    act(() => el('material-texture-reset').click());
+    await settle();
+    expect(file()).not.toHaveProperty('textures');
+    expect(fake.out.labels).toEqual([
+      ...['Set color texture', 'Set mask texture'],
+      ...['Remove color texture', 'Remove mask texture'],
+    ]);
+    await act(async () => void (await stepDocEdit(store, 'undo')));
+    expect(shown('mask').textContent).toContain('bump.png');
+  });
+
+  it('an image that is gone, or is none, is marked; the values stay as they are', async () => {
+    await put({ color: 'gone.png', normal: 'bump.png' });
+    expect(shown('color').textContent).toContain('gone.png (missing)');
+    expect(shown('color').getAttribute('aria-invalid')).toBe('true');
+    expect(shown('color').getAttribute('data-tip')).toBe('textures/gone.png does not exist');
+    expect(shown('normal').getAttribute('aria-invalid')).toBeNull();
+    fake.out.problems = ['materials/wash.material.json: textures.normal: bump.png is no image'];
+    await put({ normal: 'bump.png' });
+    expect(shown('normal').getAttribute('data-tip')).toBe('bump.png is no image');
+    images = null; // not known: nothing is called missing
+    await put({ color: 'gone.png' });
+    render();
+    expect(shown('color').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('UV Scale: two numbers of the file, live while they move', async () => {
+    fire('material-uvScale-v', new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    await settle();
+    const [u, v] = file().values!['uvScale'] as number[];
+    expect([u, v! > 1]).toEqual([1, true]);
+    expect(fake.out.sent.at(-1)).toEqual({ id: 'material.wash.uvScale', value: [u, v] });
+    fake.out.held = ['material.wash.uvScale'];
+    tick();
+    expect(el('material-driven').textContent).toBe('UV Scale');
+  });
+
+  it('a texture dragged from the Project panel onto a row', async () => {
+    const dt = {
+      types: [PROJECT_ITEM_MIME],
+      setData: () => {},
+      dropEffect: 'none',
+    } as unknown as DataTransfer;
+    startProjectDrag(
+      { dataTransfer: dt, preventDefault: () => {} },
+      {
+        kind: 'texture',
+        path: 'textures/bump.png',
+      },
+    );
+    const field = 'material-texture-normal-field';
+    for (const type of ['dragover', 'drop'])
+      fire(field, Object.assign(new Event(type, { bubbles: true }), { dataTransfer: dt }));
+    await settle();
+    expect(file().textures).toEqual({ normal: 'bump.png' });
   });
 });

@@ -23,6 +23,14 @@ describe('moveRenamedDoc (M4R)', () => {
     expect(off.asked).not.toHaveBeenCalled();
   });
 
+  it('M4U: also for an image a material can name', async () => {
+    const c = client(true);
+    const item = { from: 'textures/a.png', to: 'textures/b.png' };
+    await moveRenamedDoc(item, c, vi.fn());
+    await moveRenamedDoc({ from: 'luts/a.png', to: 'luts/b.png' }, c, vi.fn());
+    expect(c.asked.mock.calls).toEqual([['doc.rename', item]]);
+  });
+
   it('a request that fails is said, not thrown', async () => {
     const failed = vi.fn();
     const c = client(

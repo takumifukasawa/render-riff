@@ -19,7 +19,9 @@ import type { Page } from '@playwright/test';
 import type { Entity } from '@render-riff/scene';
 import type { SceneStateView } from '../src/renderer/src/live/test-hooks';
 import { expect, launchApp, test, type Hook } from './fixtures';
+import { flatPng } from './material-textures-ui-check';
 import { seedSketchRoot } from './sketch-root';
+import { activateTab, chooseOption, openInspector, toLayout } from './ui';
 import { rot, testEntity } from '../../../packages/scene/src/test-builders';
 
 test.describe.configure({ mode: 'serial' });
@@ -171,6 +173,84 @@ test('RV01: a fresh folder whose only extra file is the autosaved default scene 
     await expect.poll(() => switches(app.hook)).toEqual([project]);
     expect(existsSync(join(project, 'scenes'))).toBe(false); // nothing was imported
     expect(existsSync(join(project, 'default', 'acceleration.glsl'))).toBe(true);
+  } finally {
+    await app.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// RENDER_RIFF_SHOTS=<folder>: also a picture of the panel.
+test('M4U: an image file dropped on the Project panel is copied into textures/ and can be chosen', async () => {
+  test.setTimeout(180_000);
+  const tmp = mkdtempSync(join(tmpdir(), 'rr-e2e-m4u-drop-'));
+  const root = seedSketchRoot(join(tmp, 'Show'));
+  for (const dir of ['materials', 'textures']) mkdirSync(join(root, dir), { recursive: true });
+  const own = flatPng([255, 0, 0]);
+  writeFileSync(join(root, 'textures', 'wood.png'), own);
+  const material = join(root, 'materials', 'paint.material.json');
+  writeFileSync(material, JSON.stringify({ version: 1, id: 'paint' }));
+  const dropped = join(tmp, 'wood.png');
+  writeFileSync(dropped, flatPng([0, 255, 0]));
+  writeFileSync(join(tmp, 'My bark.JPG'), 'not looked at here');
+  writeFileSync(join(tmp, 'notes.txt'), 'x');
+  const app = await launchApp({ sketchRoot: root });
+  try {
+    const { editor } = app.hook;
+    await toLayout(editor, 'production');
+    await openInspector(editor);
+    await activateTab(editor, 'Project');
+    const panel = editor.locator('[data-slot="project-panel"]');
+    await expect(panel).toBeVisible();
+    // files with a path of the OS: an <input type=file> gives them, a drop event carries them
+    await editor.evaluate(() => {
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'file', multiple: true, id: 'm4u-files' });
+      document.body.append(input);
+    });
+    await editor
+      .locator('#m4u-files')
+      .setInputFiles([dropped, join(tmp, 'My bark.JPG'), join(tmp, 'notes.txt')]);
+    await editor.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('#m4u-files')!;
+      const dataTransfer = new DataTransfer();
+      for (const f of input.files!) dataTransfer.items.add(f);
+      const target = document.querySelector('[data-slot="project-panel"]')!;
+      for (const type of ['dragover', 'drop'])
+        target.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }),
+        );
+      input.remove();
+    });
+    await expect(panel.locator('[data-slot="project-op-error"]')).toContainText(
+      'Copied 2 images into textures/; 1 not copied: notes.txt: not an image',
+    );
+    // the one that was there stays as it was
+    expect(readdirSync(join(root, 'textures')).sort()).toEqual([
+      'My-bark.jpg',
+      'wood-2.png',
+      'wood.png',
+    ]);
+    expect(readFileSync(join(root, 'textures', 'wood.png'))).toEqual(own);
+    await panel.locator('[data-item-folder="textures"]').dblclick();
+    const item = panel.locator('[data-file-path="textures/wood-2.png"]');
+    await expect(item).toBeVisible();
+    const shots = process.env['RENDER_RIFF_SHOTS'];
+    if (shots) await panel.screenshot({ path: join(shots, 'M4U-project.png') });
+
+    // chosen for a material: by its Select, and dragged from the panel onto the row
+    await panel.locator('[data-crumb-path=""]').click();
+    await panel.locator('[data-item-folder="materials"]').dblclick();
+    await panel.locator('[data-file-path="materials/paint.material.json"]').click();
+    const texture = editor.getByTestId('material-texture-color');
+    await texture.scrollIntoViewIfNeeded();
+    await chooseOption(editor, 'material-texture-color', 'wood-2.png');
+    const textures = () =>
+      (JSON.parse(readFileSync(material, 'utf8')) as { textures?: unknown }).textures;
+    await expect.poll(textures).toEqual({ color: 'wood-2.png' });
+    await panel.locator('[data-crumb-path=""]').click();
+    await panel.locator('[data-item-folder="textures"]').dblclick();
+    await item.dragTo(editor.getByTestId('material-texture-metallic-field'));
+    await expect.poll(textures).toEqual({ color: 'wood-2.png', metallic: 'wood-2.png' });
   } finally {
     await app.close();
     rmSync(tmp, { recursive: true, force: true });

@@ -113,6 +113,8 @@ export const CHANNELS = {
   texturesGet: 'textures:get',
   texturesSnapshot: 'textures:snapshot',
   texturesRead: 'textures:read',
+  /** M4U: copies files of the OS into `textures/` (editor only). */
+  texturesImport: 'textures:import',
   sceneOpenName: 'scene:open-name',
   sceneRemember: 'scene:remember',
   sceneCreate: 'scene:create',

@@ -708,7 +708,7 @@ function tellChange(self: Materials): void {
     project.join(),
     self.fileRevision,
     ...used.map((e) => `${e.id} ${e.state} ${e.problem ?? ''}`),
-    ...materials.map((m) => m.shaderProblems?.join() ?? ''),
+    ...materials.map((m) => [m.shaderProblems, m.imageProblems].join()),
   ].join('\n');
   if (key === self.told) return;
   self.told = key;
@@ -723,6 +723,7 @@ function infoOf(self: Materials, e: MaterialEntry): MaterialInfo {
     file === undefined
       ? []
       : [...shaderErrors(self, file), ...(self.params.get(file)?.problems ?? [])];
+  const images = imageProblems(self, e, true);
   return {
     id: e.id,
     state: e.state === 'idle' ? 'loading' : e.state,
@@ -731,6 +732,7 @@ function infoOf(self: Materials, e: MaterialEntry): MaterialInfo {
     values: { ...builtin, ...(user ? Object.fromEntries(user) : {}) },
     ...(declaration === undefined ? {} : { declaration }),
     ...(shaderProblems.length > 0 ? { shaderProblems } : {}),
+    ...(images.length > 0 ? { imageProblems: images } : {}),
   };
 }
 

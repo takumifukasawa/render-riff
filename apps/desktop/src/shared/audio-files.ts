@@ -4,6 +4,7 @@
  * them (Project panel, audio picker) and copies files in from the OS (`importFiles`).
  * Plain data + functions.
  */
+import type { FileImportResult } from './file-import';
 
 export const AUDIO_SCHEME = 'rr-audio';
 /** The project folder the audio files live in (relative to the project root). */
@@ -38,13 +39,7 @@ export type AudioSnapshot = {
   truncated: boolean;
 };
 
-export type AudioImportResult =
-  | {
-      ok: true;
-      imported: { from: string; file: string }[];
-      skipped: { from: string; reason: string }[];
-    }
-  | { ok: false; reason: string };
+export type AudioImportResult = FileImportResult;
 
 /** True when `name` ends in one of the audio extensions (case-insensitive). */
 export function hasAudioExtension(name: string): boolean {

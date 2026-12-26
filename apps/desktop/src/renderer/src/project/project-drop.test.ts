@@ -3,7 +3,7 @@ import { defaultScene, POST_PROCESS_ACTOR, type Entity, type Scene } from '@rend
 import { appSceneRegistry } from '../scene/app-registry';
 import {
   DROP_AHEAD,
-  audioImportMessages,
+  importMessages,
   decodeDragPayload,
   dragPayloadOf,
   dropPlan,
@@ -303,24 +303,24 @@ describe('audio (CA2)', () => {
     });
     expect(placePlan(audio)).toMatchObject({ ok: false });
   });
-  it('audioImportMessages says what was copied and what was refused', () => {
+  it('importMessages says what was copied and what was refused', () => {
     expect(
-      audioImportMessages({
+      importMessages({
         ok: true,
         imported: [{ from: '/x/a.wav', file: 'audio/a.wav' }],
         skipped: [],
       }),
     ).toEqual({ status: 'Copied audio/a.wav', error: null });
-    const m = audioImportMessages({
+    const m = importMessages({
       ok: true,
       imported: [],
       skipped: [{ from: '/x/c.txt', reason: 'not an audio file (wav, flac, ogg, mp3, m4a)' }],
     });
     expect(m.status).toBeNull();
     expect(m.error).toBe('not copied: c.txt: not an audio file (wav, flac, ogg, mp3, m4a)');
-    expect(audioImportMessages({ ok: false, reason: 'no files' }).error).toMatch(/no files/);
+    expect(importMessages({ ok: false, reason: 'no files' }).error).toMatch(/no files/);
     expect(
-      audioImportMessages({
+      importMessages({
         ok: true,
         imported: [
           { from: '/x/a.wav', file: 'audio/a.wav' },
@@ -329,5 +329,10 @@ describe('audio (CA2)', () => {
         skipped: [],
       }).status,
     ).toBe('Copied 2 audio files into audio/');
+    const files = ['textures/a.png', 'textures/b.png', 'audio/a.wav'];
+    expect(
+      importMessages({ ok: true, imported: files.map((file) => ({ from: '', file })), skipped: [] })
+        .status,
+    ).toBe('Copied 2 images into textures/, 1 audio file into audio/');
   });
 });

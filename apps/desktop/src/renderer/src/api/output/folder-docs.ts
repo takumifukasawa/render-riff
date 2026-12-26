@@ -23,12 +23,15 @@ import {
   canRedoDoc,
   canUndoDoc,
   createDocHistory,
+  jsonEqual,
+  mapDocHistory,
   redoDoc,
   renameInDocHistory,
   takeoverDoc,
   undoDoc,
   type DocEditError,
   type DocHistory,
+  type DocHistoryMap,
   type DocOp,
 } from '@render-riff/timeline';
 import { createApiError } from '../../../../shared/api/protocol';
@@ -92,6 +95,8 @@ export type FolderDoc<T> = {
   problem: string | null;
   /** The last valid document and its steps (null: never valid in this session). */
   history: DocHistory | null;
+  /** M4U: `history` before the last outside change: that may be a rename (`renameInFolderDocs`). */
+  before?: DocHistory;
   /** The last save's outcome in this session. */
   build: FolderDocBuild | null;
 };
@@ -264,8 +269,10 @@ async function refresh<T>(self: FolderDocs<T>, name: string): Promise<FolderDoc<
   if (r.ok) {
     d.file = r.file;
     d.problem = null;
-    if (d.history) takeoverDoc(d.history, r.file);
-    else d.history = createDocHistory({ doc: r.file });
+    if (d.history) {
+      d.before = copyOf(d.history);
+      takeoverDoc(d.history, r.file);
+    } else d.history = createDocHistory({ doc: r.file });
   } else {
     d.file = null;
     d.problem = r.error;
@@ -273,6 +280,8 @@ async function refresh<T>(self: FolderDocs<T>, name: string): Promise<FolderDoc<
   if (known) tellText(self, name);
   return d;
 }
+
+const copyOf = (h: DocHistory): DocHistory => ({ ...h, undo: [...h.undo], redo: [...h.redo] });
 
 /** A name that can be a file's, else `invalid`. */
 function checkName(self: Any, name: string): void {
@@ -319,6 +328,35 @@ export async function renameFolderDoc<T>(
       return true;
     }),
   );
+}
+
+/**
+ * M4U: something every document may name was renamed, and main wrote the new name into the files: it
+ * is in the undo and redo steps too. The folder watch may have told a file already; that outside
+ * change was the rename, so it is no step, and the redo it dropped is back. False: no steps known.
+ */
+export async function renameInFolderDocs<T>(
+  self: FolderDocs<T>,
+  map: DocHistoryMap,
+): Promise<boolean> {
+  for (const d of self.gone.values()) if (d.history) mapDocHistory(d.history, map);
+  const known = [...self.docs.keys()].map((name) =>
+    serial(self, name, async () => {
+      const d = self.docs.get(name);
+      if (!d?.history) return false;
+      const { history, before } = d;
+      const told =
+        before !== undefined &&
+        history.mergeTakeover &&
+        jsonEqual(map.doc(before.doc), history.doc);
+      if (told) d.history = before;
+      delete d.before;
+      mapDocHistory(d.history, map);
+      await refresh(self, name);
+      return true;
+    }),
+  );
+  return (await Promise.all(known)).includes(true);
 }
 
 /**

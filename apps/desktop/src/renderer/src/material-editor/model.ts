@@ -25,9 +25,10 @@ import {
   type LiveField,
   type MaterialLive,
 } from './live';
+import { readTextureField } from './texture-rows';
 
-/** The field of a row: `number` 0..`max`, `rgb` three 0..1 channels and a swatch, `hdr` hex + intensity. */
-export type RowField = 'number' | 'rgb' | 'hdr' | 'param' | 'undeclared';
+/** The field of a row: `number` 0..`max`, `rgb` three 0..1 channels and a swatch, `uv` two free numbers, `hdr` hex + intensity. */
+export type RowField = 'number' | 'rgb' | 'uv' | 'hdr' | 'param' | 'undeclared';
 
 export type MaterialRow = {
   /** The key in the file's `values`. */
@@ -53,7 +54,14 @@ export const BUILTIN_ROWS: readonly MaterialRow[] = [
     ...{ max: MAX_EMISSIVE_INTENSITY, tip: EMISSIVE_INTENSITY_TIP },
   },
 ];
-const BUILTIN = new Set(BUILTIN_ROWS.map((r) => r.name));
+/** M4U: built in too, shown with the textures. */
+export const UV_SCALE_ROW: MaterialRow = {
+  name: 'uvScale',
+  label: 'UV Scale',
+  field: 'uv',
+  tip: 'How often the textures repeat along u and v (2 = twice, negative = mirrored)',
+};
+const BUILTIN = new Set([...BUILTIN_ROWS, UV_SCALE_ROW].map((r) => r.name));
 
 const SIZES: Readonly<Record<MaterialParamType, number>> = {
   ...{ float: 1, int: 1, bool: 1, vec2: 2, vec3: 3, vec4: 4 },
@@ -79,10 +87,10 @@ export function fileValues(copy: MaterialGetResult): Readonly<Record<string, unk
   return values ?? {};
 }
 
+/** The rows of the values (`UV_SCALE_ROW` stands with the textures). */
 export function materialRows(copy: MaterialGetResult): MaterialRow[] {
   const params = (copy.params ?? []).filter((p) => !BUILTIN.has(p.name));
-  // (`uvScale` is built in too; its row comes with the texture rows, M4U)
-  const known = new Set([...BUILTIN, 'uvScale', ...params.map((p) => p.name)]);
+  const known = new Set([...BUILTIN, ...params.map((p) => p.name)]);
   return [
     ...BUILTIN_ROWS,
     ...params.map((p): MaterialRow => ({
@@ -111,7 +119,8 @@ export const liveFieldNamed = (copy: MaterialGetResult | null, name: string): Li
 // ---- the document ------------------------------------------------------------------------------
 
 const read = (copy: MaterialGetResult, name: string): DocValue | undefined =>
-  (copy.values?.[name] ?? fileValues(copy)[name]) as DocValue | undefined;
+  readTextureField(copy, name) ??
+  ((copy.values?.[name] ?? fileValues(copy)[name]) as DocValue | undefined);
 
 const hasValues = (copy: MaterialGetResult): boolean =>
   (copy.material as { values?: unknown } | undefined)?.values !== undefined;

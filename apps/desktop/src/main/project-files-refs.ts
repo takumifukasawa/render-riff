@@ -24,6 +24,7 @@ import './scene-registry'; // V6R01: the built-in extensions' scene types
 import type { ProjectFileRef, ProjectRefsResult } from '../shared/project-files';
 import { meshMaterialRefs } from '../shared/project-material-refs';
 import { DOC_FOLDERS, docOfParam } from '../shared/project-doc-folders';
+import { texturePath, texturesOfDoc } from '../shared/project-texture-refs';
 import { listDocFiles, readDocFile } from './project-doc-files';
 import { readProjectMidiTargets } from './project-midi';
 import { assertRealInside } from './project-root';
@@ -64,7 +65,7 @@ export function sceneRefsOf(scene: Scene, sceneName: string): ProjectFileRef[] {
 }
 
 /**
- * G5P4: who uses the files of the document folders: the documents their shaders, the MIDI slots the
+ * G5P4: who uses the files of the document folders: the documents their shaders (M4U: and images), the MIDI slots the
  * documents whose params they drive (`scene` ''). The timelines are the editor's to add.
  */
 async function docFolderRefs(root: string, unread: string[]): Promise<ProjectFileRef[]> {
@@ -73,12 +74,12 @@ async function docFolderRefs(root: string, unread: string[]): Promise<ProjectFil
     for (const name of await listDocFiles(root, f)) {
       try {
         const doc = JSON.parse(await readDocFile(root, f, name)) as { shader?: unknown } | null;
+        const by = `${f.what} "${name.slice(0, -f.suffix.length)}"`;
         if (typeof doc?.shader === 'string')
-          out.push({
-            path: `${f.folder}/${doc.shader}`,
-            by: `${f.what} "${name.slice(0, -f.suffix.length)}"`,
-            scene: '',
-          });
+          out.push({ path: `${f.folder}/${doc.shader}`, by, scene: '' });
+        if (f.images)
+          for (const file of texturesOfDoc(doc))
+            out.push({ path: texturePath(file), by, scene: '' });
       } catch (e) {
         unread.push(`${f.folder}/${name} (${e instanceof Error ? e.message : String(e)})`);
       }

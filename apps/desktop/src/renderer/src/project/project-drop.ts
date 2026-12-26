@@ -20,6 +20,7 @@
  */
 import {
   isSdfMapFile,
+  TEXTURES_DIR,
   POST_LUT_PATH_ID,
   POST_PROCESS_ACTOR,
   postFieldPath,
@@ -32,7 +33,8 @@ import {
   type ScenePath,
   type SceneRegistry,
 } from '@render-riff/scene';
-import { isAudioPath, type AudioImportResult } from '../../../shared/audio-files';
+import { AUDIO_DIR, isAudioPath } from '../../../shared/audio-files';
+import type { FileImportResult } from '../../../shared/file-import';
 import { isProjectRelPath, nameProblem } from '../../../shared/project-files';
 import { RECORDINGS_FOLDER, type FileKind, type ProjectItem } from './project-model';
 
@@ -48,6 +50,7 @@ const FILE_KINDS: readonly string[] = [
   'recording',
   'lut',
   'image',
+  'texture',
   'audio',
   'other',
 ];
@@ -144,6 +147,7 @@ const KIND_NAMES: Record<FileKind, string> = {
   recording: 'a recording',
   lut: 'a LUT',
   image: 'an image',
+  texture: 'a texture',
   audio: 'an audio file',
   project: 'the project file',
   other: 'this file',
@@ -313,22 +317,33 @@ export function lutApplyPlan(
   return { ok: true, id: t.id, same: now === path };
 }
 
+/** "2 images into textures/, 3 audio files into audio/". */
+function counts(files: readonly string[]): string {
+  const audio = files.filter((f) => f.startsWith(`${AUDIO_DIR}/`)).length;
+  const n = (count: number, what: string, dir: string) =>
+    count === 0 ? [] : [`${count} ${what}${count === 1 ? '' : 's'} into ${dir}/`];
+  return [
+    ...n(files.length - audio, 'image', TEXTURES_DIR),
+    ...n(audio, 'audio file', AUDIO_DIR),
+  ].join(', ');
+}
+
 /**
  * CA2 (decision 0037 §2.1): what to tell the user after audio files dropped from the OS were
  * copied into `audio/` (`status`: the copies; `error`: what was refused). Pure.
  */
-export function audioImportMessages(r: AudioImportResult): {
+export function importMessages(r: FileImportResult): {
   status: string | null;
   error: string | null;
 } {
-  if (!r.ok) return { status: null, error: `audio import failed: ${r.reason}` };
+  if (!r.ok) return { status: null, error: `import failed: ${r.reason}` };
   const names = r.imported.map((i) => i.file);
   const status =
     names.length === 0
       ? null
       : names.length === 1
         ? `Copied ${names[0]}`
-        : `Copied ${names.length} audio files into audio/`;
+        : `Copied ${counts(names)}`;
   const why = (s: { from: string; reason: string }) =>
     `${s.from.split(/[\\/]/).pop() || s.from}: ${s.reason}`;
   const error =

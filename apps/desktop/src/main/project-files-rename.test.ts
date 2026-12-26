@@ -591,3 +591,47 @@ describe('Rename in materials/ (M2d)', () => {
     ]);
   });
 });
+
+describe('Rename in textures/ (M4U)', () => {
+  const material = (id: string) => join(root, 'materials', `${id}.material.json`);
+  const texturesIn = (id: string) =>
+    (JSON.parse(readFileSync(material(id), 'utf8')) as { textures: unknown }).textures;
+  beforeEach(() => {
+    for (const dir of ['materials', 'textures']) mkdirSync(join(root, dir));
+    writeFileSync(join(root, 'textures', 'wood.png'), 'png');
+    for (const [id, textures] of [
+      ['a', { color: 'wood.png', mask: 'wood.png' }],
+      ['b', { color: 'other.png' }],
+    ] as const)
+      writeFileSync(material(id), JSON.stringify({ version: 1, id, textures }));
+  });
+
+  it('every material that names the image follows; the others are not written', async () => {
+    const before = readFileSync(material('b'), 'utf8');
+    const r = await renameItem(host, 'textures/wood.png', 'oak.png');
+    expect(r).toMatchObject({
+      ok: true,
+      refs: { updated: [{ scene: 'materials/a.material.json', count: 2 }], failed: [] },
+    });
+    expect(texturesIn('a')).toEqual({ color: 'oak.png', mask: 'oak.png' });
+    expect(readFileSync(material('b'), 'utf8')).toBe(before);
+    expect(readdirSync(join(root, 'textures'))).toEqual(['oak.png']);
+  });
+
+  it('refused with nothing renamed: a name a material could not load, the folder', async () => {
+    for (const [from, to] of [
+      ['textures/wood.png', 'my wood.png'],
+      ['textures/wood.png', 'wood.gif'],
+      ['textures', 'images'],
+    ] as const) {
+      const r = await renameItem(host, from, to);
+      expect(r.ok ? '' : r.reason).toContain('materials/a.material.json');
+    }
+    expect(texturesIn('a')).toEqual({ color: 'wood.png', mask: 'wood.png' });
+    expect(readdirSync(join(root, 'textures'))).toEqual(['wood.png']);
+    expect(readdirSync(join(root, 'materials')).sort()).toEqual([
+      'a.material.json',
+      'b.material.json',
+    ]);
+  });
+});

@@ -931,6 +931,23 @@ describe('M4T: textures', () => {
     expect(t.messages('materials/a.material.json')).toEqual([]);
   });
 
+  it('M4U: the editor is told that an image broke, and that it is whole again', async () => {
+    const t = await run(
+      { 'a.material.json': json('a', { textures: { color: 'x.png' } }) },
+      { 'x.png': '4x4' },
+    );
+    const told = () => t.m.told.includes('x.png is not an image');
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(told()).toBe(false);
+    t.kit.put('x.png', 'broken');
+    await t.settle();
+    expect(told()).toBe(true);
+    t.kit.put('x.png', '8x8');
+    await t.settle();
+    expect(told()).toBe(false);
+  });
+
   it('a shader gets the textured variant while a material gives it a built-in texture', async () => {
     const t = await run(
       {

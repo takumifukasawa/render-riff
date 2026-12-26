@@ -114,13 +114,16 @@ function followDocs<T>(
 
 /**
  * The shader of a material in use was applied (saved or not), and `get` answers something else: the
- * declaration is another one, or what is wrong with the shader.
+ * declaration is another one, or what is wrong with the shader. M4U: or what is wrong with an image.
  */
 function followShaders(events: Pick<EngineClient, 'on'>, docs: MaterialDocs): () => void {
   let last = new Map<string, string>();
   return events.on('material.files', ({ materials }: MaterialsReport) => {
     const now = new Map(
-      materials.map((m) => [m.id, JSON.stringify([m.declaration, m.shaderProblems])]),
+      materials.map((m) => [
+        m.id,
+        JSON.stringify([m.declaration, m.shaderProblems, m.imageProblems]),
+      ]),
     );
     const before = last;
     last = now;
