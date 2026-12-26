@@ -1,6 +1,6 @@
 # F4 M4: SDF へのマテリアル、テクスチャ、改名と作成
 
-状態: **進行中（2026-12-26 に再開）**。M4A、M4R、M4S は取り込み済み。M4T を実装中。次は M4U、M4X、M4N。親: [f4-materials.md](f4-materials.md)。前: [f4-m3-materials.md](f4-m3-materials.md)。
+状態: **進行中（2026-12-26 に再開）**。M4A、M4R、M4S、M4T は取り込み済み。M4U と M4X を並列で実装中。次は M4N、最終レビュー。親: [f4-materials.md](f4-materials.md)。前: [f4-m3-materials.md](f4-m3-materials.md)。
 
 ## ユーザーの決定（2026-12-25）
 
@@ -65,7 +65,7 @@
 | M4A | コンパイラ: S3 と S4 の雛形、T2 / T4 / T5 の宣言と生成（mesh と SDF）。型と WASM の口 | - | **済み（2026-12-25）**。まだ画面から使える機能は無い |
 | M4R | R1〜R3 | - | **済み（2026-12-25）** |
 | M4S | SDF: scene の型、record、組の pipeline、描画、timeline / script / live（S1〜S5、S6 の一部） | M4A | **済み（2026-12-26）** |
-| M4T | テクスチャ: 読み込み、GPU の枠、mesh の描画、`color` と宣言したテクスチャ、API（T1〜T7） | M4A | |
+| M4T | テクスチャ: 読み込み、GPU の枠、mesh の描画、`color` と宣言したテクスチャ、API（T1〜T7） | M4A |  **済み（2026-12-26）** |
 | M4U | 画面: SDF の Material の行、texture の行、`textures/` の表示と取り込み、改名（S6、T8） | M4R、M4S、M4T | |
 | M4X | 書き出しと player（S6、T9）、SDF のテクスチャ | M4S、M4T | |
 | M4N | 法線マップ（roughness / metallic の画像は M4A の雛形で反映済み。ホストは M4T） | M4T | |
@@ -94,3 +94,4 @@
 - 2026-12-25: M4R を取り込み。改名の後に undo、live 値、`remote.json` が続く。読めない `remote.json` は書き換えず、結果に理由を出す。壊れた JSON は OS の既定のアプリで開く（Code タブは JSON を扱わないため）。Hierarchy では 1 行しか選べないので、複数の mesh に一度に付ける操作は今は画面から届かない（tech-debt）。
 - 2026-12-25: 週次の利用上限のため、M4S から先は次のセッションに回した（ユーザー）。最終レビューも M4 の残りの後に 1 回で行う。
 - 2026-12-26: M4S を取り込み（25635509）。SDF の Inspector には値の行がもう出る（`+ Track` で選べる値は行を持つ、という既存の検査があるため）。Material の選択は M4U。残したもの: 組のコンパイルはクラッシュの繰り返しを防ぐ印（crash-loop marker）の対象外、スクリプトが最初のマテリアルを付けたときは既定の色を消さない（V6 はエディタと API だけ）。
+- 2026-12-26: M4T を取り込み（e88de592）。e2e は既存の spec に足す（`scripts/e2e-select.test.mjs` の選択数の上限 55 は変えない）。未確認: device lost、解放、512 MB の上限は偽の GPU でだけ確認。4096 px を超える画像の縮小はテストなし。
