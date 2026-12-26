@@ -11,7 +11,8 @@
  * not take stays in the scene; its row says why it is ignored.
  *
  * M2b-3: `MeshMaterialRow` chooses the material: the files of `materials/` the output lists, or
- * Default (the mesh names none). M3c: Edit shows that material in the Inspector.
+ * Default (the mesh names none). M3c: Edit shows that material in the Inspector. M4U: also of an SDF
+ * object, for which naming none is None: it never uses `default`.
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -32,6 +33,7 @@ import { Button, Select, type SelectOption } from '../kit';
 import { freeMaterialName } from '../material-editor/new-material';
 import { cannotEditMaterial } from '../material-editor/open-material';
 import { appSceneRegistry } from '../scene/app-registry';
+import { assignMaterial } from '../scene/assign-material';
 import { useMaterialsReport } from '../scene/editor-materials';
 import { setEntityValue } from '../scene/scene-edits';
 import { selectMaterial } from '../selection/material-selection';
@@ -116,7 +118,7 @@ const LABELS: Readonly<Record<BuiltinRow, string>> = {
 };
 
 /** The marks and the Menu around a material value's field. */
-function MeshValueBox(p: {
+export function MeshValueBox(p: {
   ctx: EntityRowCtx;
   name: string;
   /** Built-in values: their own; a declared param: its name. */
@@ -410,34 +412,44 @@ export function meshRowTip(ctx: EntityRowCtx, rowKey: string): string | undefine
   );
 }
 
-/** The last item of the Material select (no material can have this id). */
+/** Items of the Material select that no material can have as its id. */
 const NEW_MATERIAL = '+new';
+const NO_MATERIAL = '+none';
+
+/** Naming no material: `default.material.json` for a mesh, really none for an SDF object. */
+const UNNAMED = {
+  mesh: { value: DEFAULT_MATERIAL_ID, label: 'Default' },
+  sdf: { value: NO_MATERIAL, label: 'None' },
+} as const;
+const SELECT_TIPS = {
+  mesh: 'The material file of materials/ this mesh is drawn with',
+  sdf: 'The material file of materials/ this SDF object is drawn with. None: its own colour and the surface() of its map file, not the default material',
+} as const;
 
 /**
- * M2b-3: which material file the mesh names (Default: none, `default.material.json` or built-in).
- * M4R: or a new one, made here and given to every selected mesh.
+ * M2b-3: which material file the mesh or SDF object names (Default: none, `default.material.json` or
+ * built-in). M4R: or a new one, made here and given to every selected one.
  */
 export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
   const report = useMaterialsReport();
   /** M4R: the mesh a new material is being named for. */
   const [naming, setNaming] = useState<string | null>(null);
   const row = useRef<HTMLDivElement>(null);
-  const id = materialIdOf('mesh', roleData(ctx));
-  const files = (report?.project ?? []).filter((x) => x !== DEFAULT_MATERIAL_ID);
+  const type = primaryType(ctx.entity) === 'sdf' ? 'sdf' : 'mesh';
+  const unnamed = UNNAMED[type];
+  const id = materialIdOf(type, roleData(ctx)) ?? unnamed.value;
+  const files = (report?.project ?? []).filter((x) => x !== unnamed.value);
   const info = report?.materials.find((m) => m.id === id);
-  const missing = report !== null && id !== DEFAULT_MATERIAL_ID && !files.includes(id);
-  const options: SelectOption[] = [
-    { value: DEFAULT_MATERIAL_ID, label: 'Default' },
-    ...files.map((x) => ({ value: x, label: x })),
-  ];
-  if (id !== DEFAULT_MATERIAL_ID && !files.includes(id))
-    options.push({ value: id, label: missing ? `${id} (missing)` : id });
+  const known = id === unnamed.value || files.includes(id);
+  const missing = report !== null && !known;
+  const options: SelectOption[] = [unnamed, ...files.map((x) => ({ value: x, label: x }))];
+  if (!known) options.push({ value: id, label: missing ? `${id} (missing)` : id });
   options.push({ value: NEW_MATERIAL, label: 'New Material…', separatorBefore: true });
   const problem = missing
     ? `materials/${id}.material.json: ${info?.problem ?? 'no such file: the built-in look is used'}`
     : info?.problem;
   const path = rolePath(ctx, 'material');
-  const noEdit = cannotEditMaterial(report, id);
+  const noEdit = id === NO_MATERIAL ? 'No material is chosen' : cannotEditMaterial(report, id);
   const select = (
     <Select
       testId="inspector-mesh-material"
@@ -445,18 +457,14 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
       options={options}
       value={id}
       invalid={missing || info?.state === 'failed'}
-      tip={problem ?? 'The material file of materials/ this mesh is drawn with'}
+      tip={problem ?? SELECT_TIPS[type]}
       disabled={fieldReadOnly(ctx, path)}
       onChange={(v) => {
         if (v === NEW_MATERIAL) setNaming(ctx.entity.id);
-        else if (v !== id)
-          setEntityValue(
-            ctx.store,
-            ctx.entity.id,
-            path,
-            v === DEFAULT_MATERIAL_ID ? undefined : v,
-            'Set Material',
-          );
+        else if (v === id) return;
+        else if (v === unnamed.value)
+          setEntityValue(ctx.store, ctx.entity.id, path, undefined, 'Set Material');
+        else assignMaterial(ctx.store, [ctx.entity.id], v);
       }}
     />
   );
@@ -477,7 +485,7 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
       {select}
       <Button
         data-testid="inspector-mesh-material-edit"
-        tip={noEdit ?? `Edit materials/${id}.material.json: every mesh that uses it changes`}
+        tip={noEdit ?? `Edit materials/${id}.material.json: everything that uses it changes`}
         disabled={noEdit !== null}
         onClick={() => selectMaterial(getAppSelection(), id)}
       >

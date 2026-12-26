@@ -119,7 +119,13 @@ import {
   type ComponentSectionRegistry,
 } from './entity-sections';
 import type { SectionSpec } from './inspector-model';
-import { MESH_MATERIAL_ROWS, MeshMaterialRow, MeshParamRow, meshRowTip } from './MeshRows';
+import {
+  MESH_MATERIAL_ROWS,
+  MeshMaterialRow,
+  MeshParamRow,
+  meshRowTip,
+  MeshValueBox,
+} from './MeshRows';
 import { meshParamOfRow } from './mesh-values';
 import { registerPostProcessSections } from './PostProcessRows';
 import { PARTICLES_LIVE_ROW, ParticlesEffectRow, ParticlesLiveRows } from './ParticlesRows';
@@ -1156,6 +1162,14 @@ function CameraWarnings({ warnings }: { warnings: readonly string[] }) {
   );
 }
 
+/** The Material select of a mesh and (M4U) of an SDF object. */
+const MATERIAL_ROW = {
+  key: 'mesh-material',
+  label: 'Material',
+  keywords: ['material', 'shader', 'file'],
+  render: (ctx: EntityRowCtx) => <MeshMaterialRow ctx={ctx} />,
+};
+
 let appSections: ComponentSectionRegistry<EntityRowRender> | null = null;
 
 /**
@@ -1169,16 +1183,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
   registerComponentSection(appSections, {
     type: 'mesh',
     title: 'Mesh',
-    rows: [
-      enabledRow('mesh'),
-      {
-        key: 'mesh-material',
-        label: 'Material',
-        keywords: ['material', 'shader', 'file'],
-        render: (ctx) => <MeshMaterialRow ctx={ctx} />,
-      },
-      ...MESH_MATERIAL_ROWS,
-    ],
+    rows: [enabledRow('mesh'), MATERIAL_ROW, ...MESH_MATERIAL_ROWS],
   });
   // T414: the deferred lighting reads light entities (kind, sRGB colour, intensity)
   registerComponentSection(appSections, {
@@ -1326,6 +1331,7 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
           />
         ),
       },
+      MATERIAL_ROW,
       {
         key: 'sdf-color',
         label: 'Colour',
@@ -1339,20 +1345,22 @@ export function getComponentSections(): ComponentSectionRegistry<EntityRowRender
             appSceneRegistry,
           ) as readonly number[];
           return (
-            <div className="rr-row">
-              <VecRow
-                ctx={ctx}
-                base={rolePath(ctx, 'color')}
-                values={color}
-                whole={data['color'] === undefined}
-                names={['r', 'g', 'b']}
-                label="SDF colour"
-                testId="inspector-sdf-color"
-                step={0.005}
-                precision={3}
-              />
-              <span className="rr-swatch" style={{ background: colorCss(color) }} aria-hidden />
-            </div>
+            <MeshValueBox ctx={ctx} name="color" label="Colour">
+              <div className="rr-row">
+                <VecRow
+                  ctx={ctx}
+                  base={rolePath(ctx, 'color')}
+                  values={color}
+                  whole={data['color'] === undefined}
+                  names={['r', 'g', 'b']}
+                  label="SDF colour"
+                  testId="inspector-sdf-color"
+                  step={0.005}
+                  precision={3}
+                />
+                <span className="rr-swatch" style={{ background: colorCss(color) }} aria-hidden />
+              </div>
+            </MeshValueBox>
           );
         },
       },
@@ -1926,7 +1934,9 @@ export function EntityRow(p: {
   // Keep stand before its Menu); outside it they would wrap to a second line
   if (
     takesMaterial(p.section.entity?.actor ?? '') &&
-    (meshParamOfRow(p.rowKey) !== null || MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
+    (meshParamOfRow(p.rowKey) !== null ||
+      p.rowKey === 'sdf-color' ||
+      MESH_MATERIAL_ROWS.some((r) => r.key === p.rowKey))
   )
     return (
       <Row label={p.label} rowKey={p.rowKey} title={meshRowTip(p.ctx, p.rowKey)}>

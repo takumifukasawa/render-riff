@@ -65,7 +65,7 @@ function ShaderRow({ shader, report }: { shader: string; report: MaterialsReport
         tip={
           listed
             ? `Edit ${MATERIALS_DIR}/${shader} in the Code tab`
-            : 'The Code tab lists the shaders of materials a mesh uses: give this one to a mesh first'
+            : 'The Code tab lists the shaders of materials in use: give this one to a mesh or an SDF object first'
         }
         onClick={() => openMaterialShader(shader)}
       >

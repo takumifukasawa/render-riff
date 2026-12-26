@@ -4,7 +4,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { JsonObject, MaterialParam } from '@render-riff/scene';
+import { DEFAULT_SDF_COLOR, type JsonObject, type MaterialParam } from '@render-riff/scene';
 import { roleDataOf, rot, testEntity } from '@render-riff/scene/src/test-builders';
 import { clearLatestEvents, setEngineClient } from '../host/engine-client';
 import type { MaterialInfo, MaterialsReport } from '../host/protocol/material-report';
@@ -84,8 +84,8 @@ afterEach(() => {
 const entity = () => store.doc.scene.entities[0]!;
 const data = () => roleDataOf(entity());
 const section = () =>
-  entitySectionSpecs(entity(), getComponentSections(), appSceneRegistry).find(
-    (x) => x.id === 'entity-a-mesh',
+  entitySectionSpecs(entity(), getComponentSections(), appSceneRegistry).find((x) =>
+    ['entity-a-mesh', 'entity-a-sdf'].includes(x.id),
   )!;
 
 function render() {
@@ -390,6 +390,48 @@ describe('the Material row', () => {
       expect(el('inspector-mesh-material').getAttribute('data-value')).toBe('metal');
       expect(materials()).toEqual(['metal', undefined, undefined]);
       expect(store.doc.undo).toHaveLength(0);
+    });
+  });
+
+  describe('M4U: an SDF object', () => {
+    const openSdf = (d: JsonObject) => {
+      open({}, { project: ['default', 'metal'] });
+      const sdf = testEntity({
+        ...{ id: 's', name: 'Blob', parent: null, role: 'sdf', components: [] },
+        data: { map: 'blob.glsl', size: [1, 1, 1], ...d },
+        transform: { t: [0, 0, 0], r: rot(), s: [1, 1, 1] },
+      });
+      store = createEditorScene('main', { version: 8, entities: [sdf] } as never);
+      render();
+    };
+    it('None is not `default`; the first material takes the default colour off, one undo step', () => {
+      openSdf({ color: [...DEFAULT_SDF_COLOR] });
+      expect(el('inspector-mesh-material').textContent).toContain('None');
+      expect(el('inspector-mesh-material').getAttribute('data-tip')).toContain(
+        'not the default material',
+      );
+      expect((el('inspector-mesh-material-edit') as HTMLButtonElement).disabled).toBe(true);
+      expect(options()).toEqual(['None', 'default', 'metal', 'New Material…']);
+      click('inspector-mesh-material-option-metal');
+      expect(data()).toMatchObject({ material: 'metal' });
+      expect(data()).not.toHaveProperty('color');
+      expect(store.doc.undo).toHaveLength(1);
+      act(() => void undoEditorScene(store));
+      render();
+      expect(data()).toMatchObject({ color: DEFAULT_SDF_COLOR });
+      expect(data()).not.toHaveProperty('material');
+    });
+    it('a colour somebody chose stays, and can be given back to the material', () => {
+      openSdf({ color: [1, 0, 0], material: 'metal' });
+      options();
+      click('inspector-mesh-material-option-default');
+      expect(data()).toMatchObject({ color: [1, 0, 0], material: 'default' });
+      click('inspector-mesh-color-menu');
+      click('mesh-value-revert');
+      expect(data()).not.toHaveProperty('color');
+      options();
+      click('inspector-mesh-material-option-+none');
+      expect(data()).not.toHaveProperty('material');
     });
   });
 
