@@ -10,6 +10,7 @@
  * (not drawn / not run). An unknown feature id is reported, never ignored.
  */
 import {
+  takesMaterial,
   componentTypeDef,
   IPHONE_MODULE,
   type Entity,
@@ -123,8 +124,8 @@ function entityProblems(
       const f = SYSTEM_FEATURE[s];
       if (f !== undefined && !features.includes(f)) features.push(f);
     }
-    // a mesh is core; the material file it names is not (`slot:surface` = the file's GLSL)
-    if (c.type === 'mesh' && c.data['material'] !== undefined) features.push('mesh.material');
+    // a mesh is core; the material file it (or an SDF object) names is not (`slot:surface` = the file's GLSL)
+    if (takesMaterial(c.type) && c.data['material'] !== undefined) features.push('mesh.material');
     for (const f of features) {
       const p = featureProblem(profile, f, element, where);
       if (p) out.push(p);

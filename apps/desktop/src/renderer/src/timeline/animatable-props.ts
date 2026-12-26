@@ -1,12 +1,13 @@
 /**
  * M1c: the props of a component as the timeline editor names them: the registry's props (script
- * components), and the material values of a `mesh`, which its type does not declare as props:
+ * components), and the material values of a `mesh` or an `sdf`, which its type does not declare as props:
  * `color`, `params.<param>`, and (M2b-3) the params its material's shader declares. A curve's
  * `property` is the `key` (dots = nested data keys). Record, the key markers, `+ Track` and the row
  * labels read a prop through here. Pure.
  */
 import {
-  meshMaterialId,
+  materialAnswerOf,
+  takesMaterial,
   type ComponentItem,
   type MaterialParam,
   type PropMeta,
@@ -52,8 +53,9 @@ export function animatableProps(
   item: { type: string; data?: ComponentItem['data'] },
 ): AnimatableProp[] {
   const own = registry.components.get(item.type)?.props?.map(ofMeta) ?? [];
-  if (item.type !== 'mesh') return own;
-  const declared = item.data && registry.materials?.of(meshMaterialId(item.data)).declaration;
+  if (!takesMaterial(item.type)) return own;
+  const { type, data } = item;
+  const declared = data && materialAnswerOf({ type, data }, registry.materials?.of)?.declaration;
   return [...own, ...BUILTIN, ...(declared?.params.map(ofParam) ?? [])];
 }
 

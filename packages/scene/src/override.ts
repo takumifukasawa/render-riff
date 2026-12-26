@@ -43,7 +43,7 @@ import {
 } from './checks';
 import { componentDataProblem, KIND_KEY, type SceneRegistry } from './registry';
 import { ACTOR_GONE } from './validate';
-import { drivenMeshData, writableData } from './mesh-material';
+import { drivenMaterialData, writableData } from './mesh-material';
 import { rotationProblem } from './rotation';
 import { vfxOverrideWriteProblem } from './vfx-instances';
 import type { ComponentItem, Entity, JsonObject, Scene, Transform, Vec3 } from './types';
@@ -159,7 +159,7 @@ function applyEntityPatch(e: Entity, p: EntityPatch, registry: Materials): Entit
 
 function withPatch(item: ComponentItem, patch: JsonObject, registry: Materials): ComponentItem {
   const next = { ...item, data: mergeOverrideData(item.data, patch) };
-  drivenMeshData(next, patch, registry); // F4R
+  drivenMaterialData(next, patch, registry); // F4R
   return next;
 }
 

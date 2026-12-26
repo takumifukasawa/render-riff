@@ -9,6 +9,7 @@ import {
   changingSceneOps,
   sceneOpsShapeProblem,
   isSceneOpError,
+  withMaterialColors,
   type KeepMark,
   type SceneOp,
   type SceneOpOptions,
@@ -162,7 +163,9 @@ export function sceneApply(
   }
   try {
     // AF1: sets that change nothing are left out; nothing left = success without an undo step
-    const changing = changingSceneOps(store.doc.scene, ops, opOptions(store));
+    // M4S: the first material of an SDF object takes a colour that is still the default off
+    const all = withMaterialColors(store.doc.scene, ops);
+    const changing = changingSceneOps(store.doc.scene, all, opOptions(store));
     if (changing.length > 0) applyEditorScene(store, changing, 'scene', label);
   } catch (e) {
     if (!isSceneOpError(e)) throw e;

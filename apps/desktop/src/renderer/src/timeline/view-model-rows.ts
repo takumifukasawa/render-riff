@@ -20,7 +20,13 @@ import {
   type TimelineBindingSource,
   type TimelineTrack,
 } from '@render-riff/timeline';
-import { sceneRegistry, type Entity, type Scene, type SceneRegistry } from '@render-riff/scene';
+import {
+  sceneRegistry,
+  takesMaterial,
+  type Entity,
+  type Scene,
+  type SceneRegistry,
+} from '@render-riff/scene';
 import { animatableProp } from './animatable-props';
 import { keyGlyphs, type KeyGlyph } from './key-glyph';
 
@@ -334,10 +340,10 @@ export function componentPropLabel(
   const hash = address.lastIndexOf('#');
   const type = hash < 0 ? address : address.slice(0, hash);
   const def = registry.components.get(type);
-  // M2b-3: a param of the mesh's material: its name (which material is the entity's matter)
+  // M2b-3: a param of the entity's material: its name (which material is the entity's matter)
   const label =
     animatableProp(registry, { type }, property)?.label ??
-    (type === 'mesh' ? /^params\.([^.]+)$/.exec(property)?.[1] : undefined);
+    (takesMaterial(type) ? /^params\.([^.]+)$/.exec(property)?.[1] : undefined);
   return def && label
     ? `${def.label}${hash < 0 ? '' : ` ${Number(address.slice(hash + 1)) + 1}`} ${label}`
     : `${address} ${property}`;

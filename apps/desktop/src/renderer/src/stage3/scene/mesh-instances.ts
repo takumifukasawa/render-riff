@@ -31,7 +31,7 @@ import {
 import {
   componentEnabled,
   findByPrimary,
-  meshMaterialId,
+  materialIdOf,
   resolveMeshMaterial,
   worldMatrices,
   type DroppedMeshParam,
@@ -140,7 +140,7 @@ function collectLayer(
     if (!componentEnabled(data)) continue; // V604: a Mesh switched off is not drawn
     const w = world.get(entity.id);
     if (!w) continue; // in a parent cycle (refused by validation; never drawn)
-    const id = meshMaterialId(data);
+    const id = materialIdOf('mesh', data);
     const kept = materials ? keptLook(m.looks, m.rebuilds, entity.id, id, data, materials) : null;
     out.push({
       entity,

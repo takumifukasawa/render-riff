@@ -1,6 +1,6 @@
 /**
- * M2d: the material files a scene's meshes use, for the Project panel's Rename and Delete. A mesh
- * names one (`data.material`), or uses `default` without naming it: such a use is `implicit`, so a
+ * M2d: the material files a scene's meshes and SDF objects (M4S) use, for the Project panel's
+ * Rename and Delete. They name one (`data.material`), or a mesh uses `default` without naming it: such a use is `implicit`, so a
  * Rename cannot make it follow and says so first. Pure.
  */
 import {
@@ -8,8 +8,10 @@ import {
   materialFileName,
   materialIdOfFile,
   MATERIALS_DIR,
-  meshesOfMaterial,
-  meshMaterialRefOf,
+  entitiesOfMaterial,
+  materialRefOf,
+  primaryType,
+  type Entity,
   type Scene,
 } from '@render-riff/scene';
 
@@ -22,16 +24,20 @@ export function materialOfPath(path: string): string | null {
   return path.startsWith(prefix) ? materialIdOfFile(path.slice(prefix.length)) : null;
 }
 
+const materialUserLabel = (e: Entity) => (primaryType(e) === 'sdf' ? 'SDF object' : 'mesh');
+
 export type MaterialRef = { path: string; by: string; implicit?: true };
 
-/** The material files the meshes of `scene` use, whether the project has them or not. */
+/** The material files the entities of `scene` use, whether the project has them or not. */
 export function meshMaterialRefs(scene: Pick<Scene, 'entities'>): MaterialRef[] {
   const out: MaterialRef[] = scene.entities.flatMap((e) => {
-    const id = meshMaterialRefOf(e);
-    return id === undefined ? [] : [{ path: materialPath(id), by: `mesh "${e.name}"` }];
+    const id = materialRefOf(e);
+    return id === undefined
+      ? []
+      : [{ path: materialPath(id), by: `${materialUserLabel(e)} "${e.name}"` }];
   });
-  const plain = meshesOfMaterial(scene.entities, DEFAULT_MATERIAL_ID).filter(
-    (e) => meshMaterialRefOf(e) === undefined,
+  const plain = entitiesOfMaterial(scene.entities, DEFAULT_MATERIAL_ID).filter(
+    (e) => materialRefOf(e) === undefined,
   ).length;
   if (plain > 0)
     out.push({

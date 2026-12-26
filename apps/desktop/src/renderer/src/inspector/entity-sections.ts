@@ -41,6 +41,7 @@
  * entity of that type).
  */
 import {
+  takesMaterial,
   roleLabel,
   TIMELINE_DIRECTOR_COMPONENT,
   cameraKindOf,
@@ -350,9 +351,9 @@ export function entitySectionSpecs<R>(
         ...actorDef.rows
           .filter((r) => !r.subs || (sub !== undefined && r.subs.includes(sub)))
           .map((r) => row(r.key, r.label, r.keywords)),
-        // M2b-3: the params the mesh's material declares
-        ...(type === 'mesh'
-          ? meshParamNames(primaryData(entity) ?? {}, registry).map((name) =>
+        // M2b-3: the params the material of the mesh (M4S: or SDF object) declares
+        ...(takesMaterial(type)
+          ? meshParamNames(primaryData(entity) ?? {}, registry, type).map((name) =>
               row(meshParamRowKey(name), name, ['material', 'param']),
             )
           : []),

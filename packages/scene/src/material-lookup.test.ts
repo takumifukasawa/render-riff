@@ -8,7 +8,7 @@ import {
   createSceneRegistry,
   createTimelineLayer,
   createTimelineStack,
-  declaredMeshParam,
+  declaredMaterialParam,
   drivenDataValue,
   effective,
   effectiveEntity,
@@ -130,9 +130,9 @@ describe('unstoredDataValue', () => {
     expect(shownDataValue(light, ['a', 'c'], registry)).toBeUndefined();
   });
 
-  it('declaredMeshParam: the declaration of a param, not of a built-in value', () => {
+  it('declaredMaterialParam: the declaration of a param, not of a built-in value', () => {
     const at = (name: string) =>
-      declaredMeshParam(mesh({ material: 'a' }), ['params', name], registry);
+      declaredMaterialParam(mesh({ material: 'a' }), ['params', name], registry);
     expect(at('tint')).toMatchObject({ type: 'vec3', size: 3 });
     expect(at('roughness')).toBeUndefined();
   });

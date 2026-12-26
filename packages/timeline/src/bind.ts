@@ -25,7 +25,7 @@
  */
 import {
   componentField,
-  declaredMeshParam,
+  declaredMaterialParam,
   overrideFieldOfPath,
   rewriteVfxParamId,
   sceneRegistry,
@@ -397,7 +397,7 @@ function propertyTarget(
   // M1c: a mesh's colour / emissive has 3 channels also when the entity stores none
   const authored = shownDataValue(item, keys, cx.registry);
   // M2b-3: a flag has no value between two keys (a number is refused by the material)
-  if (declaredMeshParam(item, keys, cx.registry)?.type === 'bool' && isNumberCurve(c.keys)) {
+  if (declaredMaterialParam(item, keys, cx.registry)?.type === 'bool' && isNumberCurve(c.keys)) {
     cx.warnings.push(
       `${where}: ${cc.component}.${cc.property} is a bool param, which a number curve cannot drive; this curve is skipped`,
     );
