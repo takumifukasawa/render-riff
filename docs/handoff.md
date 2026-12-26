@@ -31,7 +31,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 - **アプリのアイコンを組み込み済み（2026-12-25、ユーザーが高架橋案の 50% を採用）**: 元は `apps/desktop/resources/icon/render-riff.svg`。直したら `npm run gen:icons` で macOS / Windows / iOS / Web player の画像を作り直す。`npm run dev` の Dock は Electron のアイコンのまま。
 - **ユーザーが決めること（直していない）**: 切り替えをキャンセルしても Play が止まる（H9）、エディタを閉じた macOS の File メニューが効かない（H10）、マウスで選ぶ Edit > Undo がシーンに効かない（H11）、フォルダ一覧で行を選んで Open すると親フォルダが開く（H3 の残り）、Timeline が動かす値の Keep（S6）、動かした親の下へドロップすると位置が飛ぶ。どれも tech-debt の 2026-12-25 の項目。
 - **決めて実装したこと（変えられる）**: 複製した範囲の中への参照は複製先を指す（SC1）。Apply した VFX モジュールは保存か外部の変更まで使い続ける（VS1）。macOS 以外は、エディタを閉じて見えるウィンドウが無くなったら終了する（SH1、Windows では未確認）。適用できない undo は捨てて Console に出す（DA2）。値の変わらない `set` は undo に入れない（AF1）。
-- **`harness check --full` は 634136de で pass=24 fail=1**（2026-12-26、M4 の全部を含む）。落ちたのは `design-ref.spec` だけで、Inspector に足した UV Scale の行による意図した差。基準画像を更新して単独で通過（178a9c6d）。その後は文書しか変えていない。
+- **`harness check --full` は baa6b538 で pass=25 fail=0**（2026-12-26、M4 の全部と、メニューがパネルの境目でクリックを取れない不具合の修正を含む）。その後は文書しか変えていない。
 - **2026-12-25 の作業（push 前レビューの修正と見た目）は `stage4` に取り込み、push 済み**: RQ1（改名・削除と保存）、VR1（ダブルクリックで effect の値に戻す）、PL1（player の post）、SV1（シーンファイルの外部変更の確認）、RD1（描画の後始末）、MS1（終了・再読み込み・閉じる前の確認ほか）、UD1（ヘッダー 32 px、行間 2 px、タブ 22 px）、FP1（full pass の設定を Post Process Volume に保存）。内容は CHANGELOG の [Unreleased]、直さなかった指摘は tech-debt の 2026-12-25 の項目。
 - **ユーザーの目視待ち**: macOS のウィンドウのボタンが 32 px のヘッダーの中央に見えるか（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。シーンファイルを外で変えたときの帯（Reload / Keep mine）と、保存していないシェーダーがあるときの終了の確認の見え方。
 - **push の前に履歴を 2026-12-25 に書き換えた**（公開しない情報を 2 つの文書から除くため、ユーザー了承）。docs の hash は新しいものに直した。それより前の会話やレポートにある hash は、`.harness/state/private/map.txt`（git 管理外）で引く。元の先頭は手元だけの ref `refs/backup/stage4-before-redact` にあり、push しない。

@@ -102,3 +102,4 @@
 - 2026-12-26: M4F1（1d03275e）、M4F2（6a0d8088）、M4F3（1d23e855）を取り込み。残る制限: スクリプトが実行中に初めて指定したマテリアルが、使用中の GLSL を共有していて画像を持つと、Web player に shader missing の行が出ることがある。
 - 2026-12-26: T6 の計測。テクスチャの無いシーン（mesh 48、SDF 12、1080p、このマシン）を M4 の前（350862be）と今（46c49f0c）で 9 回ずつ交互に計った。submit から GPU 完了までの中央値の中央値は 3.4 ms と 3.3 ms（各回は 2.8〜4.9 と 2.7〜4.9）。mesh の pass は両方 0.025〜0.029 ms、SDF の pass は両方 0.020〜0.025 ms。増加は見られない。ただし回ごとのばらつきが約 2 ms あるので、これより小さい差は判定できない。計測の spec は commit していない。
 - 2026-12-26: `harness check --full` は 634136de で pass=24 fail=1。落ちたのは `design-ref.spec` だけで、M4F3 で足した UV Scale の行による意図した差だった。mesh と SDF の基準画像 2 枚を目で確かめて更新し（178a9c6d）、`design-ref.spec` は単独で 7 passed。製品のコードはその後変えていない。
+- 2026-12-26: 続く検査で `project-files.spec` が 1 回落ち、M4 より前からある不具合（dockview の sash がメニューより手前にある）と分かったので直した（baa6b538）。`harness check --full` は baa6b538 で pass=25 fail=0。
