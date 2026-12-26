@@ -7,6 +7,7 @@
  */
 import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
+import { shaderVariantOf } from '../../../shared/shader-variant';
 import type { TextureFilesApi } from '../../../shared/texture-files';
 import {
   cleanSessionValues,
@@ -63,6 +64,7 @@ import {
   vfxModuleFunctionId,
   sdfMapFileOf,
   sdfMapFunctionId,
+  materialFunctionId,
   materialShaderFileOf,
 } from '../functions/function-table';
 import type { Engine } from '../engine/engine';
@@ -114,6 +116,23 @@ import {
 import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
 import { isOldVariant } from './material-images';
+import {
+  createMergedDiagnostics,
+  repeatDiagnosticsOf,
+  setDiagnosticsOf,
+} from './merged-diagnostics';
+import {
+  createSdfPairs,
+  disposeSdfPairs,
+  frameSdfPairs,
+  functionsOfSdfPairs,
+  pendingSdfPairs,
+  sdfPairErrors,
+  statsSdfPairs,
+  usesSdfPair,
+  type SdfPairs,
+  type SdfPairsStats,
+} from './sdf-material-pairs';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
@@ -481,6 +500,8 @@ export interface EngineService {
   sceneTab(): SceneTabOutputStats;
   /** T416: the SDF map files' slots (test hooks). */
   sdfMaps(): SdfMapsStats | null;
+  /** M4S: the pipelines of (SDF map file, material GLSL file). */
+  sdfPairs(): SdfPairsStats | null;
   /** M2b: the material files and their pipelines (null without the compiler API). Tests only. */
   materials(): MaterialsStats | null;
   /** M2d: the same materials themselves (the `material.*` API tells them what it saved). */
@@ -653,12 +674,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
 
   // T416: one slot per SDF map file the scene references (function ids `sdf.<name>`); files are
   // found on scene changes and auto-loaded once the start restore is done (host/sdf-maps.ts)
+  // M4S: a file's own diagnostics and those of its compiles in SDF pairs are one list per function
+  const fileDiagnostics = createMergedDiagnostics(emitDiagnostics);
   const slotDeps: FileSlotsDeps | null = compile
     ? {
         device: () => deviceRenderHost(d.host),
         acquire: () => acquireDeviceRenderHost(d.host),
         compile,
-        onDiagnostics: emitDiagnostics,
+        onDiagnostics: (id, list) => setDiagnosticsOf(fileDiagnostics, '', id, list),
         sketch: d.sketch,
         ready: () => restored,
         // R411 (review 4b F3): a source the crash-loop breaker skipped is not auto-loaded from
@@ -708,7 +731,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         ...slotDeps,
         onReleased: (id) => {
           forgetSource(id);
-          emitDiagnostics(id, []);
+          setDiagnosticsOf(fileDiagnostics, '', id, []);
         },
       })
     : null;
@@ -733,8 +756,35 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         },
         params: d.host.post,
         onParamsGone: forgetParams,
+        pairs: {
+          errors: (shader) => (sdfPairs ? sdfPairErrors(sdfPairs, shader) : []),
+          pending: (shader) => sdfPairs !== null && pendingSdfPairs(sdfPairs, shader).length > 0,
+        },
       })
     : null;
+  // M4S: an SDF object whose material has a GLSL file: one pipeline per (map file, GLSL file),
+  // built of the texts the two run now (host/sdf-material-pairs.ts)
+  const sdfPairs: SdfPairs | null =
+    slotDeps && sdfMaps && materials
+      ? createSdfPairs({
+          device: slotDeps.device,
+          acquire: slotDeps.acquire,
+          compile: slotDeps.compile,
+          mapText: (map, device) =>
+            pipelineSdfMaps(sdfMaps, map, device)
+              ? ctx.applied.get(sdfMapFunctionId(map))
+              : undefined,
+          shaderText: (shader, device) =>
+            materials.source.pipeline(shader, device)
+              ? ctx.applied.get(materialFunctionId(shader))
+              : undefined,
+          onDiagnostics: (source, id, list) => {
+            setDiagnosticsOf(fileDiagnostics, source, id, list);
+            materials.dirty = true; // the report has the errors of the GLSL files
+          },
+          onReleased: (id) => forgetCompiles(compileRecord, (t) => t.fragmentId === id),
+        })
+      : null;
   const unwatchMaterials = materials && watchMaterials(materials);
   // M2b-3: timelines and script writes ask the same materials as the mesh pass
   if (materials) appSceneRegistry.materials = materials.source;
@@ -771,6 +821,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       }
       scanMaterials();
       frameMaterials(materials);
+      if (sdfPairs) frameSdfPairs(sdfPairs, scripts.view(ctx.sceneMirror), materials.source);
     },
   });
 
@@ -1068,6 +1119,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     if (!apply) throw new Error(`unknown function ${id}`);
     ctx.userApplied.add(id);
     const o = await apply(text);
+    setTimeout(() => repeatDiagnosticsOf(fileDiagnostics, id)); // after the answer
     if (o?.status === 'applied') {
       ctx.applied.set(id, text);
       // the fix is live: passes disabled by a throw get another try (R401)
@@ -1134,7 +1186,9 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       compileRecord,
       (t) =>
         inUse((slots) => compiledFileOf(slots, t)) &&
-        !(materials && isOldVariant(materials, t.fragmentId)),
+        !(materials && isOldVariant(materials, t.fragmentId)) &&
+        (shaderVariantOf(t.fragmentId).pair === null ||
+          (sdfPairs !== null && usesSdfPair(sdfPairs, t.fragmentId))),
     );
     const sketch = d.sketch;
     const notApplied = sketch
@@ -1170,6 +1224,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ...(materials ? pendingMaterials(materials, usedMaterials()) : []).map(
         (file) => `material file ${file}`,
       ),
+      ...(sdfPairs ? pendingSdfPairs(sdfPairs) : []).map((pair) => `SDF map ${pair}`),
       ...(postPasses ? pendingPostPasses(postPasses) : []).map((file) => `post file ${file}`),
       ...(ctx.runtime?.pendingShaders() ?? []),
     ],
@@ -1186,9 +1241,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       ...vfxDocsModuleFiles(getVfxDocs()).map(vfxModuleFunctionId),
       ...(effectLaneIds(FREE_PARTICLES_EFFECT_ID).length > 0 ? [FREE_PARTICLES_FUNCTION_ID] : []),
     ];
-    const sdfMaps = sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).map(
-      sdfMapFunctionId,
-    );
+    const sdfMaps = [
+      ...sdfMapFiles([ctx.sceneMirror.scene, ctx.sceneMirror.runtime]).map(sdfMapFunctionId),
+      ...(sdfPairs ? functionsOfSdfPairs(sdfPairs) : []),
+    ];
     const shaders = materials ? materialFunctionsOf(materials, usedMaterials()) : [];
     const post = new Map(
       (postPasses ? statsPostPasses(postPasses).passes : []).flatMap((p) =>
@@ -1469,6 +1525,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
         materials: materials?.source,
         // T416: the applied map(p) pipeline of each SDF map file
         sdfPipeline: (file, dev) => (sdfMaps ? pipelineSdfMaps(sdfMaps, file, dev) : null),
+        sdfPairs: sdfPairs?.source,
         // R416: the `particles.reset` MIDI target resolves in the view's registry too
         particlesReset: particlesReset.set,
         // C403: `scene.restart` too
@@ -2019,6 +2076,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
       unwatchMaterials?.();
       if (appSceneRegistry.materials === materials?.source) appSceneRegistry.materials = null;
       if (materials) disposeMaterials(materials);
+      if (sdfPairs) disposeSdfPairs(sdfPairs);
       unwatchPost?.();
       if (postPasses) disposePostPasses(postPasses);
       setFreeEffectRebuilder(null);
@@ -2062,6 +2120,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
     sceneViewState: () =>
       !sceneTab.open || !sceneTab.surface ? 'tabClosed' : ctx.runtime ? 'open' : 'stage3Closed',
     sdfMaps: () => (sdfMaps ? statsSdfMaps(sdfMaps) : null),
+    sdfPairs: () => (sdfPairs ? statsSdfPairs(sdfPairs) : null),
     materials: () => (materials ? statsMaterials(materials) : null),
     materialsHandle: () => materials,
     postPasses: () => (postPasses ? statsPostPasses(postPasses) : null),

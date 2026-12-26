@@ -27,6 +27,8 @@ export type MeshMaterialValues = {
 };
 /** Colour of a mesh that has none of its own (sRGB-authored, light grey). */
 export declare const DEFAULT_CUBE_COLOR: Rgb;
+/** T416: colour of an SDF object with neither a colour of its own nor a material. */
+export declare const DEFAULT_SDF_COLOR: Rgb;
 /** The built-in material (the same numbers as the `surface()` template's defaults). */
 export declare const BUILTIN_MESH_MATERIAL: Readonly<MeshMaterialValues>;
 export declare const MAX_EMISSIVE_INTENSITY = 10;
@@ -84,10 +86,21 @@ export type MaterialLookup = {
 type Materials = Pick<SceneRegistry, 'materials'>;
 type Item = Pick<ComponentItem, 'type' | 'data'>;
 /**
- * M2b-3: the declared param the data field `keys` (`['params', '<param>']`) of a mesh is a value
- * of; undefined for a built-in value, another component, or while the declaration is not known.
+ * The material a mesh or SDF component is drawn with, as `of` answers it (undefined: another
+ * component). An SDF object without one is drawn with the built-in values in its own colour.
  */
-export declare function declaredMeshParam(
+export declare function materialAnswerOf<T extends MaterialAnswer>(
+  item: {
+    readonly type: string;
+    readonly data: object;
+  },
+  of: ((id: string) => T) | undefined,
+): T | MaterialAnswer | undefined;
+/**
+ * M2b-3: the declared param the data field `keys` (`['params', '<param>']`) of a mesh or an
+ * SDF object is a value of; undefined for a built-in value, another component, or while the declaration is not known.
+ */
+export declare function declaredMaterialParam(
   item: Item,
   keys: readonly string[],
   registry?: Materials,
@@ -95,7 +108,7 @@ export declare function declaredMeshParam(
 /**
  * M1c: the value the data field `keys` (`['color']`, `['params', '<param>']`) of a component has
  * when the entity stores none: its material's (M2b-3: file value over declared default), for a
- * `mesh`; undefined for any other component or an unknown param. The timeline composes over it and
+ * `mesh` or an `sdf`; undefined for any other component or an unknown param. The timeline composes over it and
  * the editor shows it. Read it, do not write it.
  */
 export declare function unstoredDataValue(
@@ -105,7 +118,7 @@ export declare function unstoredDataValue(
 ): MaterialParamValue | undefined;
 /**
  * F4R: the value the data field `keys` of a component shows without a timeline: the one in its data,
- * else `unstoredDataValue`. A mesh may still store a value for a material it had before: one that
+ * else `unstoredDataValue`. An entity may still store a value for a material it had before: one that
  * its material does not take now is not drawn, so it is no base or shape for a curve either.
  */
 export declare function shownDataValue(
@@ -115,7 +128,7 @@ export declare function shownDataValue(
 ): unknown;
 /**
  * F4R: what a value a timeline or a script writes to the data field `keys` becomes: every number in
- * the range the mesh's material takes there now, each channel by itself (`int`: the nearest whole
+ * the range the entity's material takes there now, each channel by itself (`int`: the nearest whole
  * one). A stored value out of range is refused (the mesh shows the material's own), which in a
  * moving value would be a jump. Anything else is `value` itself: a bad shape, NaN, another field.
  */
@@ -126,16 +139,16 @@ export declare function drivenDataValue(
   registry?: Materials,
 ): unknown;
 /**
- * F4R: the data of `item` with the script values `patch` merged in: those of a mesh's material in
+ * F4R: the data of `item` with the script values `patch` merged in: those of its material in
  * range (`drivenDataValue`). `item.data` and its `params` are the merge's own copies: changed here.
  */
-export declare function drivenMeshData(
+export declare function drivenMaterialData(
   item: Item,
   patch: JsonObject,
   registry?: Materials,
 ): JsonObject;
 /**
- * M1c: the data a script write to `item` is checked against. A `mesh` has the built-in values of its
+ * M1c: the data a script write to `item` is checked against. A `mesh` or `sdf` has the built-in values of its
  * material here, stored or not, so those have a shape and an absent `params` is an empty group.
  * F4R: a param of the material's shader has none here: its declaration may change while a script
  * writes it, and a refused write ends the script. The renderer drops a value that does not fit and
@@ -143,6 +156,6 @@ export declare function drivenMeshData(
  * or a patch.
  */
 export declare function writableData(item: Item): JsonObject;
-/** Why `d[key]` (the `params` of a `mesh` component) is malformed (shape only), or null. */
+/** Why `d[key]` (the `params` of a component with a material) is malformed (shape only), or null. */
 export declare function meshParamsProblem(d: Record<string, unknown>, key?: string): string | null;
 export {};

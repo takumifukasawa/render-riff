@@ -4,7 +4,12 @@
  * the page's document store (page.ts); the file and its history are the output window's.
  */
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { MATERIALS_DIR, MAX_MATERIAL_FILES, meshesOfMaterial } from '@render-riff/scene';
+import {
+  MATERIALS_DIR,
+  MAX_MATERIAL_FILES,
+  entitiesOfMaterial,
+  primaryType,
+} from '@render-riff/scene';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import { materialPath } from '../../../shared/project-material-refs';
 import { subscribeDocEdit, type DocEditState } from '../doc-edit/store';
@@ -70,7 +75,12 @@ function ShaderRow({ shader, report }: { shader: string; report: MaterialsReport
   );
 }
 
-const meshCountText = (n: number): string => (n === 1 ? '1 mesh' : `${n} meshes`);
+const countText = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+const usersText = (users: number, sdfs: number): string =>
+  [
+    ...(sdfs === 0 || users > sdfs ? [countText(users - sdfs, 'mesh', 'meshes')] : []),
+    ...(sdfs === 0 ? [] : [countText(sdfs, 'SDF object', 'SDF objects')]),
+  ].join(', ');
 
 /** What there is instead of values. */
 function Status({ st }: { st: DocEditState<MaterialGetResult> }) {
@@ -129,8 +139,9 @@ export function MaterialView(p: {
   id: string;
   store: MaterialEditStore;
   live: MaterialLive;
-  /** Meshes of the open scene that use it. */
+  /** Meshes and SDF objects of the open scene that use it, and how many of them are SDF objects. */
   users: number;
+  sdfUsers?: number;
   report: MaterialsReport | null;
 }) {
   const { id, store, live } = p;
@@ -165,9 +176,9 @@ export function MaterialView(p: {
         <Row
           label="Used by"
           rowKey="material-users"
-          title="Meshes of the open scene drawn with it. An edit changes all of them."
+          title="Objects of the open scene drawn with it. An edit changes all of them."
         >
-          <Readout testId="material-users">{meshCountText(p.users)}</Readout>
+          <Readout testId="material-users">{usersText(p.users, p.sdfUsers ?? 0)}</Readout>
         </Row>
         <Row label="Driven by timeline" rowKey="material-driven">
           <Readout
@@ -206,16 +217,14 @@ export function MaterialView(p: {
 export function MaterialInspector({ id }: { id: string }) {
   const scene = useEditorScene();
   const report = useMaterialsReport();
-  const users = useMemo(
-    () => meshesOfMaterial(scene?.scene.entities ?? [], id).length,
-    [scene, id],
-  );
+  const users = useMemo(() => entitiesOfMaterial(scene?.scene.entities ?? [], id), [scene, id]);
   return (
     <MaterialView
       id={id}
       store={pageMaterialEdit()}
       live={pageMaterialLive()}
-      users={users}
+      users={users.length}
+      sdfUsers={users.filter((e) => primaryType(e) === 'sdf').length}
       report={report}
     />
   );

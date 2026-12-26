@@ -16,9 +16,10 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  primaryType,
   DEFAULT_MATERIAL_ID,
   MAX_EMISSIVE_INTENSITY,
-  meshMaterialId,
+  materialIdOf,
   meshParamProblem,
   nearestParamNumber,
   resolveMeshMaterial,
@@ -73,8 +74,9 @@ const savedData = (ctx: EntityRowCtx): JsonObject => {
   return roleData(entity ? { ...ctx, entity } : ctx);
 };
 
-/** The material of the mesh the row shows. */
-const materialOf = (ctx: EntityRowCtx) => materialOfMesh(roleData(ctx), appSceneRegistry);
+/** The material of the mesh or SDF object the row shows. */
+const materialOf = (ctx: EntityRowCtx) =>
+  materialOfMesh(roleData(ctx), appSceneRegistry, primaryType(ctx.entity));
 
 function valuesOf(ctx: EntityRowCtx): MeshMaterialValues {
   const m = materialOf(ctx);
@@ -420,7 +422,7 @@ export function MeshMaterialRow({ ctx }: { ctx: EntityRowCtx }) {
   /** M4R: the mesh a new material is being named for. */
   const [naming, setNaming] = useState<string | null>(null);
   const row = useRef<HTMLDivElement>(null);
-  const id = meshMaterialId(roleData(ctx));
+  const id = materialIdOf('mesh', roleData(ctx));
   const files = (report?.project ?? []).filter((x) => x !== DEFAULT_MATERIAL_ID);
   const info = report?.materials.find((m) => m.id === id);
   const missing = report !== null && id !== DEFAULT_MATERIAL_ID && !files.includes(id);

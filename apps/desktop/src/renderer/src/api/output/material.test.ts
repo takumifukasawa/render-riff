@@ -201,6 +201,19 @@ Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r; return s; }
     expect(t.project()).toEqual(['default', 'late']);
   });
 
+  it('M4S: SDF objects that name it are listed apart; one without a material uses none', async () => {
+    const sdf = (id: string, data: Record<string, unknown> = {}): Entity =>
+      testEntity({ id, name: id, role: 'sdf', data: { map: 'm.glsl', size: [1, 1, 1], ...data } });
+    const t = setup({}, [mesh('a', 'gold'), sdf('s', { material: 'gold' }), sdf('plain')]);
+    await t.call('create', { name: 'gold' });
+    await t.call('create', { name: 'default' });
+    expect(await t.call('get', { name: 'gold' })).toMatchObject({
+      ...{ meshCount: 1, sdfCount: 1 },
+      ...{ meshes: [{ id: 'a' }], sdfs: [{ id: 's', name: 's' }] },
+    });
+    expect(await t.call('get', { name: 'default' })).toMatchObject({ meshCount: 0, sdfCount: 0 });
+  });
+
   it('nothing is written for a bad name, shader or value, a taken name, a full folder', async () => {
     const t = setup({ 'a.material.json': file('a') });
     const message = async (p: Record<string, unknown>) =>

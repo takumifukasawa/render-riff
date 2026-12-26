@@ -41,13 +41,12 @@ import {
   TIMELINE_DIRECTOR_PROPS,
   timelineDirectorProblem,
 } from './timeline-director';
-import { meshMaterialRefProblem } from './material-ref';
+import { materialRefProblem } from './material-ref';
 import { meshParamsProblem } from './mesh-material';
 import { DEFAULT_SDF_MAP_FILE, isSdfMapFile, type JsonObject } from './types';
 import { vfxOverridesProblem } from './vfx-instances';
 
-/** T416: a new SDF object's colour (sRGB-authored) and proxy half extents. */
-export const DEFAULT_SDF_COLOR: [number, number, number] = [0.85, 0.55, 0.3];
+/** T416: a new SDF object's proxy half extents. */
 export const DEFAULT_SDF_SIZE: [number, number, number] = [0.5, 0.5, 0.5];
 /** R412: a new point light's irradiance scale (inverse square: about 1.25 at 2 m) and height. */
 export const DEFAULT_POINT_LIGHT_INTENSITY = 5;
@@ -117,6 +116,10 @@ const targetProblem = (c: JsonObject): string | null =>
 
 const RESOLUTIONS: ReadonlySet<unknown> = new Set(['720p', '1080p', '4K', 'native']);
 
+/** What a mesh and an SDF object store about their look: each key is optional. */
+const materialUserProblem = (d: JsonObject): string | null =>
+  (d['color'] === undefined ? null : color3(d)) ?? materialRefProblem(d) ?? meshParamsProblem(d);
+
 /** Registers the core types and presets into `r`. */
 export function registerCoreTypes(r: SceneRegistry): void {
   registerComponentType(r, {
@@ -134,10 +137,7 @@ export function registerCoreTypes(r: SceneRegistry): void {
     ],
     // M1b: no stored colour or params = the material's values (mesh-material.ts)
     defaultData: () => ({}),
-    validate: (d) =>
-      (d['color'] === undefined ? null : color3(d)) ??
-      meshMaterialRefProblem(d) ??
-      meshParamsProblem(d),
+    validate: materialUserProblem,
   });
   registerComponentType(r, {
     primary: true,
@@ -147,17 +147,18 @@ export function registerCoreTypes(r: SceneRegistry): void {
     feature: 'sdf',
     icon: 'sdf',
     owner: 'core',
+    // M4S: as a mesh, no stored colour or params = the material's values, or without a material
+    // the built-in ones in `DEFAULT_SDF_COLOR`
     defaultData: () => ({
       map: DEFAULT_SDF_MAP_FILE,
       size: [...DEFAULT_SDF_SIZE],
-      color: [...DEFAULT_SDF_COLOR],
     }),
     validate: (d) => {
       if (!isSdfMapFile(d['map'])) return 'map must be a <name>.glsl file name';
       const size = d['size'];
       if (!finiteTuple(size, 3) || !(size as number[]).every((x) => x > 0))
         return 'size must be 3 positive numbers';
-      return color3(d) ?? enabledProblem(d);
+      return materialUserProblem(d) ?? enabledProblem(d);
     },
   });
   registerComponentType(r, {

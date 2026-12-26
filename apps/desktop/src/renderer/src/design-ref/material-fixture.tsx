@@ -26,6 +26,7 @@ const MATERIAL: MaterialGetResult = {
   status: 'ok',
   state: 'ready',
   meshCount: 2,
+  sdfCount: 0,
   material: {
     version: 1,
     id: 'wash',
@@ -39,6 +40,7 @@ const MATERIAL: MaterialGetResult = {
     { name: 'tint', type: 'vec3', default: [1, 1, 1], min: 0, max: 1, doc: 'Albedo.', ui: 'color' },
   ],
   meshes: [],
+  sdfs: [],
   revision: 1,
   canUndo: false,
   canRedo: false,

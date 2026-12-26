@@ -17,7 +17,7 @@
  *   already has a curve for (U4); a new curve gets only that key (U6); values per 0029 D2.
  * Nothing re-resolves mid-gesture: `recordOps` reads only the target and the start document.
  */
-import type { Entity, SceneRegistry, ScenePath } from '@render-riff/scene';
+import { takesMaterial, type Entity, type SceneRegistry, type ScenePath } from '@render-riff/scene';
 import {
   bindClipEase,
   bindEasings,
@@ -80,7 +80,7 @@ const isChannel = (v: unknown, channels: number): v is number =>
 
 /**
  * The recordable field a scene path writes (`['transform', 't'|'r'|'s', i?]` or
- * `['components', <component id>, 'data', <prop>, i?]`; a mesh: also `'params', <param>`), else why it is not recordable.
+ * `['components', <component id>, 'data', <prop>, i?]`; a mesh or an SDF object: also `'params', <param>`), else why it is not recordable.
  */
 export function recordableField(
   entity: Entity,
@@ -102,8 +102,9 @@ export function recordableField(
     return { problem: `${path.join('.')} is not a recordable field` };
   const found = componentAddresses(entity).find((c) => c.item.id === path[1]);
   if (!found) return { problem: `no component ${String(path[1])} on "${entity.name}"` };
-  // M1c: a mesh's material values are the one nested group that records (`data.params.<param>`)
-  const nested = found.item.type === 'mesh' && path[3] === 'params' && typeof path[4] === 'string';
+  // M1c: the material values of a mesh / SDF object are the one nested group that records (`data.params.<param>`)
+  const nested =
+    takesMaterial(found.item.type) && path[3] === 'params' && typeof path[4] === 'string';
   const keys = nested ? [path[3], path[4] as string] : [path[3]];
   const key = keys.join('.');
   const meta = animatableProp(registry, found.item, key);

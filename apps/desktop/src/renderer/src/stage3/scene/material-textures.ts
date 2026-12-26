@@ -47,21 +47,6 @@ export function textureSetOf(images: readonly (TextureImage | null)[]): Material
 export const drawsTextures = (set: MaterialTextureSet | null): boolean =>
   set !== null && (set.mask & APPLIED_MASK) !== 0;
 
-/**
- * The texture fields of the material record at `at`: `emissive.w` = the mask, `rm.zw` = `uvScale`. The
- * shader takes a 0 there for "not set" (1), so a 0 is written as a number next to it.
- */
-export function writeTextureFields(
-  out: Float32Array,
-  at: number,
-  uvScale: readonly number[],
-  set: MaterialTextureSet | null,
-): void {
-  out[at + 7] = set?.mask ?? 0;
-  out[at + 10] = uvScale[0]! || 1e-6;
-  out[at + 11] = uvScale[1]! || 1e-6;
-}
-
 type Shared = {
   layout: GPUBindGroupLayout;
   sampler: GPUSampler;

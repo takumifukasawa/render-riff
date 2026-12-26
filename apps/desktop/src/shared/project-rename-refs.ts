@@ -23,7 +23,7 @@ import {
   SDF_MAP_SKETCH,
   isMaterialShaderFile,
   isSdfMapFile,
-  meshMaterialRefOf,
+  materialRefOf,
   postFieldPath,
   postFieldRaw,
   primaryData,
@@ -222,9 +222,10 @@ export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
     if (type === 'sdf' && typeof data['map'] === 'string') {
       const from = `${SDF_MAP_SKETCH}/${data['map']}`;
       const to = renamedPath(from, item);
-      if (to === null) continue;
-      const map = sdfMapOfPath(to);
-      if (map === null)
+      const map = to === null ? null : sdfMapOfPath(to);
+      if (to === null) {
+        // (its material may still move)
+      } else if (map === null)
         note(
           `SDF object "${e.name}" uses ${from}: it would become ${to}, but an SDF map must be ` +
             `${SDF_MAP_SKETCH}/<letters, digits, _ or ->.glsl`,
@@ -241,22 +242,23 @@ export function renameRefChanges(scene: Scene, item: RenamedItem): RefChanges {
           newValue: map,
         });
     }
-    const material = meshMaterialRefOf(e);
+    const material = materialRefOf(e);
     if (material !== undefined) {
+      const kind = type === 'sdf' ? 'SDF object' : 'Mesh';
       const from = materialPath(material);
       const to = renamedPath(from, item);
       if (to === null) continue;
       const id = materialOfPath(to);
       if (id === null)
         note(
-          `Mesh "${e.name}" uses ${from}: it would become ${to}, but a material must be ` +
+          `${kind} "${e.name}" uses ${from}: it would become ${to}, but a material must be ` +
             `${MATERIALS_DIR}/<letters, digits, _ or ->.material.json`,
         );
       else
         changes.push({
           id: e.id,
           name: e.name,
-          kind: 'Mesh',
+          kind,
           path: primaryDataPath(e, 'material'),
           from,
           to,

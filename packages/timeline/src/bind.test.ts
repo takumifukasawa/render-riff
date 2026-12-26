@@ -181,6 +181,25 @@ describe('bindTimeline (0028 §4, A0-4)', () => {
     expect(bad.warnings[0]).toContain('has 3 channels, channel 3 is out of range');
   });
 
+  it('M4S: the material values of an SDF object, with a material or without', () => {
+    for (const more of [{}, { material: 'gold' }]) {
+      const data = { map: 'm.glsl', size: [1, 1, 1], ...more };
+      const s = scene(ent('e1', 'Ball', [{ id: 'S', type: 'sdf', data }]));
+      const curves = ['color', 'params.roughness'].map((property) => ({
+        ...{ component: 'sdf', property, keys: [lin(0, 1)] },
+        ...(property === 'color' ? { channel: 1 } : {}),
+      }));
+      const clips = [{ id: 'c1', start: 0, duration: 24_000, curves }];
+      const track = { id: 'tr1', kind: 'property', binding: 'Ball', clips } as TimelineTrack;
+      const b = bindTimeline(asset([track]), s);
+      expect(b.warnings).toEqual([]);
+      expect(b.fields.map((f) => [f.field, f.size])).toEqual([
+        ['components.S.data.color', 3],
+        ['components.S.data.params.roughness', 1],
+      ]);
+    }
+  });
+
   it('M2b-3: a declared param has the channels of its type; a number curve on a bool is skipped', () => {
     const param = (name: string, type: 'vec2' | 'bool', size: number) => ({
       ...{ name, type, size, default: [0, 0].slice(0, size), offset: 0 },

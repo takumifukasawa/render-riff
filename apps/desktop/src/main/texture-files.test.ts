@@ -74,9 +74,10 @@ describe('readTextureFile', () => {
   it('waits for a file that is being written', async () => {
     put('a.png');
     writeFileSync(at('a.png'), 'one');
-    const reading = read('a.png');
+    // (a rest far longer than the gaps, so a busy machine does not make a gap look like one)
+    const reading = readTextureFile(root, 'a.png', 600);
     for (let i = 0; i < 4; i++) {
-      await new Promise((r) => setTimeout(r, SETTLE / 2));
+      await new Promise((r) => setTimeout(r, 20));
       appendFileSync(at('a.png'), '+');
     }
     expect(new TextDecoder().decode((await reading).data)).toBe('one++++');
@@ -114,12 +115,14 @@ describe('the watch of textures/', () => {
     put('a.png');
     const t = start();
     await lookAtTextures(watching!);
+    // the clock stands: however slow the machine is, the file has not rested
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     for (let i = 0; i < 8; i++) {
       appendFileSync(at('a.png'), '+');
-      await new Promise((r) => setTimeout(r, SETTLE / 3));
       await lookAtTextures(watching!);
     }
     expect(t.files()).toEqual(['a.png 1']);
+    clock.mockRestore();
     await vi.waitFor(() => expect(t.files()).toEqual(['a.png 9']), 5000);
     expect(t.told).toHaveLength(2);
   });

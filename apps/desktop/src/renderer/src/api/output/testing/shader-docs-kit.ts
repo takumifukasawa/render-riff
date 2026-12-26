@@ -18,6 +18,9 @@ export const fakeDevice = () =>
     createSampler: () => ({}),
     createTexture: () => ({ createView: () => ({}) }),
     createRenderPipelineAsync: async () => ({}),
+    createBuffer: () => ({}),
+    createBindGroup: () => ({}),
+    queue: { writeTexture: () => {}, writeBuffer: () => {} },
   }) as unknown as GPUDevice;
 
 /** The GPU constants the pipelines read (`vi.stubGlobal` each). */

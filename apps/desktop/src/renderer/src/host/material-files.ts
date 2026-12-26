@@ -239,6 +239,11 @@ export type MaterialsDeps = FileSlotsDeps & {
   images?: Pick<TextureStoreDeps, 'decode' | 'upload'>;
   /** What the editor is told (`material.files`), when any of it changed. */
   onChange?: (now: MaterialsReport) => void;
+  /** M4S: the compiles of a GLSL file together with the SDF map files (sdf-material-pairs.ts). */
+  pairs?: {
+    readonly errors: (shader: string) => readonly EditorDiagnostic[];
+    readonly pending: (shader: string) => boolean;
+  };
 };
 
 export function createMaterials(d: MaterialsDeps): Materials {

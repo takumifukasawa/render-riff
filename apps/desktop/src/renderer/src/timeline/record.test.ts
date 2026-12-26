@@ -162,6 +162,23 @@ describe('recordable fields (U8 a, D3, D11)', () => {
       expect(mesh(...p)).toHaveProperty('problem');
   });
 
+  it('M4S: the same of an SDF object, with a material or without', () => {
+    for (const more of [{}, { material: 'gold' }]) {
+      const data = { map: 'm.glsl', size: [1, 1, 1], ...more };
+      const e = entity('s', 'Ball', [{ id: 's1', type: 'sdf', data }]);
+      const at = (...path: (string | number)[]) =>
+        recordableField(e, registry, ['components', 's1', 'data', ...path]);
+      expect(at('params', 'metallic')).toEqual({
+        base: { component: 'sdf', property: 'params.metallic' },
+        channels: 0,
+        prop: 'metallic',
+      });
+      expect(at('color')).toMatchObject({ channels: 3, prop: 'color' });
+      for (const p of [['params', 'nope'], ['material'], ['map']])
+        expect(at(...p)).toHaveProperty('problem');
+    }
+  });
+
   it('refuses enabled, non-numbers, nested props, unknown components and other paths', () => {
     for (const p of [
       ['components', 'a', 'data', 'enabled'],

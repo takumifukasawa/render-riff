@@ -307,6 +307,7 @@
         "apps/desktop/src/{main,shared}/texture-*.ts",
         "apps/desktop/src/preload/textures.ts",
         "apps/desktop/src/renderer/src/stage3/scene/{material-textures,mesh-fragment-wgsl}.ts",
+        "apps/desktop/src/renderer/src/host/{sdf-material-pairs,sdf-pair-errors,merged-diagnostics}.ts",
         "apps/desktop/src/shared/{project-doc-folders,project-material-refs}.ts",
         "apps/desktop/src/renderer/src/{material-editor,doc-edit}/**",
         "apps/desktop/src/renderer/src/selection/material-selection.ts",
@@ -317,7 +318,8 @@
         "material-files.spec.ts",
         "material-api.spec.ts",
         "material-params.spec.ts",
-        "materials.spec.ts"
+        "materials.spec.ts",
+        "sdf-material.spec.ts"
       ]
     },
     {
@@ -352,8 +354,8 @@
       "perf": true,
       "paths": [
         "packages/render-graph/src/standard/{lighting,lights,ambient,brdf,sdf,shadow,shadow-fit}.ts",
-        "apps/desktop/src/renderer/src/stage3/scene/{lighting-params,scene-lights,sdf-objects,sdf-params,shadow-params}.ts",
-        "apps/desktop/src/renderer/src/host/{sdf-maps,file-slots,material-files}.ts",
+        "apps/desktop/src/renderer/src/stage3/scene/{lighting-params,scene-lights,sdf-objects,sdf-pair-source,sdf-params,material-record,material-looks,shadow-params}.ts",
+        "apps/desktop/src/renderer/src/host/{sdf-maps,sdf-material-pairs,file-slots,material-files}.ts",
         "apps/desktop/src/main/folder-watch.ts",
         "apps/desktop/src/renderer/src/host/gbuffer-probe.ts"
       ],
@@ -363,6 +365,7 @@
         "materials.spec.ts",
         "shadow.spec.ts",
         "sdf.spec.ts",
+        "sdf-material.spec.ts",
         "scene-refused.spec.ts",
         "scene-render.spec.ts",
         "viewmodes.spec.ts",
