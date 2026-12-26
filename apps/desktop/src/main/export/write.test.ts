@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defaultScene, serializeSceneFile } from '@render-riff/scene';
 import type { TimelineAsset } from '@render-riff/timeline';
 import { EXPORT_MANIFEST_FILE, type ExportJson } from '../../shared/export/manifest';
 import type { ExportWindowInfo } from '../../shared/export/report';
 import { mainSceneRegistry } from '../scene-registry';
+import { nodeExportFs } from './node-fs';
 import {
   audioDecodeLines,
   copyVerified,
@@ -942,5 +946,142 @@ describe('F6-R2: final-review fixes', () => {
     expect(s.log).toEqual([]);
     s.data.set(`${OUT}/photo.jpg`, 'mine');
     expect((await exportWebPlayer(s.deps, info(), OUT)).problems.folder).toMatch(/not empty/);
+  });
+});
+
+/** `m` as a file system that ignores case and keeps the spelling a name was made with (macOS, Windows). */
+function ignoreCase(m: ReturnType<typeof memFs>): ExportFs {
+  /** `path` as it is spelled on the disk, as far as it exists. */
+  const real = (path: string): string => {
+    let at = '';
+    for (const name of path.split('/').slice(1)) {
+      const want = `${at}/${name}`.toLowerCase();
+      const hit = [...m.data.keys()].find((p) => `${p}/`.toLowerCase().startsWith(`${want}/`));
+      at = hit ? hit.slice(0, want.length) : `${at}/${name}`;
+    }
+    return at;
+  };
+  const { fs } = m;
+  return {
+    listFiles: (dir, project) => fs.listFiles(real(dir), project),
+    readText: (p) => fs.readText(real(p)),
+    readBytes: (p) => fs.readBytes(real(p)),
+    info: (p) => fs.info(real(p)),
+    writeFile: (p, text) => fs.writeFile(real(p), text),
+    writeBytes: (p, bytes) => fs.writeBytes(real(p), bytes),
+    isLink: (p) => fs.isLink(real(p)),
+    copyFile: (from, to) => fs.copyFile(real(from), real(to)),
+    mkdir: (p) => fs.mkdir(real(p)),
+    // onto another file: its name stays; onto itself: the new spelling
+    rename: (from, to) =>
+      fs.rename(
+        real(from),
+        real(from) === real(to) ? join(real(dirname(to)), to.slice(dirname(to).length)) : real(to),
+      ),
+    unlink: (p) => fs.unlink(real(p)),
+    rmdir: (p) => fs.rmdir(real(p)),
+  };
+}
+
+describe('M4F1: names that differ in case only', () => {
+  /** An export with the player files `from`, then one with `to` in their place. */
+  const twice = async (from: string[], to: string[], caseless: boolean) => {
+    const s = setup();
+    const deps = caseless ? { ...s.deps, fs: ignoreCase(s) } : s.deps;
+    for (const p of from) s.data.set(`${PLAYER}/${p}`, 'old');
+    expect((await exportWebPlayer(deps, info(), OUT)).written).not.toBeNull();
+    for (const p of from) s.data.delete(`${PLAYER}/${p}`);
+    for (const p of to) s.data.set(`${PLAYER}/${p}`, 'new');
+    const again = () => exportWebPlayer(deps, info(), OUT);
+    return { ...s, again };
+  };
+  const listed = (s: ReturnType<typeof memFs>) =>
+    [...manifestOf(s).files.map((f) => f.path), EXPORT_MANIFEST_FILE].sort();
+
+  for (const caseless of [true, false]) {
+    const on = caseless ? 'a file system that ignores case' : 'a case-sensitive file system';
+    it(`a renamed file is there under its new name only: ${on}`, async () => {
+      const s = await twice(['img/wood.png'], ['img/Wood.png'], caseless);
+      const r = await s.again();
+      expect(r.ok).toBe(true);
+      expect(s.tree(`${OUT}/img`)).toEqual(['Wood.png']);
+      expect(s.data.get(`${OUT}/img/Wood.png`)).toBe('new');
+      expect(s.tree(OUT)).toEqual(listed(s));
+    });
+
+    it(`so is one in a renamed folder; old files of that folder go: ${on}`, async () => {
+      const s = await twice(
+        ['Img/a/wood.png', 'Img/a/gone.png'],
+        ['img/A/wood.png', 'img/A/more.png'],
+        caseless,
+      );
+      s.data.set(`${OUT}/Img/mine.txt`, 'of the user');
+      expect((await s.again()).ok).toBe(true);
+      expect(s.tree(`${OUT}/img/A`)).toEqual(['more.png', 'wood.png']);
+      expect(s.data.get(`${OUT}/img/A/wood.png`)).toBe('new');
+      const mine = `${caseless ? 'img' : 'Img'}/mine.txt`;
+      expect(s.data.get(`${OUT}/${mine}`)).toBe('of the user');
+      expect(s.tree(OUT)).toEqual([...listed(s), mine].sort());
+    });
+  }
+
+  it('stopped before the end: every file is still there, and the next export puts it right', async () => {
+    const s = await twice(['img/wood.png'], ['img/Wood.png'], true);
+    s.failRenameOn('/index.html');
+    await expect(s.again()).rejects.toThrow(/EBUSY/);
+    expect(s.tree(`${OUT}/img`)).toHaveLength(1);
+    s.failRenameOn(null);
+    expect((await s.again()).ok).toBe(true);
+    expect(s.tree(OUT)).toEqual(listed(s));
+  });
+
+  it('the name on the disk cannot be changed: the file stays, and the report says so', async () => {
+    const s = await twice(['img/wood.png'], ['img/Wood.png'], true);
+    s.failRenameOn('/img/Wood.png');
+    const r = await s.again();
+    expect(r.written).not.toBeNull();
+    expect(s.data.get(`${OUT}/img/wood.png`)).toBe('new');
+    expect(r.warnings.join('\n')).toMatch(/img\/Wood\.png is named img\/wood\.png/);
+  });
+
+  it("a file of the user's that a new one would replace refuses the folder, only where case is ignored", async () => {
+    for (const caseless of [true, false]) {
+      const s = await twice(['a.txt'], ['b.txt'], caseless);
+      s.data.set(`${OUT}/B.txt`, 'of the user');
+      const r = await s.again();
+      expect(r.problems.folder).toBe(
+        caseless ? 'the folder has B.txt, which the previous export did not write' : null,
+      );
+      expect(s.data.get(`${OUT}/B.txt`)).toBe('of the user');
+    }
+  });
+
+  it('on the disk of this machine', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'rr-m4f1-'));
+    try {
+      for (const [path, text] of Object.entries(projectFiles())) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), text);
+      }
+      const deps: ExportDeps = {
+        ...setup().deps,
+        ...{ fs: nodeExportFs, projectDir: join(root, PROJECT) },
+        ...{ userDataDir: join(root, USER_DATA), playerDir: join(root, PLAYER) },
+      };
+      const out = join(root, 'out');
+      mkdirSync(join(root, PLAYER, 'Img'));
+      writeFileSync(join(root, PLAYER, 'Img/wood.png'), 'old');
+      await exportWebPlayer(deps, info(), out);
+      expect(readdirSync(join(out, 'Img'))).toEqual(['wood.png']);
+      rmSync(join(root, PLAYER, 'Img'), { recursive: true });
+      mkdirSync(join(root, PLAYER, 'img'));
+      writeFileSync(join(root, PLAYER, 'img/Wood.png'), 'new');
+      expect((await exportWebPlayer(deps, info(), out)).ok).toBe(true);
+      expect(readdirSync(out)).toContain('img');
+      expect(readdirSync(join(out, 'img'))).toEqual(['Wood.png']);
+      expect(existsSync(join(out, '.rr-export.tmp'))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
