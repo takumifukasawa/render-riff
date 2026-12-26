@@ -274,22 +274,32 @@ export function renameInDocHistory(h: DocHistory, key: string, from: string, to:
     (doc as Record<string, unknown>)[key] === from
       ? { ...doc, [key]: to }
       : doc;
-  const inOps = (ops: readonly DocOp[]): DocOp[] =>
-    ops.map((op) => {
+  mapDocHistory(h, {
+    doc: inDoc,
+    op: (op) => {
       if (!('value' in op)) return op;
       if (op.path.length === 0) return { ...op, value: inDoc(op.value) };
       const own = op.path.length === 1 && op.path[0] === key && op.value === from;
       return own ? { ...op, value: to } : op;
-    });
+    },
+  });
+}
+
+/** One change made to the document and, the same way, to every op of its steps. */
+export type DocHistoryMap = { doc: <T>(doc: T) => T; op: (op: DocOp) => DocOp };
+
+/** M4U: `map` on the document, its undo and redo steps and an open transaction. No step is added. */
+export function mapDocHistory(h: DocHistory, map: DocHistoryMap): void {
+  const inOps = (ops: readonly DocOp[]): DocOp[] => ops.map(map.op);
   const inStep = (s: DocStep): DocStep => makeStep(s.label, s.kind, inOps(s.ops), inOps(s.inverse));
-  h.doc = inDoc(h.doc);
+  h.doc = map.doc(h.doc);
   h.undo = h.undo.map(inStep);
   h.redo = h.redo.map(inStep);
   h.bytes = [...h.undo, ...h.redo].reduce((n, s) => n + s.bytes, 0);
   if (h.tx)
     h.tx = {
       ...h.tx,
-      start: inDoc(h.tx.start),
+      start: map.doc(h.tx.start),
       ops: inOps(h.tx.ops),
       inverse: inOps(h.tx.inverse),
     };

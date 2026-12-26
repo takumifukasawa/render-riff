@@ -118,7 +118,9 @@ describe('who uses the files of post/ (G5P4)', () => {
 describe('who uses the files of materials/ (M2d)', () => {
   it('the materials of a shader and the meshes of a material, per scene', async () => {
     mkdirSync(join(root, 'materials'));
-    const doc = JSON.stringify({ version: 1, id: 'a', shader: 'tint.glsl' });
+    // M4U: and the images it names, each once
+    const textures = { color: 'wood.png', mask: 'wood.png' };
+    const doc = JSON.stringify({ version: 1, id: 'a', shader: 'tint.glsl', textures });
     writeFileSync(join(root, 'materials', 'a.material.json'), doc);
     const mesh = (name: string, data: Record<string, unknown>) =>
       testEntity({ id: name, name, role: 'mesh', sub: 'cube', data });
@@ -133,6 +135,7 @@ describe('who uses the files of materials/ (M2d)', () => {
         implicit: true,
       },
       { path: 'materials/tint.glsl', by: 'material "a"', scene: '' },
+      { path: 'textures/wood.png', by: 'material "a"', scene: '' },
     ]);
     expect(incomplete).toBeNull();
   });

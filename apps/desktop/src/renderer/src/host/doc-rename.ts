@@ -2,12 +2,18 @@
  * M4R: OUTPUT window: a material or post file was renamed in the Project panel (`doc.rename`). What
  * this window alone knows of it goes on under the new name: the undo steps of the document
  * (api/output/folder-docs.ts) and the live values that are not the file's. The file itself, its
- * `id`, the MIDI slots and remote.json are main's (main/project-files.ts). Plain function.
+ * `id`, the MIDI slots and remote.json are main's (main/project-files.ts). M4U: an image of `textures/`:
+ * the undo steps of the materials name it by its new name. Plain function.
  */
 import { postIdOfFile, POST_DIR } from '@render-riff/features';
 import { materialIdOfFile, MATERIALS_DIR } from '@render-riff/scene';
 import type { RenamedItem } from '../../../shared/project-rename-refs';
-import { renameFolderDoc, type FolderDocs } from '../api/output/folder-docs';
+import {
+  renamedTexture,
+  renameTextureInDoc,
+  renameTextureInOp,
+} from '../../../shared/project-texture-refs';
+import { renameFolderDoc, renameInFolderDocs, type FolderDocs } from '../api/output/folder-docs';
 import type { MaterialDocs } from '../api/output/material';
 import type { PostDocs } from '../api/output/post';
 import type { Materials } from './material-files';
@@ -28,8 +34,19 @@ const idIn = (folder: string, idOf: (file: string) => string | null, path: strin
 /** `steps`: the document had undo steps or was read before, and keeps them. */
 export async function renameProjectDoc(
   t: DocRenameTargets,
-  { from, to }: RenamedItem,
+  item: RenamedItem,
 ): Promise<{ steps: boolean }> {
+  const { from, to } = item;
+  const image = renamedTexture(item);
+  if (image) {
+    const steps =
+      t.material !== null &&
+      (await renameInFolderDocs(t.material, {
+        doc: (d) => renameTextureInDoc(d, image),
+        op: (op) => renameTextureInOp(op, image),
+      }));
+    return { steps };
+  }
   const follow = async <T>(
     folder: string,
     idOf: (file: string) => string | null,

@@ -327,6 +327,47 @@ describe('doc.call / doc.changed (M3b)', () => {
     },
   );
 
+  it.each(['before', 'after'] as const)(
+    'M4U: an image renamed, told %s the folder watch: undo and redo of the material name the new one',
+    async (when) => {
+      const t = setup({ 'a.material.json': file('a'), 'b.material.json': file('b') });
+      const run = (method: string, params: unknown) =>
+        t.drawing(() => runDocCall({ material: t.docs, post: null }, 'material', method, params));
+      const edit = (label: string, path: string[], value: unknown) =>
+        run('apply', { name: 'a', ops: [setOp(path, value)], label });
+      await run('get', { name: 'b' });
+      await edit('color', ['textures'], { color: 'old.png' });
+      await edit('other', ['textures', 'color'], 'other.png');
+      await edit('both', ['textures'], { color: 'old.png', roughness: 'old.png' });
+      await edit('rough', ['values'], { roughness: 0.2 });
+      await run('undo', { name: 'a' });
+      const text = file('a', { textures: { color: 'new.png', roughness: 'new.png' } });
+      const rename = () =>
+        renameProjectDoc(
+          { material: t.docs, post: null, materials: () => t.m, passes: () => null },
+          { from: 'textures/old.png', to: 'textures/new.png' },
+        );
+      if (when === 'before') t.disk.set('a.material.json', text);
+      else {
+        t.outside('a.material.json', text);
+        await t.settled();
+      }
+      expect(await rename()).toEqual({ steps: true });
+      const got = (await materialGet(t.docs, { name: 'a' })) as unknown;
+      expect(got).toMatchObject({ canUndo: true, undoLabel: 'both', redoLabel: 'rough' });
+      const now = () =>
+        (JSON.parse(t.disk.get('a.material.json')!) as { textures?: unknown }).textures;
+      await run('undo', { name: 'a' });
+      expect(now()).toEqual({ color: 'other.png' });
+      await run('undo', { name: 'a' });
+      expect(now()).toEqual({ color: 'new.png' });
+      for (let i = 0; i < 3; i++) await run('redo', { name: 'a' });
+      expect(now()).toEqual({ color: 'new.png', roughness: 'new.png' });
+      expect(await materialGet(t.docs, { name: 'a' })).toMatchObject({ canRedo: false });
+      expect(await materialGet(t.docs, { name: 'b' })).toMatchObject({ canUndo: false });
+    },
+  );
+
   it('the edit store on the port: drag, save, undo, an outside edit', async () => {
     const t = setup({ 'a.material.json': file('a', { values: { roughness: 0.5 } }) }, 'a');
     const none = () => {};
