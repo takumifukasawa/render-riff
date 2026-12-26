@@ -24,6 +24,7 @@ import type { SceneOp } from '@render-riff/scene';
 import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import { launchApiApp } from './api-client';
 import { checkMaterialTextures } from './material-textures-check';
+import { checkNormalMaps } from './normal-maps-check';
 import { expect, launchApp, test } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, chooseOption, openInspector, toLayout } from './ui';
@@ -601,4 +602,9 @@ test('M2c: an edited scene.surface file is the default material after the open; 
 test('M4T: images on meshes: orientation, uvScale, mips, GLSL, a new file, a broken one, the limit', async () => {
   test.setTimeout(300_000);
   await checkMaterialTextures();
+});
+
+test('M4N: normal maps on meshes: every side, mirrored and uneven ones, a flat map, lit', async () => {
+  test.setTimeout(300_000);
+  await checkNormalMaps('mesh');
 });
