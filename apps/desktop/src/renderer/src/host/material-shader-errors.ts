@@ -6,14 +6,14 @@
 import { MATERIALS_DIR } from '@render-riff/scene';
 import type { Materials } from './material-files';
 
-/** What is wrong with GLSL file `file`: it could not be read, or its diagnostics. */
+/** What is wrong with GLSL file `file`: it could not be read, or its diagnostics (M4S: with SDF maps too). */
 export function shaderErrors(self: Materials, file: string): string[] {
   const path = `${MATERIALS_DIR}/${file}`;
   const shown = self.params.get(file)?.shown ?? [];
   const unread = shown.length > 0 ? undefined : self.slots.loadErrors.get(file);
   return [
     ...(unread === undefined ? [] : [`${path}: ${unread}`]),
-    ...shown.map(
+    ...[...shown, ...(self.d.pairs?.errors(file) ?? [])].map(
       (x) => `${path}${x.position ? `:${x.position.line}:${x.position.col}` : ''}: ${x.message}`,
     ),
   ];

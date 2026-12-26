@@ -22,6 +22,10 @@
  * surface in front of the box entry discards before / during the march: that is the early-out.
  * The hardware depth test (`less`) against the written frag depth resolves the rest.
  *
+ * M4S: an object whose material has a GLSL file is drawn with the pipeline of the two files together
+ * (template `fragmentSdfMaterial`, `SdfPassOptions.shaded`). `surface()` does not move the hit, so
+ * every depth-only draw (shadow, selection mask) stays with the map file's own pipeline.
+ *
  * Shadows: the same fragment module in a depth-only pipeline (`SDF shadow`), drawn by the host's
  * shadow provider through `drawShadowSdfPass` with the light's Camera block; the depth copy is a
  * 1x1 far texture there (no early-out).
@@ -97,6 +101,8 @@ export { DEFAULT_SDF, type SdfSettings };
 export interface SdfObjectInput {
   /** Pipeline key (the map file the entity references). */
   map: string;
+  /** M4S: the GLSL file of its material (null / absent = none): `SdfPassOptions.shaded`. */
+  shader?: string | null;
   /** Object -> world, column-major. */
   model: Mat4Like;
   /** Proxy box half extents (object units, > 0). */
@@ -473,6 +479,13 @@ export async function buildSdfPipeline(
   return g;
 }
 
+/** M4S: the G-buffer pipeline of a map file shaded by a material file (no depth-only twin). */
+export const buildSdfMaterialPipeline = (
+  device: GPUDevice,
+  fragment: GPUShaderModule,
+): Promise<GPURenderPipeline> =>
+  device.createRenderPipelineAsync(sdfPipelineDescriptor(device, fragment, 'sdf material', false));
+
 export function sdfShadowPipeline(gbuffer: GPURenderPipeline): GPURenderPipeline | null {
   return shadowOf.get(gbuffer) ?? null;
 }
@@ -485,6 +498,11 @@ export interface SdfPassOptions<V> {
   objects: () => readonly SdfObjectInput[];
   /** The applied pipeline of a map on `device` (null = not compiled yet: not drawn). */
   pipeline: (map: string, device: GPUDevice) => GPURenderPipeline | null;
+  /**
+   * M4S: the G-buffer pipeline of `map` shaded by the material file `shader` (null = none yet: the
+   * map's own pipeline draws with the material's values).
+   */
+  shaded?: (map: string, shader: string, device: GPUDevice) => GPURenderPipeline | null;
   /** The view's Camera block (null = skip the view). */
   camera: (ctx: PassContext<V>) => GPUBuffer | null;
   settings?: () => SdfSettings;
@@ -524,8 +542,10 @@ export type SdfPass<V = unknown> = GraphPass<V> & {
   readonly frameData: Float32Array<ArrayBuffer>;
   data: Float32Array<ArrayBuffer>;
   materialData: Float32Array<ArrayBuffer>;
-  /** Per drawn record: its pipeline (index = record = instance index). */
+  /** Per drawn record: its G-buffer pipeline (index = record = instance index). */
   draws: GPURenderPipeline[];
+  /** Per drawn record: its depth-only pipeline, always the map file's (shadow, selection mask). */
+  depths: (GPURenderPipeline | null)[];
   /** Per drawn record: the input it was packed from (same index as `draws`). */
   inputs: SdfObjectInput[];
   readonly camBinds: Map<GPUBuffer, GPUBindGroup>;
@@ -556,6 +576,7 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
     data: new Float32Array(SDF_OBJECT_FLOATS * 4),
     materialData: new Float32Array(SDF_MATERIAL_FLOATS * 4),
     draws: [],
+    depths: [],
     inputs: [],
     camBinds: new Map(),
     objectBinds: new Map(),
@@ -593,6 +614,7 @@ export function prepareFrameSdfPass<V>(
   const s = self.o.settings?.() ?? DEFAULT_SDF;
   self.settingsNow = s;
   self.draws = [];
+  self.depths = [];
   self.inputs = [];
   self.stats.drawn = 0;
   self.stats.skipped = 0;
@@ -610,7 +632,9 @@ export function prepareFrameSdfPass<V>(
       continue;
     }
     packSdfMaterial(self.materialData, self.draws.length * SDF_MATERIAL_FLOATS, obj);
-    self.draws.push(p);
+    const shaded = obj.shader == null ? null : self.o.shaded?.(obj.map, obj.shader, device);
+    self.draws.push(shaded ?? p);
+    self.depths.push(sdfShadowPipeline(p));
     self.inputs.push(obj);
     maps.add(obj.map);
   }
@@ -773,7 +797,7 @@ export function drawShadowSdfPass<V>(
   rp.setVertexBuffer(0, sdfShared(device).cube);
   let drew = false;
   for (let i = 0; i < n; i++) {
-    const p = sdfShadowPipeline(self.draws[i]!);
+    const p = self.depths[i];
     if (!p) continue;
     rp.setPipeline(p);
     rp.draw(SDF_PROXY_VERTEX_COUNT, 1, 0, i);
@@ -804,7 +828,7 @@ export function drawDepthSdfPass<V>(
   let drawn = 0;
   for (let i = 0; i < n; i++) {
     if (!pick(self.inputs[i]!)) continue;
-    const p = sdfShadowPipeline(self.draws[i]!);
+    const p = self.depths[i];
     if (!p) continue;
     if (drawn === 0) {
       rp.setBindGroup(SDF_CAMERA_GROUP, camBind(self, device, camera));
@@ -833,6 +857,7 @@ export function destroySdfPass<V>(self: SdfPass<V>): void {
   self.frameBind = null;
   self.capacity = 0;
   self.draws = [];
+  self.depths = [];
   self.inputs = [];
   self.camBinds.clear();
   self.objectBinds.clear();

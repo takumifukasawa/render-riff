@@ -173,6 +173,7 @@ import type { MeshMaterialSource } from '../scene/mesh-material-source';
 import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
 import { createShadowParams, shadowSettings, type ShadowParamSet } from '../scene/shadow-params';
 import { createSdfParams, sdfSettings, type SdfParamSet } from '../scene/sdf-params';
+import type { SdfPairSource } from '../scene/sdf-pair-source';
 import { createSdfObjects, syncSdfObjects, type SdfObjects } from '../scene/sdf-objects';
 import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
 import {
@@ -281,6 +282,8 @@ export interface Stage3ViewOptions {
   resolveParam?: (id: string) => number | undefined;
   /** T416: the applied `map(p)` pipeline of an SDF map file (null = not compiled: not drawn). */
   sdfPipeline?: (file: string, device: GPUDevice) => GPURenderPipeline | null;
+  /** M4S: the pipelines of the map files shaded by a material's GLSL (absent = none). */
+  sdfPairs?: SdfPairSource | undefined;
 }
 
 interface Gpu {
@@ -481,10 +484,11 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
     sdfPass: createSdfPass<unknown>({
       views: [GAME_VIEW, SCENE_VIEW, GAME_TAB_VIEW],
       objects: () => {
-        syncSdfObjects(self.sdfObjects, o.scene?.() ?? null);
+        syncSdfObjects(self.sdfObjects, o.scene?.() ?? null, sdfMaterialsOf(o));
         return self.sdfObjects.list;
       },
       pipeline: (file, device) => o.sdfPipeline?.(file, device) ?? null,
+      shaded: (file, shader, device) => o.sdfPairs?.pipeline(file, shader, device) ?? null,
       camera: (ctx) => (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
       settings: () => sdfSettings(self.sdfParams, self.sdfNow),
       // panic bypass skips user code: no SDF object is drawn (decision 0011 #15)
@@ -628,6 +632,11 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
   return self;
 }
 
+const sdfMaterialsOf = (o: Pick<Stage3ViewOptions, 'materials' | 'sdfPairs'>) => ({
+  materials: o.materials,
+  pairs: o.sdfPairs,
+});
+
 /**
  * T415: what the shadow casters cover: the scene meshes' world box (synced here, before the
  * mesh pass's own prepare, so the fit never lags a frame) + whether a GPU caster is unbounded.
@@ -635,7 +644,7 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
 function shadowCasterBoundsStage3View(self: Stage3View): ShadowCasterBounds {
   const src = self.o.scene?.() ?? null;
   syncMeshInstances(self.meshPass.instances, src, self.o.materials);
-  syncSdfObjects(self.sdfObjects, src);
+  syncSdfObjects(self.sdfObjects, src, sdfMaterialsOf(self.o));
   const meshes = meshInstanceBounds(self.meshPass.instances);
   // T416: the SDF objects' proxy boxes cast too (only while they cast and are drawn)
   const s = sdfSettings(self.sdfParams, self.sdfNow);

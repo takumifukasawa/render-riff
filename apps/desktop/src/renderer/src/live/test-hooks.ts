@@ -32,6 +32,7 @@
 // (host/output-boot.ts getEngineService) so the e2e can race applies (`afterEngineCall`) and
 // read particles.
 import type { MaterialsStats } from '../host/material-files';
+import type { SdfPairsStats } from '../host/sdf-material-pairs';
 import type { PostPassesStats } from '../host/post-passes';
 import type { ProbeRecord } from '../scripts/test-probe';
 import type { EditorDiagnostic } from '../editor/diagnostics';
@@ -176,6 +177,8 @@ export interface RenderRiffTestHook {
   gameTab?: { stats(): GameTabOutputStats };
   /** M2b, OUTPUT window: the material files, their shaders' slots and the pipelines built so far. */
   materials?: { stats(): MaterialsStats | null };
+  /** M4S, OUTPUT window: the pipelines of (SDF map file, material GLSL file) and how many were built. */
+  sdfPairs?: { stats(): SdfPairsStats | null };
   /** G5P3: the passes of `post/` (output window). */
   postPasses?: { stats(): PostPassesStats | null };
   /** P404, OUTPUT window: the Play state it runs in (mirrored from the editor). */
