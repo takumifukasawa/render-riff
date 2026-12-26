@@ -4,7 +4,7 @@
  * given a folder and no problem, writes the folder (`export.run`, File > Export Web Player...).
  *
  * What is written: the project files of the manifest (F6-2: scene, timelines, effect files,
- * function GLSL, SDF maps, material files, post passes, LUT, audio) as they are; the shipped effect files and default function
+ * function GLSL, SDF maps, material files, their images, post passes, LUT, audio) as they are; the shipped effect files and default function
  * bodies the project lacks (the player reads without a fallback); `shaders.json` (the output's
  * table, F6-3); the scripts as JS (F6-5); the player's build (F6-7: `index.html`, `assets/`,
  * `rr/api/`); and `export.json` last (it lists every other file).
@@ -24,7 +24,7 @@
  * is listed) and the old `index.html` keeps its files until the new one is in.
  *
  * Every file is read once (F6-R2): the hash in `export.json` is of the bytes that are written.
- * Audio is copied (it can be large) and the copy is hashed again; a mismatch stops the write.
+ * Audio and images are copied (they can be large) and the copy is hashed again; a mismatch stops the write.
  * Links are never followed in the target: a link in it is a folder problem, and each folder and
  * file is checked again right before a move.
  */
@@ -147,6 +147,8 @@ const TEXT_KINDS: readonly ExportFileKind[] = [
   'material',
   'post',
 ];
+/** Never read into memory as a whole nor as text: hashed, copied and hashed again (copyVerified). */
+const COPIED_KINDS: readonly ExportFileKind[] = ['audio', 'texture'];
 const MB = 1024 * 1024;
 /** Plan "容量と読み込み時間の目標". */
 export const EXPORT_DATA_WARN_BYTES = 1 * MB;
@@ -273,7 +275,7 @@ function emptyReport(scene: string): ExportReport {
     fit: [],
     warnings: [],
     notes: [],
-    size: { files: 0, bytes: 0, playerBytes: 0, audioBytes: 0, dataBytes: 0 },
+    size: { files: 0, bytes: 0, playerBytes: 0, audioBytes: 0, textureBytes: 0, dataBytes: 0 },
     written: null,
   };
 }
@@ -393,8 +395,7 @@ export async function exportWebPlayer(
     (e) => project.has(e.path) && !first.entries.some((x) => x.path === e.path),
   );
   for (const e of first.entries) {
-    // audio can be large: hashed here, copied and hashed again at the write (copyVerified)
-    if (e.kind === 'audio') infos.set(e.path, await fs.info(src(e.path)));
+    if (COPIED_KINDS.includes(e.kind)) infos.set(e.path, await fs.info(src(e.path)));
     else infos.set(e.path, bytesInfo(await readOnce(e.path)));
     if (TEXT_KINDS.includes(e.kind)) texts.set(e.path, await readTextOnce(e.path));
   }
@@ -402,13 +403,20 @@ export async function exportWebPlayer(
   report.problems.missing = manifest.missing.map((m) =>
     badFiles.has(m.path) ? { ...m, message: badFiles.get(m.path)! } : m,
   );
+  // M4X: an image that is there and is none, as the output says
+  for (const p of info.shaders.problems) {
+    if (p.type !== 'image') continue;
+    const element = `material "${p.material}"`;
+    const known = report.problems.missing.some((m) => m.element === element && m.path === p.file);
+    if (!known) report.problems.missing.push({ element, path: p.file, message: p.message });
+  }
   report.problems.refused = [...manifest.refused];
   report.notes = [...manifest.notes].sort();
 
   const outs: Out[] = [];
   for (const e of manifest.entries) {
     const base = { path: e.path, kind: e.kind, hash: e.hash, bytes: e.bytes };
-    if (e.kind === 'audio') outs.push({ ...base, from: src(e.path) });
+    if (COPIED_KINDS.includes(e.kind)) outs.push({ ...base, from: src(e.path) });
     else {
       const data = await readOnce(e.path);
       outs.push({ ...base, ...bytesInfo(data), data });
@@ -482,19 +490,21 @@ export async function exportWebPlayer(
     }
 
   // ---- shaders ---------------------------------------------------------------------------------
-  report.problems.shaders = info.shaders.problems.map((p) =>
-    p.type === 'compile-failed'
-      ? {
-          element: `shader ${p.kind}/${p.id} (${p.source})`,
-          message: [
-            p.message,
-            ...p.diagnostics.map((d) => {
-              const line = (d as { line?: unknown }).line;
-              return `${typeof line === 'number' ? `line ${line}: ` : ''}${d.message}`;
-            }),
-          ].join('; '),
-        }
-      : { element: `function ${p.functionId}`, message: p.message },
+  report.problems.shaders = info.shaders.problems.flatMap((p) =>
+    p.type === 'image'
+      ? []
+      : p.type === 'compile-failed'
+        ? {
+            element: `shader ${p.kind}/${p.id} (${p.source})`,
+            message: [
+              p.message,
+              ...p.diagnostics.map((d) => {
+                const line = (d as { line?: unknown }).line;
+                return `${typeof line === 'number' ? `line ${line}: ` : ''}${d.message}`;
+              }),
+            ].join('; '),
+          }
+        : { element: `function ${p.functionId}`, message: p.message },
   );
   // the table holds what the output compiled: it must have compiled what the player will ask for
   // closed + check only: the export opens the view itself (F6-11), a check changes nothing
@@ -595,13 +605,15 @@ export async function exportWebPlayer(
   outs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const sum = (list: readonly Out[]) => list.reduce((n, o) => n + o.bytes, 0);
   const audio = outs.filter((o) => o.kind === 'audio');
+  const images = outs.filter((o) => o.kind === 'texture');
   const player = outs.filter((o) => o.kind === 'player');
   report.size = {
     files: outs.length + 1,
     bytes: sum(outs),
     playerBytes: sum(player),
     audioBytes: sum(audio),
-    dataBytes: sum(outs) - sum(player) - sum(audio),
+    textureBytes: sum(images),
+    dataBytes: sum(outs) - sum(player) - sum(audio) - sum(images),
   };
   const mb = (n: number) => `${(n / MB).toFixed(1)} MB`;
   for (const a of audio) {

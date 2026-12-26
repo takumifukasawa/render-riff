@@ -7,7 +7,6 @@
  */
 import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
-import { shaderVariantOf } from '../../../shared/shader-variant';
 import type { TextureFilesApi } from '../../../shared/texture-files';
 import {
   cleanSessionValues,
@@ -115,7 +114,7 @@ import {
 } from './material-live';
 import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
-import { isOldVariant } from './material-images';
+import { isOldVariant, unreadableImages } from './material-images';
 import {
   createMergedDiagnostics,
   repeatDiagnosticsOf,
@@ -129,6 +128,7 @@ import {
   pendingSdfPairs,
   sdfPairErrors,
   statsSdfPairs,
+  isSdfPairRequest,
   usesSdfPair,
   type SdfPairs,
   type SdfPairsStats,
@@ -287,6 +287,7 @@ import { canvasOutputSurfaces, subscribeOutputSurfaces, attachOutputSurfaces } f
 import { withTransfer, type EngineEndpoint } from './transport';
 import {
   createCompileRecord,
+  type CompileTarget,
   notAppliedProblems,
   recordingCompile,
   exportSettingsOf,
@@ -782,7 +783,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
             setDiagnosticsOf(fileDiagnostics, source, id, list);
             materials.dirty = true; // the report has the errors of the GLSL files
           },
-          onReleased: (id) => forgetCompiles(compileRecord, (t) => t.fragmentId === id),
+          onReleased: ({ sketchPath, fragmentIds }) =>
+            forgetCompiles(
+              compileRecord,
+              (t) => t.sketchPath === sketchPath && fragmentIds.includes(t.fragmentId),
+            ),
         })
       : null;
   const unwatchMaterials = materials && watchMaterials(materials);
@@ -1182,13 +1187,14 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // F6-3: the shader table of what the output runs now, and what keeps it from being exported
   endpoint.handle('export.shaders', async () => {
     await forgetGoneSources();
+    // M4X: a file compiled as another variant before, or a pair nothing draws, is not shipped either
+    const current = (t: CompileTarget) =>
+      !(materials && isOldVariant(materials, t.fragmentId)) &&
+      (!isSdfPairRequest(t.fragmentId) || (sdfPairs !== null && usesSdfPair(sdfPairs, t)));
     const { table, problems } = await shaderTableOf(
       compileRecord,
-      (t) =>
-        inUse((slots) => compiledFileOf(slots, t)) &&
-        !(materials && isOldVariant(materials, t.fragmentId)) &&
-        (shaderVariantOf(t.fragmentId).pair === null ||
-          (sdfPairs !== null && usesSdfPair(sdfPairs, t.fragmentId))),
+      (t) => inUse((slots) => compiledFileOf(slots, t)) && current(t),
+      current,
     );
     const sketch = d.sketch;
     const notApplied = sketch
@@ -1199,7 +1205,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           (id) => inUse((slots) => slots.family.fileOf(id)),
         )
       : [];
-    return { table, problems: [...problems, ...notApplied] };
+    const images = (materials ? unreadableImages(materials) : []).map(
+      (x) => ({ type: 'image', ...x }) as const,
+    );
+    return { table, problems: [...problems, ...notApplied, ...images] };
   });
   // F6-8: the output's settings an export writes (resolution, default bodies, shipped effects)
   endpoint.handle('export.settings', async () =>

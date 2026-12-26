@@ -36,7 +36,14 @@ const report = (over: Partial<ExportReport> = {}): ExportReport => ({
   ],
   warnings: ['sources are public'],
   notes: [],
-  size: { files: 12, bytes: 3 * 1024 * 1024, playerBytes: 0, audioBytes: 0, dataBytes: 0 },
+  size: {
+    files: 12,
+    bytes: 3 * 1024 * 1024,
+    playerBytes: 0,
+    audioBytes: 0,
+    textureBytes: 0,
+    dataBytes: 0,
+  },
   written: { dir: '/out', files: 12 },
   ...over,
 });

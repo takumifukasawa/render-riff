@@ -9,10 +9,12 @@
 import {
   MATERIAL_TEXTURE_SLOTS,
   materialTextureUses,
+  TEXTURES_DIR,
   type MaterialFile,
   type MaterialTextureUse,
 } from '@render-riff/scene';
 import {
+  isDrawnSlot,
   TEXTURE_SLOT_COUNT,
   textureSetOf,
   type MaterialTextureSet,
@@ -104,6 +106,22 @@ export function imageProblems(self: Materials, e: MaterialEntry, over = false): 
   });
 }
 
+/** M4X: the images of the materials in use that are not there or cannot be read (an export stops). */
+export function unreadableImages(
+  self: Materials,
+): { material: string; file: string; message: string }[] {
+  const { textures } = self;
+  if (!textures) return [];
+  return [...self.referenced].flatMap((id) =>
+    (self.entries.get(id)?.images.uses ?? []).flatMap((u) => {
+      const e = textures.entries.get(textureKey(u));
+      if (e?.state !== 'missing' && e?.state !== 'failed') return [];
+      const message = e.state === 'missing' ? 'file not found in the project' : (e.problem ?? '');
+      return [{ material: id, file: `${TEXTURES_DIR}/${u.file}`, message }];
+    }),
+  );
+}
+
 /**
  * The files `e` still waits for: `all`, or those of slots that show nothing yet. Also of a material
  * the scene names since a moment ago, which nobody asked the store for.
@@ -118,6 +136,10 @@ export function pendingImages(self: Materials, e: MaterialEntry, all = true): st
 
 const givesBuiltin = (f: MaterialFile): boolean =>
   MATERIAL_TEXTURE_SLOTS.some((slot) => f.textures?.[slot] !== undefined);
+
+/** `f` names an image for a slot the built-in look draws (`normal` is not yet: M4N). */
+export const givesDrawnImage = (f: MaterialFile | null): boolean =>
+  MATERIAL_TEXTURE_SLOTS.some((slot, i) => f?.textures?.[slot] !== undefined && isDrawnSlot(i));
 
 /** The GLSL files a material in use gives a built-in texture: compiled as the textured variant. */
 export function followVariants(self: Materials): void {

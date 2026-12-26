@@ -91,6 +91,7 @@ import {
 import {
   createEntryImages,
   followVariants,
+  givesDrawnImage,
   imageProblems,
   pendingImages,
   refreshMaterialImages,
@@ -323,6 +324,7 @@ export function createMaterials(d: MaterialsDeps): Materials {
       },
       waiting: (id) => isWaitingMaterial(self, id),
       pipeline: (shader, device) => pipelineFileSlot(slots, shader, device),
+      imaged: (id) => givesDrawnImage(self.entries.get(id)?.live ?? null),
     },
   };
   return self;

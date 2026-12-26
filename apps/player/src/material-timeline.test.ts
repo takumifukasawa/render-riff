@@ -176,6 +176,7 @@ async function playUntil(asset: TimelineAsset, want: object): Promise<void> {
         ok: text !== undefined,
         status: text === undefined ? 404 : 200,
         text: async () => text!,
+        arrayBuffer: async () => new ArrayBuffer(0),
       };
     },
   );

@@ -75,7 +75,7 @@ export type ExportReport = {
   problems: {
     /** The scene / a timeline file cannot be read or is not valid. */
     scene: string[];
-    /** Files the scene references that the project lacks. */
+    /** Files the scene references that the project lacks, or that cannot be read. */
     missing: ExportProblem[];
     /** Files and values that must not leave the project (secrets, absolute paths). */
     refused: ExportProblem[];
@@ -98,6 +98,8 @@ export type ExportReport = {
     bytes: number;
     playerBytes: number;
     audioBytes: number;
+    /** M4X: the images of the materials. */
+    textureBytes: number;
     dataBytes: number;
   };
   /** `export.run` only: where the folder is and how many files it holds (null = not written). */

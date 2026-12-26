@@ -23,8 +23,8 @@ export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
  * Write the record of `v` to `out` at `o`; `declaration` = that of the shader which reads it,
- * `textureMask` = the bits of the built-in textures it has (`MaterialTextureSet.mask`; an SDF object
- * has none). The shader takes a uvScale of 0 for "not set" (1), so a 0 is written as a number next to it.
+ * `textureMask` = the bits of the built-in textures it has (`MaterialTextureSet.mask`; 0 for a
+ * pipeline that reads no images). The shader takes a uvScale of 0 for "not set" (1), so a 0 is written as a number next to it.
  */
 export function packMaterialRecord(
   out: Float32Array,

@@ -284,6 +284,34 @@ describe('material files (M2e)', () => {
     ]);
   });
 
+  it('M4X: the material of an SDF object, none without one; the images of a material', () => {
+    const ball = (name: string, data: object) => entity(name, 'sdf', { map: 'b.glsl', ...data });
+    const files = [
+      ...['materials/wood.material.json', 'materials/default.material.json'],
+      ...['textures/w.png', 'textures/unused.png', 'sdf/b.glsl'],
+    ];
+    const textures = { color: 'w.png', mask: 'gone.png' };
+    const m = buildExportManifest(
+      input({
+        scene: {
+          ...{ name: 'main', ...fi('scene') },
+          doc: scene([ball('A', { material: 'wood' }), ball('B', {})]),
+        },
+        timelines: new Map(),
+        functionDefaults: {},
+        projectFiles: new Map(files.map((f) => [f, fi(f)])),
+        materials: new Map([['wood', { version: 1, id: 'wood', textures }]]),
+      }),
+    );
+    expect(listed(m)).toEqual([
+      'material:materials/wood.material.json',
+      'sdf-map:sdf/b.glsl',
+      'texture:textures/w.png',
+    ]);
+    expect(m.entries.find((e) => e.kind === 'texture')?.usedBy).toEqual(['material "wood"']);
+    expect(m.missing).toMatchObject([{ element: 'material "wood"', path: 'textures/gone.png' }]);
+  });
+
   it('a missing material file and a missing GLSL file are named with what uses them', () => {
     const m = project([mesh('A', 'gone'), mesh('B', 'red')], { red: 'gone.glsl' });
     expect(m.ok).toBe(false);

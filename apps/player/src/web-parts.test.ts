@@ -24,8 +24,18 @@ describe('createWebParts', () => {
   const f = async (u: string) => {
     urls.push(u);
     return u.endsWith('missing.glsl')
-      ? { ok: false, status: 404, text: async () => '' }
-      : { ok: true, status: 200, text: async () => `text of ${u}` };
+      ? {
+          ok: false,
+          status: 404,
+          text: async () => '',
+          arrayBuffer: async () => new ArrayBuffer(0),
+        }
+      : {
+          ok: true,
+          status: 200,
+          text: async () => `text of ${u}`,
+          arrayBuffer: async () => new ArrayBuffer(0),
+        };
   };
   const p = createWebParts('./out/', m, f);
 

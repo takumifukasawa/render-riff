@@ -615,6 +615,77 @@ describe('M2e: material files', () => {
   });
 });
 
+describe('M4X: materials of SDF objects and images', () => {
+  // text that the secret scan refuses in a text file: an image is bytes, whatever they spell
+  const IMAGE = `PNG ${['sk', 'abcdefghijklmnopqrstuvwxyz0123'].join('-')} ${'x'.repeat(2 * 1024 * 1024)}`;
+  const project = (images: Record<string, string>) => {
+    const scene = defaultScene();
+    const ball = {
+      ...{ id: 'ball', name: 'Ball', parent: null },
+      transform: { t: [0, 0, 0], r: [0, 0, 0], s: [1, 1, 1] },
+      components: [
+        { id: 'c', type: 'sdf', data: { map: 'b.glsl', size: [1, 1, 1], material: 'wood' } },
+      ],
+    };
+    scene.entities.push(ball as unknown as (typeof scene.entities)[number]);
+    const wood = { version: 1, id: 'wood', textures: { color: 'w.png', roughness: 'r.png' } };
+    return setup({
+      ...projectFiles(),
+      [`${PROJECT}/scenes/main.scene.json`]: serializeSceneFile(scene),
+      [`${PROJECT}/sdf/b.glsl`]: 'float map(vec3 p) { return length(p) - 1.0; }',
+      [`${PROJECT}/materials/wood.material.json`]: JSON.stringify(wood),
+      ...Object.fromEntries(
+        Object.entries(images).map(([f, x]) => [`${PROJECT}/textures/${f}`, x]),
+      ),
+    });
+  };
+
+  it('images are copied as they are, not scanned, and are no scene data', async () => {
+    const s = project({ 'w.png': IMAGE, 'r.png': 'R', 'unused.png': 'U' });
+    const r = await exportWebPlayer(s.deps, info(), OUT);
+    expect(r.problems).toMatchObject({ missing: [], refused: [] });
+    expect(r.ok).toBe(true);
+    expect(s.tree(`${OUT}/textures`)).toEqual(['r.png', 'w.png']);
+    expect(s.data.get(`${OUT}/textures/w.png`)).toBe(IMAGE);
+    expect(s.log.filter((l) => l.startsWith('copy') && l.includes('/textures/'))).toHaveLength(2);
+    expect(
+      manifestOf(s)
+        .files.filter((f) => f.kind === 'texture')
+        .map((f) => f.path),
+    ).toEqual(['textures/r.png', 'textures/w.png']);
+    expect(r.size.textureBytes).toBe(IMAGE.length + 1);
+    expect(r.size.dataBytes).toBeLessThan(1024 * 1024);
+    expect(r.warnings.join()).not.toContain('1 MB target');
+  });
+
+  it('a missing image and one the output cannot read stop the export, each named once', async () => {
+    const s = project({ 'w.png': 'no image' });
+    const image = (file: string, message: string) =>
+      ({ type: 'image', material: 'wood', file: `textures/${file}`, message }) as const;
+    const problems = [
+      image('w.png', 'is not an image that can be read'),
+      image('r.png', 'file not found in the project'),
+    ];
+    const i = info();
+    const r = await exportWebPlayer(s.deps, { ...i, shaders: { ...i.shaders, problems } }, OUT);
+    expect(r.ok).toBe(false);
+    expect(r.problems.shaders).toEqual([]);
+    expect(r.problems.missing).toEqual([
+      {
+        element: 'material "wood"',
+        path: 'textures/r.png',
+        message: 'file not found in the project',
+      },
+      {
+        element: 'material "wood"',
+        path: 'textures/w.png',
+        message: 'is not an image that can be read',
+      },
+    ]);
+    expect(s.log).toEqual([]);
+  });
+});
+
 describe('G5P7: post passes', () => {
   const SCAN = '{"version": 1, "id": "scan", "shader": "lines.glsl", "point": "final"}\n';
   const LINES = 'vec3 post(vec3 color, vec2 uv) { return color; }\n';
