@@ -16,7 +16,7 @@ import type { ShaderApiParam } from '../../../shared/api/doc-schemas';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import type { DocEdit, DocEditState, DocKind, DocValue } from '../doc-edit/store';
 import type { MaterialsReport } from '../host/protocol/material-report';
-import { EMISSIVE_INTENSITY_TIP, EMISSIVE_TIP } from '../inspector/mesh-values';
+import { EMISSIVE_INTENSITY_TIP, EMISSIVE_TIP, UV_SCALE_TIP } from '../inspector/mesh-values';
 import { liveDotText } from '../vfx-stack/live';
 import {
   isTimelineHeld,
@@ -59,7 +59,7 @@ export const UV_SCALE_ROW: MaterialRow = {
   name: 'uvScale',
   label: 'UV Scale',
   field: 'uv',
-  tip: 'How often the textures repeat along u and v (2 = twice, negative = mirrored)',
+  tip: UV_SCALE_TIP,
 };
 const BUILTIN = new Set([...BUILTIN_ROWS, UV_SCALE_ROW].map((r) => r.name));
 

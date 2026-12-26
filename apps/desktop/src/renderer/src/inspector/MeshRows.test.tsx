@@ -109,7 +109,8 @@ describe('Mesh material rows (M1b)', () => {
     expect(shown('inspector-mesh-metallic')).toBe(0);
     expect(hex('inspector-mesh-emissive-hex').value.toLowerCase()).toContain('000000');
     expect(shown('inspector-mesh-emissiveIntensity')).toBe(1);
-    for (const n of ['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity'])
+    for (const a of ['u', 'v']) expect(shown(`inspector-mesh-uvScale-${a}`)).toBe(1);
+    for (const n of ['color', 'roughness', 'metallic', 'emissive', 'emissiveIntensity', 'uvScale'])
       expect(marked(n)).toBeNull();
   });
 

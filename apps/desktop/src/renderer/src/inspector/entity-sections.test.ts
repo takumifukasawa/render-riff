@@ -72,6 +72,7 @@ describe('component section registry', () => {
       'mesh-metallic',
       'mesh-emissive',
       'mesh-emissiveIntensity',
+      'mesh-uvScale',
     ]);
   });
 
