@@ -64,6 +64,10 @@ export const RENDERER_PATHS = [
     'material-state',
     'material-shader-errors',
     'material-waiting',
+    'material-images',
+    'material-variant',
+    'texture-store',
+    'texture-upload',
     'post-passes',
     'gbuffer-probe',
     'graph-test-hook',
@@ -82,6 +86,7 @@ export const RENDERER_PATHS = [
 export const HOST_NON_RENDERER = [
   'host/engine-service/',
   'host/protocol/',
+  'host/testing/',
   ...[
     'camera-triggers',
     'doc-rename',
