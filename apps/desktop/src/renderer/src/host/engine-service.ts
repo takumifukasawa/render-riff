@@ -7,6 +7,7 @@
  */
 import { isMonitorName, type MonitorName } from '../../../shared/monitors';
 import type { PreloadApi, SketchApi } from '../../../shared/preload-api';
+import type { TextureFilesApi } from '../../../shared/texture-files';
 import {
   cleanSessionValues,
   createSessionSender,
@@ -112,6 +113,7 @@ import {
 } from './material-live';
 import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
+import { isOldVariant } from './material-images';
 import { createDrawnMaterials, scanDrawnMaterials } from './material-drawn';
 import type { MaterialsReport } from './protocol/material-report';
 import { FREE_PARTICLES_EFFECT_ID } from '@render-riff/features';
@@ -312,6 +314,8 @@ export interface EngineServiceDeps {
   surfaces: OutputSurfaces;
   compiler: CompilerApi | undefined;
   sketch: SketchApi | undefined;
+  /** M4T: the images of `textures/` (absent: the materials have none). */
+  textures?: TextureFilesApi | undefined;
   /** Last-good persistence (T410): absent = nothing is saved or restored. */
   lastGood?: PreloadApi['lastGood'] | undefined;
   /**
@@ -720,6 +724,7 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   const materials = slotDeps
     ? createMaterials({
         ...slotDeps,
+        textures: d.textures,
         hasSource: (id) => ctx.userApplied.has(id) || ctx.restore.skipped.includes(id),
         onReleased: forgetSource,
         onChange: (now) => {
@@ -1125,8 +1130,11 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
   // F6-3: the shader table of what the output runs now, and what keeps it from being exported
   endpoint.handle('export.shaders', async () => {
     await forgetGoneSources();
-    const { table, problems } = await shaderTableOf(compileRecord, (t) =>
-      inUse((slots) => compiledFileOf(slots, t)),
+    const { table, problems } = await shaderTableOf(
+      compileRecord,
+      (t) =>
+        inUse((slots) => compiledFileOf(slots, t)) &&
+        !(materials && isOldVariant(materials, t.fragmentId)),
     );
     const sketch = d.sketch;
     const notApplied = sketch

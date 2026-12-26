@@ -303,6 +303,10 @@
       "paths": [
         "apps/desktop/src/renderer/src/api/output/{material*,folder-docs,shader-docs}.ts",
         "apps/desktop/src/renderer/src/host/material-*.ts",
+        "apps/desktop/src/renderer/src/host/texture-*.ts",
+        "apps/desktop/src/{main,shared}/texture-*.ts",
+        "apps/desktop/src/preload/textures.ts",
+        "apps/desktop/src/renderer/src/stage3/scene/{material-textures,mesh-fragment-wgsl}.ts",
         "apps/desktop/src/shared/{project-doc-folders,project-material-refs}.ts",
         "apps/desktop/src/renderer/src/{material-editor,doc-edit}/**",
         "apps/desktop/src/renderer/src/selection/material-selection.ts",
@@ -313,6 +317,7 @@
         "material-files.spec.ts",
         "material-api.spec.ts",
         "material-params.spec.ts",
+        "material-textures.spec.ts",
         "materials.spec.ts"
       ]
     },

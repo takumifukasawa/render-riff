@@ -1,6 +1,6 @@
 /** Tests of the document methods (`post.*`, `material.*`): a folder in memory, a GPU that takes everything. */
 import {
-  compileOptionsFor,
+  compileCallFor,
   type CompileRequest,
   type CompileResponse,
 } from '../../../../../shared/compiler-protocol';
@@ -61,21 +61,24 @@ export function createDocDisk(files: Record<string, string>) {
 }
 
 type Compiler = {
-  compile: (code: string, o: ReturnType<typeof compileOptionsFor>) => CompileResult;
+  compile: (code: string, o: ReturnType<typeof compileCallFor>['options']) => CompileResult;
 };
 
 /** `sc` = the real shader compiler. */
 export const compileWith =
   (sc: Compiler) =>
-  async (req: CompileRequest): Promise<CompileResponse> => ({
-    sketchPath: req.sketchPath,
-    fragmentId: req.fragmentId,
-    revision: req.revision,
-    result: sc.compile(req.code, compileOptionsFor(req.fragmentId)),
-    hostError: null,
-    timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
-    wasmLoads: 1,
-  });
+  async (req: CompileRequest): Promise<CompileResponse> => {
+    const { code, options } = compileCallFor(req);
+    return {
+      sketchPath: req.sketchPath,
+      fragmentId: req.fragmentId,
+      revision: req.revision,
+      result: sc.compile(code, options),
+      hostError: null,
+      timing: { convertMs: 0, utilityRoundTripMs: 0, ipcRoundTripMs: 0 },
+      wasmLoads: 1,
+    };
+  };
 
 export type Reply = {
   result?: Record<string, unknown>;

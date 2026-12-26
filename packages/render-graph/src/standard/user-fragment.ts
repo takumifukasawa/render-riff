@@ -91,8 +91,13 @@ export interface UserFragmentOptions {
    * Builds the pipeline from the compiled fragment module (T414: the `surface()` slot draws
    * meshes into the G-buffer, not a full-screen triangle). Default: the full-screen contract
    * (library vertex shader, bind group 0 of fragment-contract.ts, one `rgba16float` target).
+   * `wgsl`: the module's text (M4T: its bindings tell the pipeline layout).
    */
-  build?: (device: GPUDevice, fragment: GPUShaderModule) => Promise<GPURenderPipeline>;
+  build?: (
+    device: GPUDevice,
+    fragment: GPUShaderModule,
+    wgsl: string,
+  ) => Promise<GPURenderPipeline>;
 }
 
 interface Shared {
@@ -241,7 +246,7 @@ export function createUserFragment(o: UserFragmentOptions): UserFragment {
       const built = await buildPipeline(
         device,
         wgsl,
-        (m) => o.build?.(device, m) ?? buildUserFragmentPipeline(device, m, o.label),
+        (m) => o.build?.(device, m, wgsl) ?? buildUserFragmentPipeline(device, m, o.label),
         now,
       );
       const fields = {

@@ -3,6 +3,7 @@
  * (host/material-files.ts) answer it; without a source every mesh has the built-in material.
  */
 import type { MaterialDeclaration, MeshMaterialValues } from '@render-riff/scene';
+import type { MaterialTextureSet } from './material-textures';
 
 /** One material as the meshes are drawn with it now. */
 export type MeshMaterial = {
@@ -12,6 +13,8 @@ export type MeshMaterial = {
   readonly values: Partial<MeshMaterialValues> | null;
   /** The params `shader` declares: undefined = no shader, null = not known yet. */
   readonly declaration: MaterialDeclaration | null | undefined;
+  /** M4T: its images that are loaded (absent: none). */
+  readonly textures?: MaterialTextureSet | null;
 };
 
 export type MeshMaterialSource = {

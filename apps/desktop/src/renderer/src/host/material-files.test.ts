@@ -18,7 +18,9 @@ import {
   watchMaterials,
 } from './material-files';
 import { restoreFileSlots } from './file-slots';
+import { isOldVariant } from './material-images';
 import { savedMaterialFile, stateMaterial } from './material-state';
+import { textureKit } from './testing/texture-kit';
 
 const DECLARED = /params: (\w+)=([\d.]+)/;
 
@@ -43,6 +45,9 @@ function compileFake(req: CompileRequest): CompileResponse {
           },
         ]
       : [],
+    ...(req.code.includes('"mask"')
+      ? { textures: [{ name: 'mask', doc: '', colorSpace: 'linear', slot: 0 }] }
+      : {}),
   };
   return {
     sketchPath: req.sketchPath,
@@ -89,7 +94,11 @@ const json = (id: string, rest: Record<string, unknown> = {}) =>
 
 function setup(
   files: Record<string, string>,
-  o: { restored?: Record<string, string>; skipped?: string } = {},
+  o: {
+    restored?: Record<string, string>;
+    skipped?: string;
+    images?: ReturnType<typeof textureKit>;
+  } = {},
 ) {
   const disk = new Map(Object.entries(files));
   const gpu = { device: fakeDevice() as GPUDevice | null };
@@ -145,6 +154,7 @@ function setup(
     onAutoApplied: (id, text) => void applied.set(id, text),
     onReleased: (id) => void applied.delete(id),
     now: () => clock,
+    ...(o.images ? { textures: o.images.api, images: o.images.images } : {}),
     onChange: (now) => {
       reports.push(now);
       if (now.files.join() !== (shaders.at(-1)?.join() ?? '')) shaders.push(now.files);
@@ -837,5 +847,132 @@ describe('files the app wrote itself (M2d)', () => {
     expect(stateMaterial(t.m, 'late')).toMatchObject({ state: 'ready', errors: [] });
     expect(stateMaterial(t.m, 'spare').state).toBe('unused');
     expect(t.messages('materials/late.material.json')).toEqual([]);
+  });
+});
+
+describe('M4T: textures', () => {
+  const run = async (files: Record<string, string>, images: Record<string, string>) => {
+    const kit = textureKit(images);
+    const t = setup(files, { images: kit });
+    return { ...t, kit, set: (id: string) => t.of(id).textures ?? null };
+  };
+  const ids = (t: { compiled: CompileRequest[] }) => t.compiled.map((c) => c.fragmentId);
+
+  it('no texture named: the folder is not read and the shader is compiled as before', async () => {
+    const t = await run(
+      { 'a.material.json': json('a', { shader: 's.glsl' }), 's.glsl': STRIPES },
+      { 'x.png': '4x4' },
+    );
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(t.m.textures!.asked).toBe(false);
+    expect(t.set('a')).toBeNull();
+    expect(ids(t)).toEqual(['material.s']);
+  });
+
+  it('a built-in slot: loaded once for all, `uvScale` a value; the material waits for its image', async () => {
+    const t = await run(
+      {
+        'a.material.json': json('a', { textures: { color: 'x.png' }, values: { uvScale: [2, 2] } }),
+        'b.material.json': json('b', { textures: { color: 'x.png', metallic: 'x.png' } }),
+      },
+      { 'x.png': '4x4' },
+    );
+    syncMaterials(t.m, ['a', 'b']);
+    expect(t.m.source.waiting('a')).toBe(true);
+    frameMaterials(t.m);
+    // (the file is read; its image is not asked for before the next frame)
+    await new Promise((r) => setTimeout(r, 0));
+    frameMaterials(t.m);
+    expect(pendingMaterials(t.m, ['a'])).toEqual(['x.png']);
+    expect(t.m.source.waiting('a')).toBe(true);
+    await t.settle();
+    expect(pendingMaterials(t.m, ['a', 'b'])).toEqual([]);
+    expect(t.m.source.waiting('a')).toBe(false);
+    expect([t.set('a')!.mask, t.set('b')!.mask]).toEqual([1, 9]);
+    expect(t.set('a')!.images[0]).toBe(t.set('b')!.images[0]);
+    expect(t.of('a').values).toEqual({ uvScale: [2, 2] });
+    expect(t.kit.live.size).toBe(2);
+    expect(t.log).toEqual([]);
+    // nothing changes: neither does the revision
+    const { revision } = t.m;
+    await t.settle();
+    expect(t.m.revision).toBe(revision);
+  });
+
+  it('a replaced image is drawn; a broken one keeps the last and is reported at the material', async () => {
+    const t = await run(
+      { 'a.material.json': json('a', { textures: { color: 'x.png' } }) },
+      { 'x.png': '4x4', 'bad.png': 'broken' },
+    );
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    const first = t.set('a')!;
+    t.kit.put('x.png', '8x8');
+    await t.settle();
+    const second = t.set('a')!;
+    expect(second.key).not.toBe(first.key);
+    t.kit.put('x.png', 'broken');
+    await t.settle();
+    expect(t.set('a')).toBe(second);
+    expect(t.messages('materials/a.material.json')).toEqual([
+      'textures.color: textures/x.png is not an image that can be read: its last version is used',
+    ]);
+    // another file that is no image: the one that is drawn stays, however long
+    t.change('a.material.json', json('a', { textures: { color: 'bad.png' } }));
+    await t.settle();
+    t.advance(60_000);
+    await t.settle();
+    expect(t.set('a')!.key).toBe(second.key);
+    expect(t.kit.live.size).toBe(1);
+    t.change('a.material.json', json('a'));
+    await t.settle();
+    expect(t.set('a')).toBeNull();
+    expect(t.messages('materials/a.material.json')).toEqual([]);
+  });
+
+  it('a shader gets the textured variant while a material gives it a built-in texture', async () => {
+    const t = await run(
+      {
+        'a.material.json': json('a', { shader: 's.glsl' }),
+        'b.material.json': json('b', { shader: 's.glsl', textures: { color: 'x.png' } }),
+        's.glsl': STRIPES,
+      },
+      { 'x.png': '4x4' },
+    );
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    syncMaterials(t.m, ['a', 'b']);
+    await t.settle();
+    expect(ids(t)).toEqual(['material.s', 'tex:material.s']);
+    expect(isOldVariant(t.m, 'material.s')).toBe(true);
+    expect(isOldVariant(t.m, 'tex:material.s')).toBe(false);
+    expect(stateMaterial(t.m, 'b').state).toBe('ready');
+    syncMaterials(t.m, ['a']);
+    await t.settle();
+    expect(ids(t).slice(2)).toEqual(['material.s']);
+  });
+
+  it('a shader that reads vUv or declares a texture is compiled textured; other names are reported', async () => {
+    const t = await run(
+      {
+        'a.material.json': json('a', { shader: 'uv.glsl' }),
+        'b.material.json': json('b', {
+          shader: 'mask.glsl',
+          textures: { mask: 'x.png', nope: 'x.png' },
+        }),
+        'uv.glsl': '// vUv',
+        'mask.glsl': '/* "textures": {"mask"} */',
+      },
+      { 'x.png': '4x4' },
+    );
+    syncMaterials(t.m, ['a', 'b']);
+    await t.settle();
+    expect(ids(t).sort()).toEqual(['tex:material.mask', 'tex:material.uv']);
+    expect(t.set('b')!.mask).toBe(0);
+    expect(t.set('b')!.images[4]).not.toBeNull();
+    expect(t.messages('materials/b.material.json')).toEqual([
+      'textures.nope: the material has no such texture (this one is ignored)',
+    ]);
   });
 });

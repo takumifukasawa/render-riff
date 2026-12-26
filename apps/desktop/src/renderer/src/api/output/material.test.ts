@@ -124,6 +124,32 @@ Surface surface(Surface s, vec3 ink, vec3 dir) { s.albedo = ink * dir; return s;
     ]);
   });
 
+  it('M4T: textures: create, get and apply; a name nobody declares and a bad file name are refused', async () => {
+    const t = setup();
+    const glsl = `/* rr-material
+{"params": {}, "textures": {"mask": {"doc": "Where.", "colorSpace": "linear"}}}
+*/
+Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r; return s; }
+`;
+    const textures = { color: 'a.png', mask: 'm.png' };
+    await t.call('create', { name: 'wall', glsl, textures, values: { uvScale: [2, 2] } });
+    expect(t.json('wall')).toMatchObject({ textures, values: { uvScale: [2, 2] } });
+    expect((await t.call('get', { name: 'wall' }))['textures']).toEqual([
+      { name: 'mask', doc: 'Where.', colorSpace: 'linear' },
+    ]);
+    await t.call('apply', { name: 'wall', ops: [set(['textures', 'roughness'], 'r.webp')] });
+    expect(t.json('wall')['textures']).toEqual({ ...textures, roughness: 'r.webp' });
+    const before = t.disk.get('wall.material.json');
+    for (const [name, value, why] of [
+      ['msak', 'm.png', /msak/],
+      ['color', '../a.png', /color/],
+    ] as const)
+      expect(
+        await t.call('apply', { name: 'wall', ops: [set(['textures', name], value)] }),
+      ).toMatchObject({ status: 'failed', errors: [expect.stringMatching(why)] });
+    expect(t.disk.get('wall.material.json')).toBe(before);
+  });
+
   it('the example of its description: two files, stored until a mesh names it, listed at once', async () => {
     const t = setup();
     const made = await t.call('create', {

@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- Materials, textures (M4T): a `.material.json` may have `"textures"`: images of the project's `textures/` folder (png, jpg, webp) for `color`, `roughness` (its G), `metallic` (its B) and `normal` (taken, not drawn yet), and for the textures its GLSL file declares (read with `tex_<name>(uv)`). The new value `uvScale` (`[1, 1]`) repeats them; a GLSL file can no longer declare a param of that name. A file that changes on disk is drawn at once, a broken one keeps the last good image and is reported. At most 32 images and 512 MB on the GPU; over 4096 px an image is made smaller. `material.create` takes `textures`, `material.get` lists the declared ones. Meshes only: SDF objects and exports do not have them yet.
 - The app has its own icon: the packaged desktop app, the iOS app and the web player's favicon. Before, the first two had the default icons of Electron and Capacitor.
 - Renaming a `.material.json` or `.post.json` in the Project panel (M4R): its undo and redo steps go on under the new name, values moved live and not saved stay, and the controls and presets of `remote.json` that name `material.<old>.*` / `post.<old>.*` get the new ids. A `remote.json` that cannot be read is left as it is, and the rename says so.
 - New Material (M4R): in the Project panel's menu for `materials/`, and as the last item of a mesh's Material select, where the new file goes to every selected mesh in one undo step.

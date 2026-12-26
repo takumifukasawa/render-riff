@@ -92,6 +92,7 @@ export function bootOutput(): void {
     surfaces: getOutputSurfaces(),
     compiler: window.api?.compiler,
     sketch: window.api?.sketch,
+    textures: window.api?.textures,
     lastGood: window.api?.lastGood,
     sessionValues: window.api?.sessionValues,
     // SB02: the project scripts loader (main serves scripts/** over rr-script:)

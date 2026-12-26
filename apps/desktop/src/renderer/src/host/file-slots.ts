@@ -28,6 +28,7 @@ import {
   type ApplyController,
   type ApplyOutcome,
 } from '../live/apply-controller';
+import { shaderVariantOf } from '../../../shared/shader-variant';
 import { freeSavedSlot, hasSpareSlot } from './file-slots-room';
 
 /** What a family of file-backed slots is. */
@@ -47,7 +48,11 @@ export type FileSlotFamily = {
   /** Path shown in diagnostics. */
   readonly displayPath: (file: string) => string;
   readonly overLimitMessage: (file: string) => string;
-  readonly build: (device: GPUDevice, fragment: GPUShaderModule) => Promise<GPURenderPipeline>;
+  readonly build: (
+    device: GPUDevice,
+    fragment: GPUShaderModule,
+    wgsl: string,
+  ) => Promise<GPURenderPipeline>;
   /**
    * A missing file is created with this text. Null: it is reported once and read again only when it
    * is referenced anew or `retryMissingFileSlot` asks (nothing polls for it), at most once per
@@ -203,9 +208,9 @@ export function fileSlot(self: FileSlots, file: string): FileSlot | null {
     label: `${family.label} ${file}`,
     device: d.device,
     acquire: d.acquire,
-    build: (device, module) => {
+    build: (device, module, wgsl) => {
       self.builds++;
-      return family.build(device, module);
+      return family.build(device, module, wgsl);
     },
   });
   const say = (list: readonly EditorDiagnostic[]) => {
@@ -425,7 +430,7 @@ export async function releaseGoneFileSlots(
 
 /**
  * The file of this family a compile was for (null: another function's, also one a project keeps in
- * this folder: the grade as `post/my-grade.glsl`).
+ * this folder: the grade as `post/my-grade.glsl`). Of either variant (M4T).
  */
 export function compiledFileOf(
   { family }: FileSlots,
@@ -433,7 +438,9 @@ export function compiledFileOf(
 ): string | null {
   const file = t.sketchPath.slice(family.folder.length + 1);
   const mine = t.sketchPath === `${family.folder}/${file}` && family.isFile(file);
-  return mine && family.fragmentIdOf(file) === t.fragmentId ? file : null;
+  return mine && family.fragmentIdOf(file) === shaderVariantOf(t.fragmentId).fragmentId
+    ? file
+    : null;
 }
 
 /** The scene references `files`: create their slots; auto-load the ones nobody applied. */
@@ -629,6 +636,21 @@ export function changedFileSlot(self: FileSlots, file: string, text: string): bo
   s.state = 'loading';
   s.asked = true;
   s.changed = true;
+  void applyFileText(self, s, text, ++s.job);
+  return true;
+}
+
+/**
+ * M4T: the text of `file` is to be compiled again (it is compiled as another variant now); what runs
+ * stays until then. False = not now: a compile is in flight.
+ */
+export function rebuildFileSlot(self: FileSlots, file: string): boolean {
+  const s = self.slots.get(file);
+  const text = s?.tried;
+  if (!s || text == null || self.disposed || s.state === 'wait') return true;
+  if (s.state === 'loading' || s.applying > 0 || s.restore === 'running') return false;
+  s.state = 'loading';
+  s.tried = null; // (the same text that runs already would not be applied)
   void applyFileText(self, s, text, ++s.job);
   return true;
 }
