@@ -79,12 +79,13 @@ const REPORT_SCHEMA = {
     notes: lines,
     size: {
       type: 'object',
-      required: ['files', 'bytes', 'playerBytes', 'audioBytes', 'dataBytes'],
+      required: ['files', 'bytes', 'playerBytes', 'audioBytes', 'textureBytes', 'dataBytes'],
       properties: {
         files: { type: 'number' },
         bytes: { type: 'number' },
         playerBytes: { type: 'number' },
         audioBytes: { type: 'number' },
+        textureBytes: { type: 'number' },
         dataBytes: { type: 'number' },
       },
     },

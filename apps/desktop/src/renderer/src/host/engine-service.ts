@@ -114,7 +114,7 @@ import {
 } from './material-live';
 import { isFileParamId, liveFileValues } from './file-param-sets';
 import { renameFileSlot } from './file-slot-rename';
-import { isOldVariant } from './material-images';
+import { isOldVariant, unreadableImages } from './material-images';
 import {
   createMergedDiagnostics,
   repeatDiagnosticsOf,
@@ -1205,7 +1205,10 @@ export function startEngineService(d: EngineServiceDeps): EngineService {
           (id) => inUse((slots) => slots.family.fileOf(id)),
         )
       : [];
-    return { table, problems: [...problems, ...notApplied] };
+    const images = (materials ? unreadableImages(materials) : []).map(
+      (x) => ({ type: 'image', ...x }) as const,
+    );
+    return { table, problems: [...problems, ...notApplied, ...images] };
   });
   // F6-8: the output's settings an export writes (resolution, default bodies, shipped effects)
   endpoint.handle('export.settings', async () =>

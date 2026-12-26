@@ -64,6 +64,23 @@ const req = (sketchPath: string, fragmentId: string, code: string, revision = 1)
 });
 
 describe('compile record (F6-3)', () => {
+  it('M4X: a variant the output has left is not in the table', async () => {
+    const rec = createCompileRecord();
+    const compile = recordingCompile(rec, fakeCompile);
+    for (const id of ['map', 'tex:map', 'sdfMaterial:ball:m', 'tex:sdfMaterial:ball:m'])
+      await compile(req('sdf/ball.glsl', id, 'x'));
+    const all = await shaderTableOf(rec);
+    expect(Object.keys(all.table)).toHaveLength(4);
+    const { table } = await shaderTableOf(
+      rec,
+      () => true,
+      (t) => t.fragmentId !== 'sdfMaterial:ball:m',
+    );
+    expect(Object.values(table).map((e) => e.id)).toEqual([
+      ...['map', 'tex:map', 'tex:sdfMaterial:ball:m'],
+    ]);
+  });
+
   it('covers stage-1, SDF, VFX module and expression requests, keyed by kind', async () => {
     const rec = createCompileRecord();
     const compile = recordingCompile(rec, fakeCompile);

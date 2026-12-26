@@ -2,7 +2,7 @@
  * F6-2 (plan f6-export): the export manifest as one pure function. `buildExportManifest` collects
  * every project file the web player reads (scene, timelines, effect files, function GLSL, SDF
  * maps, material files with their GLSL, LUT `.cube`, audio) from the scene and the timelines, and
- * every post pass of the `post/` folder with its GLSL (no scene names them), reports what is missing, refuses
+ * their images (M4X), every post pass of the `post/` folder with its GLSL (no scene names them), reports what is missing, refuses
  * what must not leave the project (secrets, absolute paths, paths that escape the project), and
  * builds the `export.json` body. No fs: the caller (main, F6-8) reads the project and passes the
  * files that exist with their hash and size. The folder rules (`checkExportFolder`,
@@ -21,6 +21,7 @@ import {
   materialFileName,
   MATERIALS_DIR,
   sceneMaterialIds,
+  TEXTURES_DIR,
   type MaterialFile,
   type Scene,
 } from '@render-riff/scene';
@@ -30,7 +31,7 @@ export const EXPORT_FORMAT_VERSION = 1;
 export const EXPORT_MANIFEST_FILE = 'export.json';
 
 /**
- * The first nine are project files `buildExportManifest` collects. The writer (F6-8,
+ * The first ten are project files `buildExportManifest` collects. The writer (F6-8,
  * main/export/write.ts) adds what it generates: `shaders` (`shaders.json`), `script` (a project
  * script as `.js`) and `player` (the player's build: `index.html`, `assets/`, `rr/api/`).
  */
@@ -43,6 +44,7 @@ export type ExportFileKind =
   | 'material'
   | 'post'
   | 'lut'
+  | 'texture'
   | 'audio'
   | 'shaders'
   | 'script'
@@ -207,7 +209,7 @@ export function buildExportManifest(input: ExportInput): ExportManifest {
   });
   scanStrings(scene.doc, '', `scene "${scene.name}"`);
 
-  // M2e: mesh -> `materials/<id>.material.json` -> its GLSL file
+  // M2e: mesh or SDF object -> `materials/<id>.material.json` -> its GLSL file and (M4X) its images
   const material = (id: string, element: string): void => {
     const path = `${MATERIALS_DIR}/${materialFileName(id)}`;
     // without a default the meshes have the built-in look, as in the app
@@ -218,6 +220,8 @@ export function buildExportManifest(input: ExportInput): ExportManifest {
     reference(path, 'material', element);
     if (file?.shader !== undefined)
       reference(`${MATERIALS_DIR}/${file.shader}`, 'glsl', `material "${id}"`);
+    for (const image of Object.values(file?.textures ?? {}))
+      reference(`${TEXTURES_DIR}/${image}`, 'texture', `material "${id}"`);
   };
 
   const timelineNames: string[] = [];

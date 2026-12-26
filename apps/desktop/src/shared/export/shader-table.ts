@@ -71,6 +71,7 @@ export type ShaderTableEntry = {
  * - `compile-failed`: the latest compile of a target failed (the output still runs an older one).
  * - `not-applied`: the function's file on disk differs from the text the output runs (unsaved in
  *   the output, or saved but not applied), or cannot be read.
+ * - `image` (M4X): the output cannot draw an image of a material that is used (missing, broken).
  */
 export type ShaderProblem =
   | {
@@ -81,7 +82,8 @@ export type ShaderProblem =
       message: string;
       diagnostics: readonly (Diagnostic | VfxModuleDiagnostic)[];
     }
-  | { type: 'not-applied'; functionId: string; file: string; message: string };
+  | { type: 'not-applied'; functionId: string; file: string; message: string }
+  | { type: 'image'; material: string; file: string; message: string };
 
 export type ExportShaders = {
   /** key -> compiled shader, for what the output runs now. */

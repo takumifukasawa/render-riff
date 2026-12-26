@@ -18,7 +18,7 @@ import {
   watchMaterials,
 } from './material-files';
 import { restoreFileSlots } from './file-slots';
-import { isOldVariant } from './material-images';
+import { isOldVariant, unreadableImages } from './material-images';
 import { savedMaterialFile, stateMaterial } from './material-state';
 import { textureKit } from './testing/texture-kit';
 
@@ -929,6 +929,27 @@ describe('M4T: textures', () => {
     await t.settle();
     expect(t.set('a')).toBeNull();
     expect(t.messages('materials/a.material.json')).toEqual([]);
+  });
+
+  it('M4X: what an export needs: the materials that name a drawn image, and the images that are none', async () => {
+    const t = await run(
+      {
+        'a.material.json': json('a', { textures: { color: 'bad.png', metallic: 'gone.png' } }),
+        'b.material.json': json('b', { textures: { color: 'x.png' } }),
+        'c.material.json': json('c', { textures: { normal: 'x.png' } }),
+      },
+      { 'x.png': '4x4', 'bad.png': 'broken' },
+    );
+    syncMaterials(t.m, ['a', 'b', 'c']);
+    await t.settle();
+    // by the file, not by what is loaded
+    expect(['a', 'b', 'c', 'nope'].map((id) => t.m.source.imaged(id))).toEqual([
+      ...[true, true, false, false],
+    ]);
+    expect(unreadableImages(t.m)).toEqual([
+      { material: 'a', file: 'textures/bad.png', message: 'is not an image that can be read' },
+      { material: 'a', file: 'textures/gone.png', message: 'file not found in the project' },
+    ]);
   });
 
   it('a shader gets the textured variant while a material gives it a built-in texture', async () => {

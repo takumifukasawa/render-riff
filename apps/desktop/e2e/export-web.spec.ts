@@ -59,7 +59,8 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { rolePathOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
+import { decomposeRigid } from '@render-riff/scene';
+import { rolePathOf, rot, rotQuat, testEntity } from '../../../packages/scene/src/test-builders';
 import { legacyVfxLaneEntity } from '../../../packages/scene/src/vfx-instances';
 import type { SceneGetResult } from '../src/shared/api/methods-document';
 import type { GraphGetResult } from '../src/shared/api/methods-graph';
@@ -68,6 +69,13 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import { launchApiApp } from './api-client';
 import { expect, test } from './fixtures';
+import {
+  quarters,
+  BLUE as BLUE_PIXEL,
+  GREEN as GREEN_PIXEL,
+  RED,
+  YELLOW,
+} from './material-textures-check';
 import { seedSketchRoot } from './sketch-root';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -838,6 +846,21 @@ Surface surface(Surface s, int steps, bool flip) {
 }
 `;
 
+/** M4X: reads an image it declares. */
+const DECAL = `/* rr-material
+{"params": {}, "textures": {"decal": {"doc": "The colour.", "colorSpace": "srgb"}}}
+*/
+Surface surface(Surface s) {
+    s.albedo = tex_decal(vUv).rgb;
+    return s;
+}
+`;
+const BOX = `float map(vec3 p) {
+    vec3 q = abs(p) - 0.5;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+`;
+
 type Rgb = [number, number, number];
 /** The mean colour (0..1) of 5 x 5 pixels of a PNG around each `(u, v)`. */
 async function coloursAt(
@@ -939,7 +962,7 @@ function expectNear(seen: readonly Rgb[], want: readonly Rgb[], text: string): v
     for (const k of [0, 1, 2]) expect(Math.abs(c[k]! - want[i]![k]!), text).toBeLessThan(0.04);
 }
 
-test('M2e: material files have the same colours in Chrome as in the app', async () => {
+test('M2e, M4X: material files, also on SDF objects, and images have the same colours in Chrome as in the app', async () => {
   test.setTimeout(300_000);
   const work = mkdtempSync(join(tmpdir(), 'rr-e2e-export-mat-'));
   const playerDir = join(work, 'player');
@@ -965,6 +988,14 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
   material('default', { values: { color: [1, 0.4, 0], emissive: [0.3, 0.05, 0] } });
   material('steps', { shader: 'steps.glsl', values: { steps: 1, flip: true } });
   material('unused', { shader: 'blue.glsl' });
+  for (const folder of ['textures', 'sdf'])
+    mkdirSync(join(sketchRoot, folder), { recursive: true });
+  const image = join(sketchRoot, 'textures', 'q.png');
+  writeFileSync(image, quarters(RED, GREEN_PIXEL, BLUE_PIXEL, YELLOW));
+  writeFileSync(join(sketchRoot, 'sdf', 'box.glsl'), BOX);
+  write('decal.glsl', DECAL);
+  material('image', { textures: { color: 'q.png' }, values: { color: [1, 1, 1] } });
+  material('decal', { shader: 'decal.glsl', textures: { decal: 'q.png' } });
   const {
     app,
     client,
@@ -999,6 +1030,17 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
         data: { material: 'steps', params: { steps: 3 } },
       },
     ];
+    // M4X: boxes that turn a side to the camera, seen right of and below their middle
+    const facing = rotQuat(...(decomposeRigid(cam).rotation as [number, number, number, number]));
+    const boxes = [
+      { id: 'image mesh', x: -0.9, role: 'mesh', data: { material: 'image' } },
+      { id: 'sdf', x: -0.3, role: 'sdf', data: { material: 'green' } },
+      // changed to `image` below: the pair it had stays out of the export
+      { id: 'image sdf', x: 0.3, role: 'sdf', data: { material: 'blue' } },
+      { id: 'decal sdf', x: 0.9, role: 'sdf', data: { material: 'decal' } },
+    ] as const;
+    const seenAt = (x: number) =>
+      place(x + 0.08, -0.53).map((v, k) => v + 0.175 * cam[8 + k]!) as [number, number, number];
     // nothing that moves in front of them
     const { scene } = await client.result<SceneGetResult>('scene.get', { layer: 'authored' });
     const moving = scene.entities.filter((e) => e.components.some((c) => c.type === 'particles'));
@@ -1007,18 +1049,32 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
         ...moving.map((e) => ({ op: 'remove', id: e.id })),
         {
           op: 'add',
-          entities: meshes.map((c) =>
-            testEntity({
-              id: c.id,
-              name: c.id,
-              parent: null,
-              transform: { t: place(c.x, c.y), r: rot(), s: [0.35, 0.35, 0.35] },
-              role: 'mesh',
-              sub: c.sub ?? 'cube',
-              data: c.data,
-              components: [],
-            }),
-          ),
+          entities: [
+            ...meshes.map((c) =>
+              testEntity({
+                id: c.id,
+                name: c.id,
+                parent: null,
+                transform: { t: place(c.x, c.y), r: rot(), s: [0.35, 0.35, 0.35] },
+                role: 'mesh',
+                sub: c.sub ?? 'cube',
+                data: c.data,
+                components: [],
+              }),
+            ),
+            ...boxes.map((c) =>
+              testEntity({
+                ...{ id: c.id, name: c.id, parent: null, components: [] },
+                transform: { t: place(c.x, -0.45), r: facing, s: [0.35, 0.35, 0.35] },
+                ...(c.role === 'mesh'
+                  ? { role: 'mesh', sub: 'cube', data: c.data }
+                  : {
+                      role: 'sdf',
+                      data: { map: 'box.glsl', size: [0.55, 0.55, 0.55], ...c.data },
+                    }),
+              }),
+            ),
+          ],
         },
       ],
       label: 'meshes',
@@ -1029,17 +1085,32 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
           const p = window.__renderRiffStage3!.project(w, 'game')!;
           return { u: p.u, v: p.v };
         }),
-      meshes.map((c) => place(c.x, c.y)),
+      [...meshes.map((c) => place(c.x, c.y)), ...boxes.map((c) => seenAt(c.x))],
     );
     const inApp = () => appColours(page, at);
     /** The strongest and the weakest channel. */
     const hue = (c: Rgb) =>
       `${'rgb'[c.indexOf(Math.max(...c))]!}${'rgb'[c.indexOf(Math.min(...c))]!}`;
     await expect
-      .poll(async () => (await inApp()).map((c, i) => (i === 1 ? hue(c)[1] : hue(c)[0])), {
-        timeout: 30_000,
-      })
-      .toEqual(['g', 'g', 'b', 'r', 'b']);
+      .poll(
+        async () => (await inApp()).map((c, i) => (i === 1 || i === 5 ? hue(c)[1] : hue(c)[0])),
+        { timeout: 30_000 },
+      )
+      // the image's bottom right quarter on the mesh (yellow), its top left one on the SDF objects
+      .toEqual(['g', 'g', 'b', 'r', 'b', 'b', 'g', 'b', 'r']);
+    const sdf = boxes[2];
+    const component = testEntity({ id: sdf.id, name: sdf.id, role: 'sdf', data: {} })
+      .components[0]!;
+    await client.result('scene.apply', {
+      ops: [
+        {
+          ...{ op: 'set', id: sdf.id, value: 'image' },
+          path: ['components', component.id, 'data', 'material'],
+        },
+      ],
+      label: 'image',
+    });
+    await expect.poll(async () => hue((await inApp())[7]!)[0], { timeout: 15_000 }).toBe('r');
 
     const report = await client.result<Report>('export.run', { dir: site });
     expect(report.ok, JSON.stringify(report.problems)).toBe(true);
@@ -1050,11 +1121,27 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
     ).toEqual([
       'materials/blue.glsl',
       'materials/blue.material.json',
+      'materials/decal.glsl',
+      'materials/decal.material.json',
       'materials/default.material.json',
       'materials/green.material.json',
+      'materials/image.material.json',
       'materials/steps.glsl',
       'materials/steps.material.json',
       'materials/tint.glsl',
+    ]);
+    expect(manifest.files.filter((f) => f.kind === 'texture')).toMatchObject([
+      { path: 'textures/q.png', bytes: readFileSync(image).length },
+    ]);
+    expect(readFileSync(join(site, 'textures', 'q.png'))).toEqual(readFileSync(image));
+    // every variant the player asks for, and no other
+    const { table } = JSON.parse(readFileSync(join(site, 'shaders.json'), 'utf8')) as {
+      table: Record<string, TableEntry>;
+    };
+    const ids = Object.values(table).map((e) => e.id);
+    expect(ids.filter((id) => /^(tex:|sdfMaterial:|map$|material\.)/.test(id)).sort()).toEqual([
+      ...['map', 'material.blue', 'material.steps', 'material.tint', 'sdfMaterial:box:tint'],
+      ...['tex:map', 'tex:material.decal', 'tex:sdfMaterial:box:decal'],
     ]);
 
     // the GLSL arrives late: the start screen waits for it
@@ -1062,6 +1149,34 @@ test('M2e: material files have the same colours in Chrome as in the app', async 
     const text = `app ${JSON.stringify(appSeen)} player ${JSON.stringify(seen)}`;
     console.log(`[m2e] ${text}`);
     expectNear(seen, appSeen, text);
+
+    // M4X: an image that is not in the folder is named on the page, instead of a start
+    rmSync(join(site, 'textures', 'q.png'));
+    const server = await serve(site);
+    try {
+      const player = await browser.newPage();
+      await player.goto(server.url);
+      await expect(player.locator('.rr-player-fatal')).toContainText('textures/q.png', {
+        timeout: 30_000,
+      });
+      expect(await player.locator('.rr-player-start').count()).toBe(0);
+    } finally {
+      await server.close();
+    }
+    // and one that is no image stops the export
+    writeFileSync(image, 'not an image');
+    await expect
+      .poll(async () => (await client.result<Report>('export.check', {})).problems.missing, {
+        timeout: 15_000,
+      })
+      .toEqual([
+        {
+          element: expect.stringMatching(/^material "(image|decal)"$/),
+          path: 'textures/q.png',
+          message: 'is not an image that can be read',
+        },
+        expect.objectContaining({ path: 'textures/q.png' }),
+      ]);
   } finally {
     await browser.close();
     client.socket.destroy();

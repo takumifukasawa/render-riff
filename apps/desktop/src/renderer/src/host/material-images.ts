@@ -9,6 +9,7 @@
 import {
   MATERIAL_TEXTURE_SLOTS,
   materialTextureUses,
+  TEXTURES_DIR,
   type MaterialFile,
   type MaterialTextureUse,
 } from '@render-riff/scene';
@@ -103,6 +104,22 @@ export function imageProblems(self: Materials, e: MaterialEntry, over = false): 
     if (s.problem !== null) return [`textures.${u.name}: ${s.problem}`];
     return over && s.over ? [`textures.${u.name}: ${u.file} is not loaded: too many textures`] : [];
   });
+}
+
+/** M4X: the images of the materials in use that are not there or cannot be read (an export stops). */
+export function unreadableImages(
+  self: Materials,
+): { material: string; file: string; message: string }[] {
+  const { textures } = self;
+  if (!textures) return [];
+  return [...self.referenced].flatMap((id) =>
+    (self.entries.get(id)?.images.uses ?? []).flatMap((u) => {
+      const e = textures.entries.get(textureKey(u));
+      if (e?.state !== 'missing' && e?.state !== 'failed') return [];
+      const message = e.state === 'missing' ? 'file not found in the project' : (e.problem ?? '');
+      return [{ material: id, file: `${TEXTURES_DIR}/${u.file}`, message }];
+    }),
+  );
 }
 
 /**
