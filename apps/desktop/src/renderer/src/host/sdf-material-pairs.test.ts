@@ -60,6 +60,8 @@ function setup() {
     materials: 0,
     entities: [] as Entity[],
     hidden: [] as Entity[],
+    /** A material file is read for the first time. */
+    reading: false,
   };
   const requests: CompileRequest[] = [];
   const real = compileWith(sc);
@@ -79,6 +81,7 @@ function setup() {
     },
     mapText: (map) => maps.get(map),
     shaderText: (shader) => shaders.get(shader),
+    reading: () => state.reading,
     onDiagnostics: (source, id, list) => setDiagnosticsOf(merged, source, id, list),
     onReleased: (r) => void released.push(`${r.sketchPath} ${r.fragmentIds.join()}`),
     now: () => state.now,
@@ -409,6 +412,32 @@ Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r + texTri_mask(vObjectPo
     t.state.materials++;
     await t.frame(3);
     expect(t.pairs.source.live('ball.glsl', 'tint.glsl')?.textured).toBe(false);
+  });
+
+  it('M4F2: no first build while a material file is still being read; a pair that has one goes on', async () => {
+    const t = setup();
+    Object.assign(t.materials, { late: 'late.glsl', twin: 'late.glsl' });
+    t.maps.set('cube.glsl', SPHERE);
+    const both = [sdf('b', 'late'), sdf('a', 'tint', 'cube.glsl')];
+    t.place(...both);
+    await t.frame(3);
+    expect(t.requests).toHaveLength(1);
+    // its GLSL file runs now, but another material may name it too
+    t.state.reading = true;
+    t.shaders.set('late.glsl', TINT);
+    t.place(...both, sdf('c', 'twin'));
+    await t.frame(3);
+    expect(t.requests).toHaveLength(1);
+    expect(pendingSdfPairs(t.pairs)).toEqual(['ball.glsl with late.glsl']);
+    t.maps.set('cube.glsl', `${SPHERE}// edited\n`);
+    await t.frame(3);
+    expect(t.requests.map((r) => r.sketchPath)).toEqual(['sdf/cube.glsl', 'sdf/cube.glsl']);
+    // the file is there: it has an image
+    t.state.reading = false;
+    t.imaged.add('twin');
+    t.state.materials++;
+    await t.frame(3);
+    expect(t.requests.slice(2).map((r) => r.fragmentId)).toEqual(['tex:sdfMaterial:ball:late']);
   });
 
   it('a material of values only with an image: the map file as tex:map, one per map file', async () => {

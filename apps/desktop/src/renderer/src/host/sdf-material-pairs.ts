@@ -14,6 +14,7 @@
  * M4X: a pair reads the images of the material (the textured variant of the template) when its GLSL
  * does, or while a material that draws it has a built-in image; the pipeline it had draws until then. A
  * map file whose material has images but no GLSL makes a "pair" with `shader` null (`tex:map`).
+ * M4F2: so no pair is built for the first time while a material is still being read (`reading`).
  *
  * At most `MAX_SDF_MATERIAL_PAIRS`, both kinds together; more get no pipeline of their own, with one diagnostic. A pair
  * nothing uses is given up after `PAIR_KEEP_MS`, so a script that switches back and forth, or a
@@ -75,6 +76,8 @@ export type SdfPairsDeps = {
   /** The text the map file / the material's GLSL file runs on `device` (undefined: none does). */
   mapText: (map: string, device: GPUDevice) => string | undefined;
   shaderText: (shader: string, device: GPUDevice) => string | undefined;
+  /** The file of a material in use is read for the first time (material-first-read.ts). */
+  reading?: () => boolean;
   /** What `source` (a pair) says about function `id` now. */
   onDiagnostics: (source: string, id: string, list: readonly EditorDiagnostic[]) => void;
   /** The pair with these requests was given up. */
@@ -328,12 +331,17 @@ export function frameSdfPairs(
   for (const p of pairsOf(self)) {
     if (p.unusedAt !== null && nowMs(self) - p.unusedAt >= PAIR_KEEP_MS) releasePair(self, p);
     else if (p.building !== null) building = p;
-    else if (!next && p.retryAt <= nowMs(self) && buildSource(self, p)) next = p;
+    else if (!next && p.retryAt <= nowMs(self) && buildSource(self, p) && !isHeld(self, p))
+      next = p;
   }
   // one at a time, but a build whose texts are old already is replaced at once
   if (building) next = buildSource(self, building) ? building : null;
   if (next) void build(self, next, buildSource(self, next)!);
 }
+
+/** Never built, and which variant it needs is not known yet. */
+const isHeld = (self: SdfPairs, p: SdfPair): boolean =>
+  p.requested === null && (self.d.reading?.() ?? false);
 
 /** What `p` is to be built of; null = nothing to do, or a file of it runs no text yet. */
 function buildSource(self: SdfPairs, p: SdfPair): NonNullable<SdfPair['tried']> | null {
