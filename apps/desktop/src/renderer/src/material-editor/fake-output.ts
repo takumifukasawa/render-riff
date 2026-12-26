@@ -5,12 +5,18 @@ import type { DocCallReply, DocCallRequest, EngineCommand } from '../host/protoc
 import type { EngineClient } from '../host/transport';
 import type { MaterialTick } from './live';
 
-type File = { version: 1; id: string; shader?: string; values?: Record<string, unknown> };
+type File = {
+  version: 1;
+  id: string;
+  shader?: string;
+  values?: Record<string, unknown>;
+  textures?: Record<string, string>;
+};
 type Op = { op: 'set' | 'remove'; path: string[]; value?: unknown };
 
 const BUILTIN = {
   ...{ color: [0.8, 0.8, 0.8], roughness: 0.5, metallic: 0 },
-  ...{ emissive: [0, 0, 0], emissiveIntensity: 1 },
+  ...{ emissive: [0, 0, 0], emissiveIntensity: 1, uvScale: [1, 1] },
 };
 
 export function createFakeOutput(files: Record<string, File>, params: ShaderApiParam[] = []) {
@@ -21,6 +27,9 @@ export function createFakeOutput(files: Record<string, File>, params: ShaderApiP
   const out = {
     files,
     bad: null as string | null,
+    /** Problems of a file that is valid. */
+    problems: [] as string[],
+    textures: undefined as MaterialGetResult['textures'],
     refuse: null as string | null,
     labels: [] as string[],
     steps: [] as string[],
@@ -58,7 +67,8 @@ export function createFakeOutput(files: Record<string, File>, params: ShaderApiP
     meshCount: 2,
     sdfCount: 0,
     ...(out.bad === null ? { material: files[name], values: out.valuesOf(name) } : {}),
-    problems: out.bad === null ? [] : [out.bad],
+    problems: out.bad === null ? out.problems : [out.bad],
+    ...(out.textures ? { textures: out.textures } : {}),
     params,
     meshes: [],
     sdfs: [],
@@ -70,7 +80,8 @@ export function createFakeOutput(files: Record<string, File>, params: ShaderApiP
     const file = structuredClone(files[name]!);
     for (const { op, path, value } of ops) {
       const [head, key] = path as ['values', string | undefined];
-      if (key === undefined) file[head] = value as Record<string, unknown>;
+      if (key === undefined && op === 'remove') delete file[head];
+      else if (key === undefined) file[head] = value as Record<string, unknown>;
       else if (op === 'set') file[head]![key] = value;
       else delete file[head]![key];
     }

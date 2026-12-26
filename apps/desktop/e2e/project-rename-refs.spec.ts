@@ -11,6 +11,7 @@
 //   project-rename-follow.spec.ts;
 // - DA1: an effect file: its id, the open scene and the running lane follow;
 // - a rename a reference could not load (a space in a map name) is refused inline, nothing moves;
+// - an image of `textures/` (M4U): the materials that name it follow, their undo steps too;
 // - a scene file that cannot be switched over is named in the panel (the partial-failure path is
 //   covered in vitest: main/project-files-rename.test.ts).
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,8 @@ import { STAGE3_TOGGLE_PLAYWRIGHT } from '../src/shared/stage3-toggle';
 import type {} from '../src/renderer/src/stage3/test-hook';
 import type {} from '../src/renderer/src/stage3/vfx/dev';
 import { expect, lastGoodFileOf, launchApp, test, type Launched } from './fixtures';
+import { launchApiApp } from './api-client';
+import { flatPng } from './material-textures-ui-check';
 import { seedSketchRoot } from './sketch-root';
 import { activateTab, toLayout } from './ui';
 import { roleDataOf, roleTypeOf, rot, testEntity } from '../../../packages/scene/src/test-builders';
@@ -267,5 +270,64 @@ test('Rename rewrites references: an SDF map in the open and a second saved scen
   } finally {
     await app?.close();
     rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('M4U: Rename of an image: the materials follow, and undo after it still works', async () => {
+  test.setTimeout(180_000);
+  const root = seedSketchRoot(mkdtempSync(join(tmpdir(), 'rr-e2e-m4u-rename-')));
+  for (const dir of ['materials', 'textures']) mkdirSync(join(root, dir), { recursive: true });
+  const file = (id: string) => join(root, 'materials', `${id}.material.json`);
+  for (const id of ['one', 'two'])
+    writeFileSync(
+      file(id),
+      JSON.stringify({ version: 1, id, textures: { color: 'wood.png', normal: 'other.png' } }),
+    );
+  writeFileSync(join(root, 'textures', 'wood.png'), flatPng([255, 0, 0]));
+  writeFileSync(join(root, 'textures', 'other.png'), flatPng([128, 128, 255]));
+  const { app, client, dir } = await launchApiApp({ sketchRoot: root });
+  try {
+    const { editor } = app.hook;
+    const textures = (id: string) =>
+      (JSON.parse(readFileSync(file(id), 'utf8')) as { textures?: unknown }).textures;
+    // a step whose undo brings the old name back
+    await client.result('material.apply', {
+      name: 'one',
+      ops: [{ op: 'remove', path: ['textures', 'color'] }],
+      label: 'No colour image',
+    });
+    expect(textures('one')).toEqual({ normal: 'other.png' });
+    await toLayout(editor, 'production');
+    await activateTab(editor, 'Project');
+    const panel = editor.locator('[data-slot="project-panel"]');
+    await panel.getByRole('button', { name: 'Refresh' }).click();
+    await panel.locator('[data-item-folder="textures"]').dblclick();
+    await panel.locator('[data-file-path="textures/wood.png"]').focus();
+    await editor.keyboard.press('F2');
+    const input = panel.getByTestId('project-rename-input');
+    await input.fill('oak.png');
+    await input.press('Enter');
+    await expect(panel.locator('[data-slot="project-op-status"]')).toContainText(
+      'Renamed textures/wood.png to textures/oak.png',
+    );
+    expect(textures('two')).toEqual({ color: 'oak.png', normal: 'other.png' });
+    // one step, and it is not the rename
+    const got = () => client.result('material.get', { name: 'one' });
+    await expect.poll(got).toMatchObject({ canUndo: true, undoLabel: 'No colour image' });
+    await client.result('material.undo', { name: 'one' });
+    expect(textures('one')).toEqual({ color: 'oak.png', normal: 'other.png' });
+    expect(await got()).toMatchObject({ canUndo: false });
+
+    // Delete says which materials use it
+    await panel.locator('[data-file-path="textures/oak.png"]').click({ button: 'right' });
+    await editor.getByTestId('project-menu').getByTestId('project-menu-delete').click();
+    const question = panel.locator('[data-slot="project-confirm"]');
+    await expect(question).toContainText('material "one"');
+    await expect(question).toContainText('material "two"');
+  } finally {
+    client.socket.destroy();
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });

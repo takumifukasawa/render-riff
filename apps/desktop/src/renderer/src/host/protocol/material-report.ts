@@ -16,6 +16,8 @@ export type MaterialInfo = {
   declaration?: MaterialDeclaration | null;
   /** What is wrong with the GLSL file its file names, as it is now (absent: nothing). */
   shaderProblems?: readonly string[];
+  /** M4U: what is wrong with the images its file names (absent: nothing). */
+  imageProblems?: readonly string[];
 };
 
 export type MaterialsReport = {

@@ -391,7 +391,8 @@ export function ProjectPanel({
       const r = await dropOsFiles(e);
       if (!r) return;
       const m = importMessages(r);
-      setOpError(m.error);
+      // an error hides the status line: it says what was copied too
+      setOpError(m.error && m.status ? `${m.status}; ${m.error}` : m.error);
       setOpStatus(m.status);
       if (r.ok && r.imported.length > 0) await refresh();
     },

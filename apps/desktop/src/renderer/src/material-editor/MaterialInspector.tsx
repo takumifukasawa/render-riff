@@ -1,6 +1,7 @@
 /**
  * EDITOR window (M3c, plan f4-m3-materials.md D9): the Inspector while a material file is selected:
- * the file, its shader, how many meshes use it, and one row per value (MaterialRow.tsx). It shows
+ * the file, its shader, how many meshes use it, one row per value
+ * (MaterialRow.tsx) and per texture (TextureRow.tsx). It shows
  * the page's document store (page.ts); the file and its history are the output window's.
  */
 import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
@@ -12,6 +13,7 @@ import {
 } from '@render-riff/scene';
 import type { MaterialGetResult } from '../../../shared/api/methods-material';
 import { materialPath } from '../../../shared/project-material-refs';
+import type { TextureSnapshot } from '../../../shared/texture-files';
 import { subscribeDocEdit, type DocEditState } from '../doc-edit/store';
 import type { MaterialsReport } from '../host/protocol/material-report';
 import { Note, Readout, Row } from '../inspector/controls';
@@ -23,9 +25,12 @@ import { useEditorScene } from '../scene/use-editor-scene';
 import { StartOutputButton } from '../ui/StartOutputButton';
 import { isTimelineHeld, pageMaterialLive, subscribeMaterialLive, type MaterialLive } from './live';
 import { MaterialValueRow } from './MaterialRow';
-import { liveFieldOf, materialRows, overMaterialLimit } from './model';
+import { liveFieldOf, materialRows, overMaterialLimit, UV_SCALE_ROW } from './model';
 import { openMaterialShader } from './open-material';
 import { pageMaterialEdit, type MaterialEditStore } from './page';
+import { textureRows } from './texture-rows';
+import { MaterialTextureRow } from './TextureRow';
+import { useTextureFiles } from './use-texture-files';
 import './material-editor.css';
 
 /** A collapsible section; its open state is remembered like the other Inspector sections. */
@@ -143,6 +148,8 @@ export function MaterialView(p: {
   users: number;
   sdfUsers?: number;
   report: MaterialsReport | null;
+  /** The images of `textures/` (null: not known). */
+  images?: TextureSnapshot | null;
 }) {
   const { id, store, live } = p;
   const st = useSyncExternalStore(
@@ -156,7 +163,10 @@ export function MaterialView(p: {
   // (the store follows the selection: for one render it can hold the one before)
   const copy = st.name === id ? st.copy : null;
   const rows = useMemo(() => (copy ? materialRows(copy) : []), [copy]);
-  const driven = rows.filter((r) => isTimelineHeld(live, id, liveFieldOf(r))).map((r) => r.label);
+  const textures = useMemo(() => (copy ? textureRows(copy) : []), [copy]);
+  const driven = [...rows, UV_SCALE_ROW]
+    .filter((r) => isTimelineHeld(live, id, liveFieldOf(r)))
+    .map((r) => r.label);
   const { shader } = (copy?.material ?? {}) as { shader?: string };
   return (
     <div className="bg-vj-panel text-vj-panel-fg min-h-full text-xs" data-slot="inspector">
@@ -202,11 +212,22 @@ export function MaterialView(p: {
         <Status st={st.name === id ? st : { ...st, status: 'loading' }} />
       ) : (
         copy.status === 'ok' && (
-          <ScreenSection id="material-values" title="Values">
-            {rows.map((row) => (
-              <MaterialValueRow key={`${id}/${row.name}`} {...{ store, st, live, row }} />
-            ))}
-          </ScreenSection>
+          <>
+            <ScreenSection id="material-values" title="Values">
+              {rows.map((row) => (
+                <MaterialValueRow key={`${id}/${row.name}`} {...{ store, st, live, row }} />
+              ))}
+            </ScreenSection>
+            <ScreenSection id="material-textures" title="Textures">
+              {textures.map((row) => (
+                <MaterialTextureRow
+                  key={`${id}/${row.name}`}
+                  {...{ store, st, row, images: p.images ?? null }}
+                />
+              ))}
+              <MaterialValueRow {...{ store, st, live, row: UV_SCALE_ROW }} />
+            </ScreenSection>
+          </>
         )
       )}
     </div>
@@ -217,6 +238,7 @@ export function MaterialView(p: {
 export function MaterialInspector({ id }: { id: string }) {
   const scene = useEditorScene();
   const report = useMaterialsReport();
+  const images = useTextureFiles();
   const users = useMemo(() => entitiesOfMaterial(scene?.scene.entities ?? [], id), [scene, id]);
   return (
     <MaterialView
@@ -226,6 +248,7 @@ export function MaterialInspector({ id }: { id: string }) {
       users={users.length}
       sdfUsers={users.filter((e) => primaryType(e) === 'sdf').length}
       report={report}
+      images={images}
     />
   );
 }

@@ -2,7 +2,7 @@
  * M4T: the images of the materials (material-files.ts): what each material in use wants from the
  * texture store (texture-store.ts), and the set it is drawn with. A slot whose image is on its way or
  * cannot be read keeps the one it had. An image that arrives moves `revision` (the meshes are packed
- * again), not `fileRevision`: the editor is told nothing.
+ * again), not `fileRevision`: the editor is told only what is wrong with one (`imageProblems`).
  * Also which GLSL files need the textured variant because a material gives them a built-in texture
  * (material-variant.ts). Plain functions.
  */

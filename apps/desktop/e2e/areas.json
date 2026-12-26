@@ -308,7 +308,7 @@
         "apps/desktop/src/preload/textures.ts",
         "apps/desktop/src/renderer/src/stage3/scene/{material-textures,mesh-fragment-wgsl}.ts",
         "apps/desktop/src/renderer/src/host/{sdf-material-pairs,sdf-pair-errors,merged-diagnostics}.ts",
-        "apps/desktop/src/shared/{project-doc-folders,project-material-refs}.ts",
+        "apps/desktop/src/shared/{project-doc-folders,project-material-refs,project-texture-refs}.ts",
         "apps/desktop/src/renderer/src/{material-editor,doc-edit}/**",
         "apps/desktop/src/renderer/src/selection/material-selection.ts",
         "packages/scene/src/material-*.ts"
