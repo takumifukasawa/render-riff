@@ -222,9 +222,28 @@ vec3 rrTriWeights(vec3 n) {
     w *= w;
     return w / max(w.x + w.y + w.z, 1e-20);
 }
+// M4N: the tangent-space normal of a texel (glTF: x = image right, y = image up), unit length
+// whatever the mips averaged; a texel without a direction is flat.
+vec3 rrNormalTexel(vec4 c) {
+    vec3 t = c.xyz * 2.0 - 1.0;
+    float l = length(t);
+    return l > 0.01 ? t / l : vec3(0.0, 0.0, 1.0);
+}
 ",
     );
     s
+}
+
+/// Texture `rrTex_<name>` at `p` on the side of `axis` that the normal `n` points to.
+fn plane_sample(name: &str, axis: &str) -> String {
+    let c = axis.to_lowercase();
+    let plane = |v: &str| format!("rrPlane{axis}({v}, rrSide(n.{c}))");
+    format!(
+        "textureGrad(sampler2D(rrTex_{name}, rrTexSmp), {}, {}, {})",
+        plane("p"),
+        plane("rrPosDx"),
+        plane("rrPosDy")
+    )
 }
 
 /// The projection from three sides of texture `rrTex_<name>` as function `function`.
@@ -236,26 +255,74 @@ fn tri_function(function: &str, name: &str) -> String {
     );
     for (axis, term) in [("X", "vec4 c ="), ("Y", "c +="), ("Z", "c +=")] {
         let c = axis.to_lowercase();
-        let plane = |v: &str| format!("rrPlane{axis}({v}, rrSide(n.{c}))");
-        let _ = writeln!(
-            s,
-            "    {term} w.{c} * textureGrad(sampler2D(rrTex_{name}, rrTexSmp), {}, {}, {});",
-            plane("p"),
-            plane("rrPosDx"),
-            plane("rrPosDy")
-        );
+        let _ = writeln!(s, "    {term} w.{c} * {};", plane_sample(name, axis));
     }
     s.push_str("    return c;\n}\n");
     s
 }
 
+/// The world normal `n` with the normal texture from three sides (M4N). Each side tilts it along the
+/// directions of its image: `rrPlaneX` .. in the world, unit length whatever the object's scale
+/// (as the tangents of a mesh). Whiteout blend, as a change of `n`: a flat texel changes nothing.
+const TRI_NORMAL: &str = "vec3 rrTriNormal(vec3 p, vec3 nObj, mat4 model, vec3 n) {
+    vec3 w = rrTriWeights(nObj);
+    vec3 x = rrNormalTexel(rrTriNormalX(p, nObj));
+    vec3 y = rrNormalTexel(rrTriNormalY(p, nObj));
+    vec3 z = rrNormalTexel(rrTriNormalZ(p, nObj));
+    vec3 side = vec3(rrSide(nObj.x), rrSide(nObj.y), rrSide(nObj.z));
+    vec2 dir = vec2(rrSide(rrUvScale.x), rrSide(rrUvScale.y));
+    vec3 size = max(vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz)), vec3(1e-20));
+    vec3 a = normalize(nObj / size);
+    vec3 d = w.x * vec3((x.z - 1.0) * a.x, x.y * dir.y, -x.x * side.x * dir.x)
+        + w.y * vec3(y.x * dir.x, (y.z - 1.0) * a.y, -y.y * side.y * dir.y)
+        + w.z * vec3(z.x * side.z * dir.x, z.y * dir.y, (z.z - 1.0) * a.z);
+    vec3 r = n + mat3(model) * (d / size);
+    float l = length(r);
+    return l > 1e-6 ? r / l : n;
+}
+";
+
 /// The built-in textures projected from three sides, for the SDF templates.
 pub(crate) fn builtin_tri_functions() -> String {
-    ["color", "roughness", "metallic"]
+    let mut s: String = ["color", "roughness", "metallic"]
         .iter()
         .map(|name| tri_function(&format!("rrTri_{name}"), name))
-        .collect()
+        .collect();
+    for axis in ["X", "Y", "Z"] {
+        let _ = write!(
+            s,
+            "vec4 rrTriNormal{axis}(vec3 p, vec3 n) {{
+    return {};
+}}
+",
+            plane_sample("normal", axis)
+        );
+    }
+    s.push_str(TRI_NORMAL);
+    s
 }
+
+/// The mesh's normal `n` (towards the viewer) with the normal texture's `t` (M4N). The mesh has no
+/// tangents: the directions in which the uv grows on the surface come from the changes of the world
+/// position and of `vUv` over one pixel (Schueler's cotangent frame), each of unit length as glTF's
+/// tangents. Without them (the uv does not change) `n` stays.
+pub(crate) const MESH_NORMAL: &str =
+    "vec3 rrMeshNormal(vec3 n, vec3 t, vec3 worldDx, vec3 worldDy) {
+    vec3 a = cross(worldDy, n);
+    vec3 b = cross(n, worldDx);
+    float side = rrSide(dot(worldDx, a));
+    vec3 u = (a * rrUvDx.x + b * rrUvDy.x) * side;
+    vec3 v = (a * rrUvDx.y + b * rrUvDy.y) * side;
+    float uu = dot(u, u);
+    float vv = dot(v, v);
+    if (!(uu > 1e-30 && vv > 1e-30)) {
+        return n;
+    }
+    vec3 r = u * (t.x * inversesqrt(uu)) - v * (t.y * inversesqrt(vv)) + n * t.z;
+    float l = length(r);
+    return l > 1e-6 ? r / l : n;
+}
+";
 
 /// `vUv` and `tex_<name>(uv)`, `texLod_<name>(uv, lod)`, `texTri_<name>(p, n)` of every declared
 /// texture.
@@ -283,6 +350,8 @@ pub(crate) const MESH_DERIVATIVES: &str = "    rrUvDx = dFdx(rrMeshUv);
     rrUvDy = dFdy(rrMeshUv);
     rrPosDx = dFdx(vObjectPos);
     rrPosDy = dFdy(vObjectPos);
+    vec3 rrWorldDx = dFdx(vWorldPos);
+    vec3 rrWorldDy = dFdy(vWorldPos);
 ";
 
 /// Mesh `main`, once the record `m` is read.
@@ -294,8 +363,8 @@ pub(crate) const MESH_SETUP: &str = "    rrUvScale = rrUvScaleOf(m);
 
 /// `main` of a template, the built-in textures on the `Surface s` before `surface()`. `sample`: the
 /// texture `name` at this pixel. Roughness and metallic are glTF's channels, so one image can be both.
-/// The normal texture is bound and not applied yet (M4N).
-fn builtins(sample: impl Fn(&str) -> String) -> String {
+/// `normal`: the value of `s.normal` with the normal texture.
+fn builtins(sample: impl Fn(&str) -> String, normal: &str) -> String {
     let apply = [
         (1, "albedo", "color", "rgb"),
         (4, "roughness", "roughness", "g"),
@@ -312,15 +381,31 @@ fn builtins(sample: impl Fn(&str) -> String) -> String {
             sample(name)
         );
     }
+    let _ = write!(
+        s,
+        "    if (rrHasTexture(m, 2)) {{
+        s.normal = {normal};
+    }}
+"
+    );
     s
 }
 
 pub(crate) fn mesh_builtins() -> String {
-    builtins(|name| format!("textureGrad(sampler2D(rrTex_{name}, rrTexSmp), vUv, rrUvDx, rrUvDy)"))
+    let sample =
+        |name: &str| format!("textureGrad(sampler2D(rrTex_{name}, rrTexSmp), vUv, rrUvDx, rrUvDy)");
+    let normal = format!(
+        "rrMeshNormal(n, rrNormalTexel({}), rrWorldDx, rrWorldDy)",
+        sample("normal")
+    );
+    builtins(sample, &normal)
 }
 
 pub(crate) fn sdf_builtins() -> String {
-    builtins(|name| format!("rrTri_{name}(p, nObj)"))
+    builtins(
+        |name| format!("rrTri_{name}(p, nObj)"),
+        "rrTriNormal(p, nObj, o.model, n)",
+    )
 }
 
 /// The change of the hit point over one pixel: from the hit of this pixel's ray to where the ray of

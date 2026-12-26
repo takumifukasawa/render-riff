@@ -34,7 +34,7 @@
 use crate::fragment_template::{surface_prelude, GBUFFER_ENCODE_GLSL, SURFACE_MAIN_ENCODE};
 use crate::material_textures::{
     mesh_builtins, parse_textures, texture_prelude, user_functions, MaterialTexture,
-    MATERIAL_UV_LOCATION, MESH_DERIVATIVES, MESH_SETUP,
+    MATERIAL_UV_LOCATION, MESH_DERIVATIVES, MESH_NORMAL, MESH_SETUP,
 };
 pub use crate::slot_file::diagnostic_line;
 use crate::slot_file::{self, param_args, PackedParam, SlotFile};
@@ -280,6 +280,7 @@ fn compile_mesh(fragment_id: &str, src: &str, textures: bool) -> MaterialCompile
             "layout(location = {MATERIAL_UV_LOCATION}) in vec2 rrMeshUv;\n"
         ));
         head.push(&texture_prelude(declared));
+        head.push(MESH_NORMAL);
         head.push(&user_functions(declared));
     }
     file.compile(fragment_id, src, &head, textures, |d| {
