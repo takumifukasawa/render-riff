@@ -1,9 +1,24 @@
 # AI からの操作とチャットの共通化（render-riff / silverbox）
 
 - 作成: 2026-12-24
-- 状態: 確定（ユーザー、2026-12-24）。S1・S2 完了、S3 が進行中
+- 状態: 確定（ユーザー、2026-12-24）。S1・S2 完了。S3 は実装済みで実際の AI アプリからの接続確認が残る。S4 は不足を直して 0.2.0 を公開済みで、契約の固定（1.0.0）が残る
+- 統括: 2026-12-26 に `render-riff-main` のセッションへ移した（ユーザー）。続きは次の「現在地と次の一手」
 - 関連: 決定 [0021](../../decisions/0021-ai-control-interface.md)、[0045](../../decisions/0045-ai-chat-panel.md)、silverbox の決定 0008（AI からの操作は MCP から始める）
 - 置き場: 共通パッケージのリポジトリができたら、仕様はそちらへ移し、ここには render-riff の作業だけを残す
+
+## 現在地と次の一手（2026-12-26）
+
+`app-mcp-bridge`（このリポジトリの隣の `../app-mcp-bridge`）は `main` = `origin/main` = `8af3906`、npm の `latest` は 0.2.0。残っている worktree とブランチは無い。render-riff は 0.1.0、silverbox の `main` は 0.1.2 を使う。
+
+1. **silverbox への接続確認（ユーザーの操作待ち）** ユーザーが、変わっても困らない写真を開き、設定（⌘,）の「開いている写真を AI アプリが見て編集することを許可」をオンにする。オンになると `~/.silverbox/instances/` に json ができ、設定の画面に登録用のコマンドが出る。その後、Claude Code に silverbox の MCP サーバーを登録し、写真を見る、設定を読む、露出を少し変える、取り消す、古い番号での変更が断られる、の順に確かめる。登録と露出の試し書きはユーザーが承認済み（2026-12-25）。問題は silverbox のセッションへ知らせ、こちらでは直さない。
+2. **Claude Desktop からの確認** 1 の後。設定ファイルの変更はユーザーに別に確認する。
+3. **render-riff を 0.2.0 に上げる** 1 の結果を見てから。`conflict`、`checkParams`、`chooseTool` を使うかも決める。`params` の宣言 57 件に、検査が対応していないキーワードは無い（2026-12-25 に確認）。
+4. **契約の固定（1.0.0）** render-riff と silverbox の両方で 0.2.0 を使った後。silverbox が 0.2.0 を採用するかは、silverbox のセッションがユーザーに確かめる（連絡済み）。
+5. **S5・S6** 別のアプリで使うか、アプリ内の会話を作るかをユーザーが決める。会話は silverbox で数週間使ってから。
+
+守ること: `app-mcp-bridge` の push と npm への公開は、そのつどユーザーの承認を得る。`main` に push したversionが新しいと CI が npm に承認待ちで登録し、ユーザーが npmjs.com で承認する（同リポジトリの `docs/releasing.md`）。公開リポジトリの `src/`・README・CHANGELOG に特定のアプリ名を書かない。silverbox のコードと、起動中の silverbox には触らない。
+
+未確認: Claude Code / Claude Desktop からの実際の接続、AI クライアントが `listChanged` に反応するか、Windows。
 
 ## 目的
 
@@ -133,5 +148,5 @@ S1 は render-riff だけでも価値がある（権限の宣言が無い問題�
 - 2026-12-25: silverbox で分かった不足のうち、設定で受け口をオン・オフする機能と、出力先のパイプが閉じたときの扱いを `app-mcp-bridge` 0.1.2 に入れた（`e48322b`、`harness check --full` は 7 件通過）。同日に CI の承認待ち登録とユーザーの承認で npm に公開し、npm から入れて受け口のオン・オフまで確かめた。silverbox は 0.1.1 のままで動く。
 - S4 で契約を固定する前に決めること（`app-mcp-bridge` の `docs/tech-debt.md` #3〜#6）: `seq` を書き込みの前提として調べる仕組みと `conflict`、接続状態と呼び出しを画面に知らせる仕組み、schema の必須・型・範囲の検査、アプリが 2 つ開いているときの選び方。設計の下書きと試作を `app-mcp-bridge` のブランチ `contract-next` で進める（ユーザー、2026-12-25: 作業を先に進める）。採用と公開はユーザーが決める。
 - 2026-12-25: S4 の実装と検査が済み、`app-mcp-bridge` 0.2.0 の候補とした（手元のブランチ `contract-next`、`190a414`。`main` へは未取り込み、未 push、未公開）。入れたもの: 書き込みの前提（`seq` と `conflict`）、引数の検査（`checkParams`、`apiParamProblems`）、アプリの選択（`chooseTool`）、違うバージョン同士の接続のテスト。画面の印の仕組みは入れず、README の例だけにした。`harness check --full` は 7 件通過、最新の npm での `check:pack` と漏えい検査（全履歴）も通過。決定とレビューの指摘は同リポジトリの `docs/plans/completed/contract-next.md`。
-- 再開するとき（上から順に）: (1) 0.2.0 の push と npm への登録の承認をユーザーにもらう。もらったら `contract-next` を `main` に取り込み、`docs/releasing.md` の手順で進める。公開後に `test/version-compat.test.ts` へ 0.2.0 を足す。(2) ユーザーが silverbox の設定をオンにしたら、Claude Code に登録し、写真を見る、露出を変える、戻す、古い `seq` が断られる、の順に確かめる（登録と試し書きは承認済み、2026-12-25）。その後に Claude Desktop。(3) silverbox が 0.2.0 を使うか（`conflict` の理由の名前と、返事から今の `seq` を外す件を含む）は silverbox のセッションがユーザーに確かめる。(4) render-riff を 0.2.0 に上げ、両方のアプリで使ってから契約を固定する（1.0.0）。
-- 2026-12-26: `app-mcp-bridge` 0.2.0 を npm に公開した（ユーザーの承認。`main` の `7d9e0b6`）。npm から入れ直して動作を確かめ、違うバージョン同士の接続のテストに 0.2.0 を足した（`8af3906`、39 件通過、未 push）。上の「再開するとき」の (1) は済み。次は (2) から。
+- （2026-12-25 時点。今は「現在地と次の一手」が優先）再開するとき（上から順に）: (1) 0.2.0 の push と npm への登録の承認をユーザーにもらう。もらったら `contract-next` を `main` に取り込み、`docs/releasing.md` の手順で進める。公開後に `test/version-compat.test.ts` へ 0.2.0 を足す。(2) ユーザーが silverbox の設定をオンにしたら、Claude Code に登録し、写真を見る、露出を変える、戻す、古い `seq` が断られる、の順に確かめる（登録と試し書きは承認済み、2026-12-25）。その後に Claude Desktop。(3) silverbox が 0.2.0 を使うか（`conflict` の理由の名前と、返事から今の `seq` を外す件を含む）は silverbox のセッションがユーザーに確かめる。(4) render-riff を 0.2.0 に上げ、両方のアプリで使ってから契約を固定する（1.0.0）。
+- 2026-12-26: `app-mcp-bridge` 0.2.0 を npm に公開した（ユーザーの承認。`main` の `7d9e0b6`）。npm から入れ直して動作を確かめ、違うバージョン同士の接続のテストに 0.2.0 を足した（`8af3906`、39 件通過、同日に push 済み）。上の「再開するとき」の (1) は済み。次は (2) から。

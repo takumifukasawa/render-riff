@@ -6,7 +6,7 @@
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、788753b1 まで push 済み。その後の不具合の修正（NEXT の先頭）は未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルの統括は 2026-12-26 に `render-riff-main` のセッションへ移した（ユーザー。続きは NEXT 0++++）。外部 API は別セッションが統括している（shared-ai-access.md）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、788753b1 まで push 済み。その後の不具合の修正（NEXT の先頭）は未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルの統括は 2026-12-26 に `render-riff-main` のセッションへ移した（ユーザー。続きは NEXT 0++++）。外部 API（`app-mcp-bridge`、silverbox との共通化）の統括も同日に `render-riff-main` へ移した（続きは shared-ai-access.md の「現在地と次の一手」）。
 
 ## 状態
 
