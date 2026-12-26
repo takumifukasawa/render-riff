@@ -73,6 +73,7 @@
 
 ## 再開の手順
 
+0. 統括は 2026-12-26 から `render-riff-main` のセッション（ユーザー）。始める前に、M4A / M4R の後に入った不具合の修正（RA2、SC1、DA2、SH2 など）で指示文の行番号と `mat4-common.txt` の並行作業の範囲がずれていないかを確かめる。
 1. M4S と M4T を並行で始める（どちらも M4A に依存。互いに触るファイルはほぼ分かれる）。指示文は `.harness/state/instructions/m4s.txt` と `m4t.txt`、共通の規則は `mat4-common.txt`（git 管理外。無ければ「設計」と V1〜V10 から作り直す）。
 2. シェーダーとの取り決めは [crates/shader-compiler/README.md](../../../crates/shader-compiler/README.md) の「Material variants (M4A)」。要求の id と `code` は [shader-variant.ts](../../../apps/desktop/src/shared/shader-variant.ts)。
 3. M4A で残したもの: `uvScale` を param の予約名にするのは M4T（`packages/scene` の `materialReserved` の写しと一緒に）。group 3 を使う雛形は naga と Tint で通ることだけを確かめてあり、描画では未確認。画像の向きと mip は M4T と M4X で目で見る。

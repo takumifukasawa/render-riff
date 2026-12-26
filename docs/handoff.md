@@ -2,11 +2,11 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-25 17:40
+最終更新: 2026-12-26
 
 ## いま何をしているか（1〜3 行）
 
-backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、788753b1 まで push 済み。その後の不具合の修正（NEXT の先頭）は未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルと外部 API は別セッションが統括している（f4-materials.md、shared-ai-access.md）。
+backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` と値の表、自作のポストパス（G5）、マテリアル（F4 の M1a〜M3）、隠れた Stage 1 の描画の停止（S1H）、外部 API の仕組みの npm パッケージ化（S2c）まで `stage4` に merge 済み、788753b1 まで push 済み。その後の不具合の修正（NEXT の先頭）は未 push。動いている実装役と worktree は無い。次はユーザーの試用（NEXT 0〜0a）。マテリアルの統括は 2026-12-26 に `render-riff-main` のセッションへ移した（ユーザー。続きは NEXT 0++++）。外部 API は別セッションが統括している（shared-ai-access.md）。
 
 ## 状態
 

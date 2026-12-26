@@ -1,6 +1,6 @@
 # F4 M3 マテリアルのファイルの編集画面と MIDI
 
-状態: 実装と最終レビューの修正は済み（2026-12-25、`stage4` の 51e1e9dd、未 push）。残りはユーザーの試用（修正後の `harness check --full` は決定ログの最後の行）。
+状態: 実装と最終レビューの修正は済み（2026-12-25、`stage4` の 51e1e9dd、push 済み）。残りはユーザーの試用（修正後の `harness check --full` は決定ログの最後の行）。
 
 親の計画: [f4-materials.md](f4-materials.md)（D1〜D7、Q-M1〜Q-M3 は回答済み）。
 
