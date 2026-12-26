@@ -90,6 +90,8 @@ describe('project-file IPC stays inside projectRoot() (PJ01)', () => {
     for (const f of files) {
       await expect(call(CHANNELS.sketchSave, 'default', 'x', f), f).rejects.toThrow();
       await expect(call(CHANNELS.sketchLoad, 'default', f, 'x'), f).rejects.toThrow();
+      const image = f.replace(/glsl|cube|sh/, 'png');
+      await expect(call(CHANNELS.texturesRead, image), image).rejects.toThrow();
     }
     expect(walk(project)).toEqual(before);
     expect(readdirSync(base).filter((n) => n !== 'user')).toEqual(['project']);

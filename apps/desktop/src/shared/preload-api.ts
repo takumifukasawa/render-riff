@@ -1,3 +1,4 @@
+import type { TextureFilesApi } from './texture-files';
 import type { PanelId } from './panels';
 import type { FunctionFiles } from './function-files';
 import type { Look } from './project-look';
@@ -481,6 +482,8 @@ export interface PreloadApi {
     restart(): Promise<void>;
   };
   sketch: SketchApi;
+  /** M4T: the images of `textures/`. */
+  textures: TextureFilesApi;
   /** TL07: both windows. */
   timelineFiles: TimelineFilesApi;
   capture: CaptureApi;

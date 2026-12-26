@@ -22,6 +22,7 @@ import { createScriptsApi, createScriptToolsApi, createScriptTrustApi } from './
 import { createSketchApi } from './sketch';
 import { createAudioFilesApi } from './audio';
 import { createOutputAudioApi } from './output-audio';
+import { createTexturesApi } from './textures';
 import { createRemoteLayoutApi } from './remote-layout';
 import { createMidiTargetsApi } from './midi-targets';
 import { createTimelineFilesApi } from './timeline';
@@ -105,6 +106,7 @@ const full: PreloadApi = {
     },
   },
   sketch: createSketchApi(ipcRenderer),
+  textures: createTexturesApi(ipcRenderer),
   timelineFiles: createTimelineFilesApi(ipcRenderer),
   menu: createMenuApi(),
   lastGood: createLastGoodApi(ipcRenderer),
