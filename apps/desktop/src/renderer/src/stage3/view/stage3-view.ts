@@ -173,6 +173,7 @@ import type { MeshMaterialSource } from '../scene/mesh-material-source';
 import { meshInstanceBounds, syncMeshInstances } from '../scene/mesh-instances';
 import { createShadowParams, shadowSettings, type ShadowParamSet } from '../scene/shadow-params';
 import { createSdfParams, sdfSettings, type SdfParamSet } from '../scene/sdf-params';
+import { materialTextureGroup, type MaterialTextureSet } from '../scene/material-textures';
 import type { SdfPairSource } from '../scene/sdf-pair-source';
 import { createSdfObjects, syncSdfObjects, type SdfObjects } from '../scene/sdf-objects';
 import { createSceneLights, syncSceneLights, type SceneLights } from '../scene/scene-lights';
@@ -489,6 +490,8 @@ export function createStage3View(o: Stage3ViewOptions): Stage3View {
       },
       pipeline: (file, device) => o.sdfPipeline?.(file, device) ?? null,
       shaded: (file, shader, device) => o.sdfPairs?.pipeline(file, shader, device) ?? null,
+      textureGroup: (images, device) =>
+        materialTextureGroup(device, images as MaterialTextureSet | null),
       camera: (ctx) => (ctx.view.camera as Stage3Inputs<CameraFrame> | null)?.cameraBuffer ?? null,
       settings: () => sdfSettings(self.sdfParams, self.sdfNow),
       // panic bypass skips user code: no SDF object is drawn (decision 0011 #15)

@@ -25,6 +25,8 @@
  * M4S: an object whose material has a GLSL file is drawn with the pipeline of the two files together
  * (template `fragmentSdfMaterial`, `SdfPassOptions.shaded`). `surface()` does not move the hit, so
  * every depth-only draw (shadow, selection mask) stays with the map file's own pipeline.
+ * M4X: such a pipeline may read the images of the material (bind group `MATERIAL_TEXTURE_GROUP`, the
+ * textured templates); it has a layout of its own, everything else keeps the three groups.
  *
  * Shadows: the same fragment module in a depth-only pipeline (`SDF shadow`), drawn by the host's
  * shadow provider through `drawShadowSdfPass` with the light's Camera block; the depth copy is a
@@ -52,6 +54,7 @@ import {
   FRAGMENT_ENTRY,
   FRAGMENT_FRAME_BYTES,
   FRAME_FLOAT_COUNT,
+  MATERIAL_TEXTURE_GROUP,
   SURFACE_DEFAULT_METALLIC,
   SURFACE_DEFAULT_ROUGHNESS,
   writeFrameUniform,
@@ -116,6 +119,11 @@ export interface SdfObjectInput {
    * `color` with the built-in roughness / metallic and no emissive.
    */
   material?: ArrayLike<number>;
+  /**
+   * M4X: the images of its material (`SdfPassOptions.textureGroup` knows them). With them `shaded` is
+   * asked also when there is no `shader`.
+   */
+  images?: object | null;
 }
 
 /**
@@ -425,16 +433,36 @@ export function sdfShared(device: GPUDevice): SdfShared {
   return s;
 }
 
+const texturedLayouts = new WeakMap<GPUBindGroupLayout, GPUPipelineLayout>();
+
+/** The layout of the pipelines that read images: the three groups and `textures`. */
+function texturedLayout(device: GPUDevice, textures: GPUBindGroupLayout): GPUPipelineLayout {
+  let layout = texturedLayouts.get(textures);
+  if (!layout) {
+    const { camLayout, frameLayout, objectLayout } = sdfShared(device);
+    layout = device.createPipelineLayout({
+      label: 'sdf, textured',
+      bindGroupLayouts: [camLayout, frameLayout, objectLayout, textures],
+    });
+    texturedLayouts.set(textures, layout);
+  }
+  return layout;
+}
+
+/** The pipelines that read group `MATERIAL_TEXTURE_GROUP`. */
+const texturedPipelines = new WeakSet<GPURenderPipeline>();
+
 function sdfPipelineDescriptor(
   device: GPUDevice,
   fragment: GPUShaderModule,
   label: string,
   shadow: boolean,
+  textures?: GPUBindGroupLayout,
 ): GPURenderPipelineDescriptor {
   const s = sdfShared(device);
   return {
     label,
-    layout: s.layout,
+    layout: textures ? texturedLayout(device, textures) : s.layout,
     vertex: {
       module: s.vertex,
       entryPoint: SDF_VERTEX_ENTRY,
@@ -479,12 +507,22 @@ export async function buildSdfPipeline(
   return g;
 }
 
-/** M4S: the G-buffer pipeline of a map file shaded by a material file (no depth-only twin). */
-export const buildSdfMaterialPipeline = (
+/**
+ * M4S: the G-buffer pipeline of a map file shaded by a material file (no depth-only twin). M4X:
+ * `textures` = the layout of the images' group, for the module of a textured variant.
+ */
+export async function buildSdfMaterialPipeline(
   device: GPUDevice,
   fragment: GPUShaderModule,
-): Promise<GPURenderPipeline> =>
-  device.createRenderPipelineAsync(sdfPipelineDescriptor(device, fragment, 'sdf material', false));
+  textures?: GPUBindGroupLayout,
+): Promise<GPURenderPipeline> {
+  const label = textures ? 'sdf material, textured' : 'sdf material';
+  const pipeline = await device.createRenderPipelineAsync(
+    sdfPipelineDescriptor(device, fragment, label, false, textures),
+  );
+  if (textures) texturedPipelines.add(pipeline);
+  return pipeline;
+}
 
 export function sdfShadowPipeline(gbuffer: GPURenderPipeline): GPURenderPipeline | null {
   return shadowOf.get(gbuffer) ?? null;
@@ -500,9 +538,12 @@ export interface SdfPassOptions<V> {
   pipeline: (map: string, device: GPUDevice) => GPURenderPipeline | null;
   /**
    * M4S: the G-buffer pipeline of `map` shaded by the material file `shader` (null = none yet: the
-   * map's own pipeline draws with the material's values).
+   * map's own pipeline draws with the material's values). M4X: `shader` null = the map file with the
+   * images of a material that has values only.
    */
-  shaded?: (map: string, shader: string, device: GPUDevice) => GPURenderPipeline | null;
+  shaded?: (map: string, shader: string | null, device: GPUDevice) => GPURenderPipeline | null;
+  /** M4X: the bind group of `images` for a pipeline that reads them (null = none: all white). */
+  textureGroup?: (images: object | null, device: GPUDevice) => GPUBindGroup;
   /** The view's Camera block (null = skip the view). */
   camera: (ctx: PassContext<V>) => GPUBuffer | null;
   settings?: () => SdfSettings;
@@ -521,6 +562,8 @@ export interface SdfPassStats {
   copies: number;
   /** Times objects were drawn into the shadow map. */
   shadowDraws: number;
+  /** Objects drawn this frame with a pipeline that reads images (0: no group more than before M4X). */
+  textured: number;
   /** The maps drawn this frame. */
   maps: string[];
   /**
@@ -544,6 +587,8 @@ export type SdfPass<V = unknown> = GraphPass<V> & {
   materialData: Float32Array<ArrayBuffer>;
   /** Per drawn record: its G-buffer pipeline (index = record = instance index). */
   draws: GPURenderPipeline[];
+  /** Per drawn record: the images' group its G-buffer pipeline reads (null: it reads none). */
+  groups: (GPUBindGroup | null)[];
   /** Per drawn record: its depth-only pipeline, always the map file's (shadow, selection mask). */
   depths: (GPURenderPipeline | null)[];
   /** Per drawn record: the input it was packed from (same index as `draws`). */
@@ -576,13 +621,14 @@ export function createSdfPass<V = unknown>(o: SdfPassOptions<V>): SdfPass<V> {
     data: new Float32Array(SDF_OBJECT_FLOATS * 4),
     materialData: new Float32Array(SDF_MATERIAL_FLOATS * 4),
     draws: [],
+    groups: [],
     depths: [],
     inputs: [],
     camBinds: new Map(),
     objectBinds: new Map(),
     objectBindsFor: null,
     settingsNow: { ...DEFAULT_SDF },
-    stats: { drawn: 0, skipped: 0, copies: 0, shadowDraws: 0, maps: [], frame: -1 },
+    stats: { drawn: 0, skipped: 0, copies: 0, shadowDraws: 0, textured: 0, maps: [], frame: -1 },
     prepareFrame: (frame, device) => prepareFrameSdfPass(self, frame, device),
     encode: (encoder, ctx) => encodeSdfPass(self, encoder, ctx),
     destroy: () => destroySdfPass(self),
@@ -614,9 +660,11 @@ export function prepareFrameSdfPass<V>(
   const s = self.o.settings?.() ?? DEFAULT_SDF;
   self.settingsNow = s;
   self.draws = [];
+  self.groups = [];
   self.depths = [];
   self.inputs = [];
   self.stats.drawn = 0;
+  self.stats.textured = 0;
   self.stats.skipped = 0;
   self.stats.maps = [];
   const list = s.enabled && !self.o.bypassUser?.() ? self.o.objects() : [];
@@ -632,8 +680,13 @@ export function prepareFrameSdfPass<V>(
       continue;
     }
     packSdfMaterial(self.materialData, self.draws.length * SDF_MATERIAL_FLOATS, obj);
-    const shaded = obj.shader == null ? null : self.o.shaded?.(obj.map, obj.shader, device);
-    self.draws.push(shaded ?? p);
+    const { shader = null, images = null } = obj;
+    const own = shader === null && images === null;
+    const pipeline = (own ? null : self.o.shaded?.(obj.map, shader, device)) ?? p;
+    const group = texturedPipelines.has(pipeline) ? self.o.textureGroup!(images, device) : null;
+    if (group) self.stats.textured++;
+    self.draws.push(pipeline);
+    self.groups.push(group);
     self.depths.push(sdfShadowPipeline(p));
     self.inputs.push(obj);
     maps.add(obj.map);
@@ -758,10 +811,13 @@ export function encodeSdfPass<V>(
   rp.setBindGroup(SDF_OBJECT_GROUP, objectBind(self, device, depthView));
   rp.setVertexBuffer(0, sdfShared(device).cube);
   let bound: GPURenderPipeline | null = null;
+  let images: GPUBindGroup | null = null;
   for (let i = 0; i < n; i++) {
     const p = self.draws[i]!;
     if (p !== bound) rp.setPipeline(p);
     bound = p;
+    const group = self.groups[i]!;
+    if (group && group !== images) rp.setBindGroup(MATERIAL_TEXTURE_GROUP, (images = group));
     rp.draw(SDF_PROXY_VERTEX_COUNT, 1, 0, i);
   }
   rp.end();
@@ -857,6 +913,7 @@ export function destroySdfPass<V>(self: SdfPass<V>): void {
   self.frameBind = null;
   self.capacity = 0;
   self.draws = [];
+  self.groups = [];
   self.depths = [];
   self.inputs = [];
   self.camBinds.clear();

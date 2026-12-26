@@ -189,14 +189,17 @@ const always = () => true;
 
 /**
  * The table of what the output runs now, and the targets whose latest compile failed (of the
- * functions `inUse`: G5R).
+ * functions `inUse`: G5R). `ships`: the slot compiles that belong in the table (M4X: not a variant
+ * the output has left).
  */
 export async function shaderTableOf(
   rec: CompileRecord,
   inUse: (t: CompileTarget) => boolean = always,
+  ships: (t: CompileTarget) => boolean = always,
 ): Promise<ExportShaders> {
   const table: ExportShaders['table'] = {};
-  for (const s of [...rec.slots.values(), ...rec.modules.values()]) {
+  const slots = [...rec.slots.values()].filter((s) => ships(s.req));
+  for (const s of [...slots, ...rec.modules.values()]) {
     const { kind, id } = shaderTargetOf(s.req.fragmentId);
     table[await shaderKey(s.req)] = { kind, id, ...s.entry };
   }

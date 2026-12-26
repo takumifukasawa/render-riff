@@ -13,6 +13,7 @@ import {
   type MeshMaterialSource,
 } from './mesh-material-source';
 import { createSdfObjects, syncSdfObjects } from './sdf-objects';
+import { textureSetOf, type TextureImage } from './material-textures';
 import type { SdfPairSource } from './sdf-pair-source';
 import { roleSpec, rot, testEntity, withRole } from '@render-riff/scene/src/test-builders';
 
@@ -123,6 +124,7 @@ describe('materials of SDF objects (M4S)', () => {
       revision: () => state.revision,
       of: (id) => by[id] ?? UNKNOWN_MATERIAL,
       waiting: (id) => waits.has(id),
+      imaged: () => false, // (what the pairs are built for: sdf-material-pairs.test.ts)
       pipeline: () => null,
     };
     const pairs: SdfPairSource = {
@@ -177,10 +179,35 @@ describe('materials of SDF objects (M4S)', () => {
     near(shown.material, 12, [1, 5]);
     // the pair still runs a text that declared the params in another order, and one more
     t.state.live = {
+      textured: false,
       declaration: { doc: null, params: [param(0, 'b'), { ...param(1, 'old'), default: [9] }] },
     };
     t.state.pairs++;
     near(t.show(data, false).material, 12, [5, 9, 0]);
+  });
+
+  it('M4X: the images and their bits only once a pipeline that reads them draws it', () => {
+    const t = setup();
+    const image = { id: 1 } as TextureImage;
+    const set = textureSetOf([image, null, null, image, null, null, null, null])!;
+    t.by['plain'] = { ...t.by['plain']!, textures: set };
+    t.by['glsl'] = { ...t.by['glsl']!, textures: set };
+    for (const material of ['plain', 'glsl']) {
+      t.state.live = null;
+      let shown = t.show({ material });
+      expect(shown.images).toBeNull();
+      near(shown.material, 7, [0]);
+      t.state.live = { declaration: DECL, textured: false };
+      expect(t.show({ material }).images).toBeNull();
+      t.state.live = { declaration: DECL, textured: true };
+      t.state.pairs++;
+      shown = t.show({ material }, false);
+      expect(shown.images).toBe(set);
+      near(shown.material, 7, [0b1001]);
+    }
+    // nothing the built-in look draws: the map file`s own pipeline
+    t.by['plain'] = { ...t.by['plain']!, textures: textureSetOf([null, image])! };
+    expect(t.show({ material: 'plain' }).images).toBeNull();
   });
 
   it('keeps its look while a new material is on its way', () => {

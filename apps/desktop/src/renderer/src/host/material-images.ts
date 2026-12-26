@@ -13,6 +13,7 @@ import {
   type MaterialTextureUse,
 } from '@render-riff/scene';
 import {
+  isDrawnSlot,
   TEXTURE_SLOT_COUNT,
   textureSetOf,
   type MaterialTextureSet,
@@ -118,6 +119,10 @@ export function pendingImages(self: Materials, e: MaterialEntry, all = true): st
 
 const givesBuiltin = (f: MaterialFile): boolean =>
   MATERIAL_TEXTURE_SLOTS.some((slot) => f.textures?.[slot] !== undefined);
+
+/** `f` names an image for a slot the built-in look draws (`normal` is not yet: M4N). */
+export const givesDrawnImage = (f: MaterialFile | null): boolean =>
+  MATERIAL_TEXTURE_SLOTS.some((slot, i) => f?.textures?.[slot] !== undefined && isDrawnSlot(i));
 
 /** The GLSL files a material in use gives a built-in texture: compiled as the textured variant. */
 export function followVariants(self: Materials): void {

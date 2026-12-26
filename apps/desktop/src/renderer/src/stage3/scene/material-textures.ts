@@ -35,6 +35,9 @@ export const TEXTURE_SLOT_COUNT = MATERIAL_TEXTURE_SLOTS.length + MATERIAL_MAX_D
 /** The slots the built-in look applies: all but `normal` (M4N). */
 const APPLIED_MASK = 0b1101;
 
+/** Built-in slot `slot` is one of those. */
+export const isDrawnSlot = (slot: number): boolean => (APPLIED_MASK & (1 << slot)) !== 0;
+
 /** The set of `images` (one per slot); null = there is none. */
 export function textureSetOf(images: readonly (TextureImage | null)[]): MaterialTextureSet | null {
   if (images.every((x) => x === null)) return null;

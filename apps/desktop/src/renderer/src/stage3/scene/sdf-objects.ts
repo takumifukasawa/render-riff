@@ -9,6 +9,8 @@
  * (never `default`): the built-in values in its own colour. `shader` = the GLSL file of its
  * material: the pass draws it with the pipeline of (map, shader) once there is one. While a new
  * material is still being read or compiled the object keeps its look (material-looks.ts).
+ * M4X: `images` = those of its material, once a pipeline that reads them draws it; until then it has
+ * the look without them.
  * Rebuilt only when the revision of the scene, the materials or the pairs changes.
  */
 import type { SdfObjectInput } from '@render-riff/render-graph/standard';
@@ -25,6 +27,7 @@ import {
 } from '@render-riff/scene';
 import { dropOldLooks, keptLook, type MaterialLooks } from './material-looks';
 import { MESH_MATERIAL_FLOATS, packMaterialRecord, warnDroppedParams } from './material-record';
+import { drawsTextures } from './material-textures';
 import type { MeshSceneSource } from './mesh-instances';
 import type { MeshMaterial, MeshMaterialSource } from './mesh-material-source';
 import type { SdfPairSource } from './sdf-pair-source';
@@ -84,9 +87,12 @@ function packObject(
   const v = resolveMeshMaterial(look, answer?.values, dropped, answer ? answer.declaration : null);
   warnDroppedParams('sdf', id, dropped, o.warned, warned, o.log);
   const shader = (answer && 'shader' in answer ? answer.shader : null) ?? null;
-  const live = shader === null ? null : (m.pairs?.live(data.map, shader) ?? null);
+  const images = (answer && 'textures' in answer ? answer.textures : null) ?? null;
+  const own = shader === null && !drawsTextures(images);
+  const live = own ? null : (m.pairs?.live(data.map, shader) ?? null);
+  const drawn = live?.textured ? images : null;
   const material = new Float32Array(MESH_MATERIAL_FLOATS);
-  packMaterialRecord(material, 0, v, live ? live.declaration : answer?.declaration);
+  packMaterialRecord(material, 0, v, live ? live.declaration : answer?.declaration, drawn?.mask);
   return {
     map: data.map,
     shader,
@@ -94,6 +100,7 @@ function packObject(
     halfSize: [data.size[0], data.size[1], data.size[2]],
     color: [material[0]!, material[1]!, material[2]!],
     material,
+    images: drawn,
   };
 }
 

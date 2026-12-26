@@ -23,25 +23,25 @@ import { launchApiApp } from './api-client';
 import { expect } from './fixtures';
 import { seedSketchRoot } from './sketch-root';
 
-type Vec3 = [number, number, number];
-type Quat = [number, number, number, number];
-type Rgb = readonly [number, number, number];
+export type Vec3 = [number, number, number];
+export type Quat = [number, number, number, number];
+export type Rgb = readonly [number, number, number];
 
-const RED: Rgb = [255, 0, 0];
-const GREEN: Rgb = [0, 255, 0];
-const BLUE: Rgb = [0, 0, 255];
-const YELLOW: Rgb = [255, 255, 0];
-const WHITE: Rgb = [255, 255, 255];
-const BLACK: Rgb = [0, 0, 0];
+export const RED: Rgb = [255, 0, 0];
+export const GREEN: Rgb = [0, 255, 0];
+export const BLUE: Rgb = [0, 0, 255];
+export const YELLOW: Rgb = [255, 255, 0];
+export const WHITE: Rgb = [255, 255, 255];
+export const BLACK: Rgb = [0, 0, 0];
 
-function png(size: number, at: (x: number, y: number) => Rgb): Buffer {
+export function png(size: number, at: (x: number, y: number) => Rgb): Buffer {
   const rgba = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) rgba.set([...at(x, y), 255], (y * size + x) * 4);
   return encodePng(rgba, size, size);
 }
 /** Quarters: top left, top right, bottom left, bottom right. */
-const quarters = (a: Rgb, b: Rgb, c: Rgb, d: Rgb) =>
+export const quarters = (a: Rgb, b: Rgb, c: Rgb, d: Rgb) =>
   png(64, (x, y) => (y < 32 ? (x < 32 ? a : b) : x < 32 ? c : d));
 const flat = (c: Rgb) => png(8, () => c);
 

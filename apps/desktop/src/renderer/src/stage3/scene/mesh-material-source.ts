@@ -18,6 +18,11 @@ export type MeshMaterial = {
 };
 
 export type MeshMaterialSource = {
+  /**
+   * M4X: the file of `id` names an image for a built-in slot that is drawn, loaded or not: what its SDF
+   * objects are compiled for (the same answer in the web player, whatever arrives first).
+   */
+  readonly imaged: (id: string) => boolean;
   /** Changes when any answer of `of` may have changed: the instances are packed again. */
   readonly revision: () => number;
   /** The material `id` (a mesh that names none asks for `default`). */

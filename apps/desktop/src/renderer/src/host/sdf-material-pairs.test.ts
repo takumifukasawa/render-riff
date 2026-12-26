@@ -19,6 +19,7 @@ import {
   createSdfPairs,
   disposeSdfPairs,
   frameSdfPairs,
+  isSdfPairRequest,
   MAX_SDF_MATERIAL_PAIRS,
   PAIR_KEEP_MS,
   pendingSdfPairs,
@@ -50,6 +51,8 @@ function setup() {
   const maps = new Map([['ball.glsl', SPHERE]]);
   const shaders = new Map([['tint.glsl', TINT]]);
   const materials: Record<string, string | null> = { plain: null, tint: 'tint.glsl' };
+  /** The materials with an image for a built-in slot. */
+  const imaged = new Set<string>();
   const state = {
     device: fakeDevice() as GPUDevice | null,
     now: 0,
@@ -77,13 +80,14 @@ function setup() {
     mapText: (map) => maps.get(map),
     shaderText: (shader) => shaders.get(shader),
     onDiagnostics: (source, id, list) => setDiagnosticsOf(merged, source, id, list),
-    onReleased: (id) => void released.push(id),
+    onReleased: (r) => void released.push(`${r.sketchPath} ${r.fragmentIds.join()}`),
     now: () => state.now,
   });
   const source: MeshMaterialSource = {
     revision: () => state.materials,
     of: (id) => ({ shader: materials[id] ?? null, values: {}, declaration: undefined }),
     waiting: () => false,
+    imaged: (id) => imaged.has(id),
     pipeline: () => null,
   };
   const layer = (entities: Entity[]) => ({ version: 8 as const, entities });
@@ -95,13 +99,28 @@ function setup() {
     }
   };
   return {
-    ...{ pairs, maps, shaders, materials, state, requests, over, shown, merged, released, frame },
+    ...{
+      imaged,
+      pairs,
+      maps,
+      shaders,
+      materials,
+      state,
+      requests,
+      over,
+      shown,
+      merged,
+      released,
+      frame,
+    },
     place: (...list: Entity[]) => {
       state.entities = list;
       state.scene++;
     },
     messages: (id: string) => (shown.get(id) ?? []).map((d) => d.message),
-    drawn: (map = 'ball.glsl', shader = 'tint.glsl') =>
+    uses: (fragmentId: string, map = 'ball') =>
+      usesSdfPair(pairs, { sketchPath: `sdf/${map}.glsl`, fragmentId }),
+    drawn: (map = 'ball.glsl', shader: string | null = 'tint.glsl') =>
       state.device && pairs.source.pipeline(map, shader, state.device),
   };
 }
@@ -149,7 +168,7 @@ describe('which pairs there are', () => {
     expect(pendingSdfPairs(t.pairs, 'other.glsl')).toEqual([]);
     await t.frame(2);
     expect(pendingSdfPairs(t.pairs)).toEqual([]);
-    expect(usesSdfPair(t.pairs, 'sdfMaterial:ball:tint')).toBe(true);
+    expect(t.uses('sdfMaterial:ball:tint')).toBe(true);
   });
 
   it('an unused one goes after a while, not at once', async () => {
@@ -158,7 +177,7 @@ describe('which pairs there are', () => {
     await t.frame(3);
     t.place(sdf('a'));
     await t.frame();
-    expect(usesSdfPair(t.pairs, 'sdfMaterial:ball:tint')).toBe(false);
+    expect(t.uses('sdfMaterial:ball:tint')).toBe(false);
     t.state.now = PAIR_KEEP_MS - 1;
     t.place(sdf('a', 'tint'));
     await t.frame(2);
@@ -167,7 +186,7 @@ describe('which pairs there are', () => {
     await t.frame();
     t.state.now += PAIR_KEEP_MS;
     await t.frame();
-    expect(t.released).toEqual(['sdfMaterial:ball:tint']);
+    expect(t.released).toEqual(['sdf/ball.glsl sdfMaterial:ball:tint,tex:sdfMaterial:ball:tint']);
     expect(statsSdfPairs(t.pairs).pairs).toEqual([]);
     expect(t.pairs.source.live('ball.glsl', 'tint.glsl')).toBeNull();
   });
@@ -328,29 +347,6 @@ describe('errors (V8)', () => {
     ]);
   });
 
-  it('M4T: a GLSL file that reads a texture or vUv: one diagnostic, drawn as the map file until it does not', async () => {
-    const t = setup();
-    const mask = `/* rr-material
-{"params": {}, "textures": {"mask": {"doc": "Where."}}}
-*/
-Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r + tex_mask(vUv * 2.0).r; return s; }
-`;
-    t.place(sdf('a', 'tint'));
-    for (const text of [mask, 'Surface surface(Surface s) { s.albedo.rg = vUv; return s; }']) {
-      t.shaders.set('tint.glsl', text);
-      await t.frame(3);
-      expect(t.messages('material.tint')).toEqual([
-        expect.stringMatching(/^textures and vUv work on meshes only.*together with .*ball\.glsl/),
-      ]);
-      expect(t.drawn()).toBeNull();
-      expect(pendingSdfPairs(t.pairs)).toEqual([]);
-    }
-    t.shaders.set('tint.glsl', TINT);
-    await t.frame(3);
-    expect(t.messages('material.tint')).toEqual([]);
-    expect(t.drawn()).not.toBeNull();
-  });
-
   it('the compiler host is down: tried again after a while; the diagnostic goes', async () => {
     const t = setup();
     t.over.answer = async () => ({ result: null, hostError: 'gone' });
@@ -365,6 +361,110 @@ Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r + tex_mask(vUv * 2.0).r
     expect(t.drawn()).not.toBeNull();
     expect(t.messages('material.tint')).toEqual([]);
   });
+});
+
+describe('images (M4X)', () => {
+  const MASK = `/* rr-material
+{"params": {}, "textures": {"mask": {"doc": "Where."}}}
+*/
+Surface surface(Surface s) { s.albedo *= tex_mask(vUv).r + texTri_mask(vObjectPos, vNormal).r; return s; }
+`;
+
+  it('GLSL that reads a texture or vUv is compiled as the textured variant, and back', async () => {
+    const t = setup();
+    t.place(sdf('a', 'tint'));
+    for (const text of [MASK, 'Surface surface(Surface s) { s.albedo.rg = vUv; return s; }']) {
+      t.shaders.set('tint.glsl', text);
+      await t.frame(3);
+      expect(t.messages('material.tint')).toEqual([]);
+      expect(t.drawn()).not.toBeNull();
+      expect(t.pairs.source.live('ball.glsl', 'tint.glsl')?.textured).toBe(true);
+      expect(t.uses('tex:sdfMaterial:ball:tint')).toBe(true);
+      expect(t.uses('sdfMaterial:ball:tint')).toBe(false);
+    }
+    t.shaders.set('tint.glsl', TINT);
+    await t.frame(3);
+    expect(t.pairs.source.live('ball.glsl', 'tint.glsl')?.textured).toBe(false);
+    expect(t.uses('tex:sdfMaterial:ball:tint')).toBe(false);
+  });
+
+  it('a built-in image of one of the materials: the pipeline there draws until the other is ready', async () => {
+    const t = setup();
+    t.materials['twin'] = 'tint.glsl';
+    t.place(sdf('a', 'tint'), sdf('b', 'twin'));
+    await t.frame(3);
+    const plain = t.drawn();
+    t.imaged.add('twin');
+    t.state.materials++;
+    await t.frame();
+    expect(t.drawn()).toBe(plain);
+    await t.frame(2);
+    expect(t.drawn()).not.toBe(plain);
+    expect(t.requests.map((r) => r.fragmentId)).toEqual([
+      'sdfMaterial:ball:tint',
+      'tex:sdfMaterial:ball:tint',
+    ]);
+    expect(t.requests[1]!.code).toBe(t.requests[0]!.code);
+    t.imaged.clear();
+    t.state.materials++;
+    await t.frame(3);
+    expect(t.pairs.source.live('ball.glsl', 'tint.glsl')?.textured).toBe(false);
+  });
+
+  it('a material of values only with an image: the map file as tex:map, one per map file', async () => {
+    const t = setup();
+    t.imaged.add('plain');
+    t.maps.set('cube.glsl', SPHERE);
+    t.place(sdf('a', 'plain'), sdf('b', 'plain', 'cube.glsl'), sdf('c'));
+    await t.frame(1);
+    expect(pendingSdfPairs(t.pairs)).toContain('cube.glsl with textures');
+    await t.frame(4);
+    expect(t.requests.map((r) => [r.sketchPath, r.fragmentId, r.code])).toEqual([
+      ['sdf/ball.glsl', 'tex:map', SPHERE],
+      ['sdf/cube.glsl', 'tex:map', SPHERE],
+    ]);
+    expect(t.drawn('cube.glsl', null)).not.toBeNull();
+    expect(t.pairs.source.live('ball.glsl', null)).toMatchObject({ textured: true });
+    expect(isSdfPairRequest('tex:map') && !isSdfPairRequest('map')).toBe(true);
+    t.place(sdf('a', 'plain'));
+    await t.frame();
+    expect([t.uses('tex:map'), t.uses('tex:map', 'cube')]).toEqual([true, false]);
+    t.state.now = PAIR_KEEP_MS;
+    await t.frame();
+    expect(t.released).toEqual(['sdf/cube.glsl tex:map']);
+  });
+
+  it('its errors are the map file`s', async () => {
+    const t = setup();
+    t.imaged.add('plain');
+    t.over.answer = async () => ({ result: null, hostError: 'gone' });
+    t.place(sdf('a', 'plain'));
+    await t.frame(2);
+    expect(t.messages('sdf.ball')).toEqual([
+      "compiler host: gone (together with a material's textures)",
+    ]);
+    expect(t.drawn('ball.glsl', null)).toBeNull();
+    t.over.answer = null;
+    t.state.now = 1000;
+    await t.frame(3);
+    expect(t.messages('sdf.ball')).toEqual([]);
+    expect(t.drawn('ball.glsl', null)).not.toBeNull();
+  });
+
+  it('the limit counts them too', async () => {
+    const t = setup();
+    t.imaged.add('plain');
+    const all = Array.from({ length: MAX_SDF_MATERIAL_PAIRS + 1 }, (_, i) => {
+      t.maps.set(`m${i}.glsl`, SPHERE);
+      return sdf(`e${i}`, i % 2 ? 'tint' : 'plain', `m${i}.glsl`);
+    });
+    t.place(...all);
+    await t.frame(MAX_SDF_MATERIAL_PAIRS * 3);
+    expect(t.requests).toHaveLength(MAX_SDF_MATERIAL_PAIRS);
+    expect(t.shown.get('sdf.m32')).toMatchObject([
+      { path: 'sketches/sdf/m32.glsl', message: expect.stringMatching(/textures.*limit 32/) },
+    ]);
+  }, 30_000);
 });
 
 describe('the device', () => {

@@ -88,6 +88,7 @@ function materials(byId: Record<string, Partial<MeshMaterial>>): MeshMaterialSou
     revision: () => 1,
     of: (id) => full(byId[id] ?? {}),
     waiting: () => false,
+    imaged: () => false,
     pipeline: () => null,
   };
 }

@@ -200,6 +200,7 @@ test('T416 A5: an SDF sphere is hidden by nearer real depth and hides the wall b
     const sdf = () => page.evaluate(() => window.__renderRiffStage3!.sdf());
     await expect.poll(async () => (await sdf()).drawn, { timeout: 30_000 }).toBe(1);
     expect((await sdf()).maps).toEqual(['sphere.glsl']);
+    expect((await sdf()).textured).toBe(0); // M4X: no images, no bind group more
     await page.waitForTimeout(300);
 
     const size = await gameSize(page);
