@@ -61,6 +61,8 @@ echo "$LINE" | grep -q 'packaged=true' || { echo "not running as packaged"; exit
 echo "$LINE" | grep -q "wasm=.*/Contents/Resources/shader-compiler-wasm/" || { echo "wasm not under Resources"; exit 1; }
 if echo "$LINE" | grep -q 'app.asar'; then echo "wasm path is inside app.asar"; exit 1; fi
 test -f "$UD/sketches/default/acceleration.glsl" || { echo "default sketch not created in userData"; exit 1; }
+# the packaged app keeps its own userData folder, apart from `npm run dev` (app name = productName)
+grep -aqE '"productName": *"RenderRiff"' "$APP/Contents/Resources/app.asar" || { echo "app.asar package.json has no productName RenderRiff: the app would share userData with npm run dev; check extraMetadata in electron-builder.yml"; exit 1; }
 # the app icon (electron-builder.yml mac.icon), not Electron's default
 cmp -s apps/desktop/resources/icon/icon.icns "$APP/Contents/Resources/icon.icns" || { echo "Resources/icon.icns is not apps/desktop/resources/icon/icon.icns: check mac.icon in electron-builder.yml"; exit 1; }
 # RV01: the sample project a first New Project copies ships in Resources (electron-builder

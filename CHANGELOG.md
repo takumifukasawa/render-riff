@@ -6,6 +6,7 @@ Changes that affect scene files, scripts or the API (F7) clients. Format: [Keep 
 
 ### Changed
 
+- The packaged desktop app keeps its settings (window layout, recent projects, the sample's copy) in its own `RenderRiff` folder; before, it shared `@render-riff/desktop` with `npm run dev`. Settings of an earlier packaged build are not carried over.
 - Menus, fix: a menu, a select list or a dialog that lies over the edge between two panels takes the clicks there; the edge was above it and a click on that strip did nothing.
 - Inspector (M4F3): meshes and SDF objects have a UV Scale row: their own value or the material's, with undo and "Revert to material value".
 - Materials, fixes (M4F2): the web player no longer reports a missing shader when a material with an image loads after another one that shares its GLSL file; an SDF object keeps its look for as long as its new material takes to load.

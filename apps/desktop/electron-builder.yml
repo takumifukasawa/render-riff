@@ -1,6 +1,10 @@
 # Packaging (T11). macOS arm64, unsigned, `--dir` output only (no dmg, no notarization).
 appId: dev.renderriff.desktop
 productName: RenderRiff
+# app.getName() reads the package.json inside app.asar, and userData is named after it. Without this
+# the packaged app and `npm run dev` share `@render-riff/desktop` (window layout, projects.json).
+extraMetadata:
+  productName: RenderRiff
 directories:
   output: dist/package
 # Only the electron-vite output goes into app.asar; every runtime dependency is
