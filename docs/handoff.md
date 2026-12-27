@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-26
+最終更新: 2026-12-27
 
 ## いま何をしているか（1〜3 行）
 
@@ -27,6 +27,10 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 ## NEXT（依存順）
 
+- **再開したらまずここ（2026-12-27）**: 動いている実装は無く、次の 3 つはどれもユーザーの返事か操作を待っている。互いに依存しない。
+  - M4 の試用の感想（0++++）。指摘が出たら直す。
+  - `stage4` の push の了承。2026-12-27 に準備（セキュリティのレビューと固有名詞の確認）から始めてよいかを聞き、返事はまだ無い。`--full` は済んでいて、残りの手順は 0b。
+  - silverbox の設定（⌘,）の許可をユーザーがオンにすること。`~/.silverbox/instances/*.json` ができたらオンになっている。セッションを変えたら待ち受けを掛け直す。続きは plans/active/shared-ai-access.md の「現在地と次の一手」。
 - **不具合の修正 12 件分を `stage4` に取り込み済み、未 push（2026-12-25）**: DA1 / DA2（ファイルの改名・保存・undo）、RA1 / RA2（Stage 3、VFX、描画）、TF1（Timeline）、PA1（Web player）、CF1（撮影と MIDI）、AF1（外部 API）、SH1 / SH2（ウィンドウ、メニュー、IME、キー）、SC1（シーン編集）、VS1（スクリプトと VFX）。内容は CHANGELOG の [Unreleased]、調査の報告は `.harness/state/reports/HUNT-*.md`（git 管理外）。
 - **アプリのアイコンを組み込み済み（2026-12-25、ユーザーが高架橋案の 50% を採用）**: 元は `apps/desktop/resources/icon/render-riff.svg`。直したら `npm run gen:icons` で macOS / Windows / iOS / Web player の画像を作り直す。`npm run dev` の Dock は Electron のアイコンのまま。
 - **ユーザーが決めること（直していない）**: 切り替えをキャンセルしても Play が止まる（H9）、エディタを閉じた macOS の File メニューが効かない（H10）、マウスで選ぶ Edit > Undo がシーンに効かない（H11）、フォルダ一覧で行を選んで Open すると親フォルダが開く（H3 の残り）、Timeline が動かす値の Keep（S6）、動かした親の下へドロップすると位置が飛ぶ。どれも tech-debt の 2026-12-25 の項目。
@@ -87,7 +91,7 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 
 - Electron は Claude Code から起動すると、LSUIElement の複製（`scripts/electron-bg.mjs`）で裏で起動する。前面に出すなら `RENDER_RIFF_BACKGROUND=0`。
 - 裏起動（`npm run dev:bg`、e2e など）のウィンドウは画面外に置かれる（T318）。ユーザーに画面を見てもらうときだけ `RENDER_RIFF_BACKGROUND=0 npm run dev` で通常起動する（前面に出るので、頼まれたときだけ）。
-- `.harness/state/` は F1 slice A 用（2026-12-06）。F7 の state は `.harness/state/archive-f7/`、stage4 の state は `archive-stage4/`。
+- `.harness/state/progress.json` は F2 の X1（完了）のまま更新していない。いまの作業の位置には使わず、この文書と計画を見る。F7 の state は `.harness/state/archive-f7/`、stage4 の state は `archive-stage4/`。
 - worktree の中で `git stash` を使わない（stash の一覧は共有。learnings 参照）。
 - clone 直後の手順はリポジトリ直下の README.md。
 - 並行作業の worktree は `worktree-task` スキル（`scripts/agent/wt-new.sh` / `wt-setup.sh` / `wt-merge.sh`）で作成・取り込み・削除する。アプリを起動して確かめるのは `dev-run` スキル（`scripts/agent/dev-run.sh`）。

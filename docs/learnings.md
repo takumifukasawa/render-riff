@@ -320,3 +320,9 @@ G3-8's e2e failed about 1 run in 4: a panel Mod+Z did nothing because the effect
 - Symptom: `git commit` says "nothing to commit" although files were just staged; they are in a commit of another session with an unrelated message (ad735a23 holds the first draft of the M4 plan).
 - Cause: sessions in the same checkout share one index, and a plain `git commit` takes everything staged. The pre-commit check takes minutes, so the window is wide.
 - If it recurs: look at `git log --stat -3` before staging again. In the shared checkout commit with `git commit -m ... -- <own paths>`. [harness候補]
+
+## 2026-12-26 A menu click fails only in some runs: a dockview sash lies over the menu
+- Symptom: `project-files.spec.ts` failed once in a `--since` run and passed three times alone. The click on a menu item did not reach the item.
+- Cause: a product bug, not load. Dockview's sashes have z-index 99, while menus, selects, dialogs and tooltips drawn on `body` have 60 to 80, so the edge between two panels took the click when the menu crossed it.
+- Fix: `isolation: isolate` on `.rr-dock` (`apps/desktop/src/renderer/src/shell/dock.css`) keeps dockview's z-indexes inside the dock.
+- If it recurs: before calling it flaky, read what received the click in `apps/desktop/e2e/.reports/last-full-report.json` / `last-report.json`, or call `document.elementFromPoint` at the click position. A new layer on `body` does not need a z-index above 99.
