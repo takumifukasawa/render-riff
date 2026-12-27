@@ -26,6 +26,8 @@
 /.claude/skills/session-handoff/SKILL.md
 /.agents/skills/task-orchestrate/SKILL.md
 /.claude/skills/task-orchestrate/SKILL.md
+/.agents/skills/task-orchestrate/threads.md
+/.claude/skills/task-orchestrate/threads.md
 /.harness/adapters/claude.settings.fragment.json
 /.harness/scripts/push-gate.sh
 /.harness/scripts/stop-gate.sh
