@@ -326,3 +326,18 @@ G3-8's e2e failed about 1 run in 4: a panel Mod+Z did nothing because the effect
 - Cause: a product bug, not load. Dockview's sashes have z-index 99, while menus, selects, dialogs and tooltips drawn on `body` have 60 to 80, so the edge between two panels took the click when the menu crossed it.
 - Fix: `isolation: isolate` on `.rr-dock` (`apps/desktop/src/renderer/src/shell/dock.css`) keeps dockview's z-indexes inside the dock.
 - If it recurs: before calling it flaky, read what received the click in `apps/desktop/e2e/.reports/last-full-report.json` / `last-report.json`, or call `document.elementFromPoint` at the click position. A new layer on `body` does not need a z-index above 99.
+
+## 2026-12-28 `asar extract-file` overwrites a file of the same name in the current folder
+- Symptom: the root `package.json` was replaced by the packaged app's own after looking into `app.asar`.
+- Cause: `npx asar extract-file <asar> package.json` writes into the current folder; it does not print.
+- If it recurs: `git diff package.json`, then `git restore package.json`. Run it from a scratch folder, or read with `grep -a` as `scripts/smoke-packaged.sh` does.
+
+## 2026-12-28 A dev app started for the user ran on for 20 hours
+- Symptom: the Mac was slow; the dev app used about 87% CPU (three processes) although its editor was closed.
+- Cause: the output window stays open and draws after the editor closes, and nobody stopped the run after the trial.
+- If it recurs: look for `electron-vite dev` of this repository with `pgrep -fl`, check the start time with `ps -o etime`, and ask the user before stopping one that this session did not start. An agent that starts the app for the user asks at the next break whether to stop it. [harness候補]
+
+## 2026-12-28 A process-tree loop in a shell command never ends in zsh
+- Symptom: a measuring command printed `usage: pgrep` without end and added load itself.
+- Cause: zsh does not split an unquoted `$var` into words, so `for p in $list` ran once with the whole list.
+- If it recurs: put such loops into a `bash` script, or use `${=var}`; give every loop an upper limit. [harness候補]

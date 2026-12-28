@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。 -->
 
-最終更新: 2026-12-28
+最終更新: 2026-12-29
 
 ## いま何をしているか（1〜3 行）
 
@@ -16,26 +16,28 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 | 段階4 | 4a / 4b / 4c、試用後の作業、最終レビュー修正（RV / PF）、UI kit（0017、UI03-UI12）、応答性（RF01-RF04）、SV01 spike が `stage4` に merge 済み。残りは T408 と backlog（T419 / T420）。SV02 も完了 | 計画の Tasks 表と決定ログ、decisions/0011-0018 |
 | F7 | 完了・試用済み・push 済み（2026-12-06） | plans/completed/f7-ai-control.md |
 | F1 | slice A / B / C 完了・push 済み（slice C は b6a6887、2026-12-09）。slice C: `render-riff/iphone`・`render-riff/midi`（plugin、`project.json` の `settings.modules` で無効化、Inspector の Modules セクション）、`render-riff/vfx` の `burst`、MIDI の keyboard device（Inspector の MIDI、既定 off、keymap は localStorage）、デモ `sketches/scenes/f1-demo.scene.json` + e2e。最終レビュー 4 観点（high 0）→ RC01 / RC02。slice D（spawn）は A〜C の試用後に決める | plans/active/f1-scripts.md |
-| push | `stage4` は 788753b1 まで push 済み（2026-12-25、ユーザー了承）。その後の不具合の修正 12 件分、アイコン、M4 の全部は未 push で、push はユーザーの指示を待つ | `git log --oneline origin/stage4..HEAD` |
+| push | `stage4` は 788753b1 まで push 済み（2026-12-25、ユーザー了承）。その後の不具合の修正 12 件分、アイコン、M4 の全部、ビルド版の設定の保存先（d1fa4ecc）は未 push で、push はユーザーの指示を待つ | `git log --oneline origin/stage4..HEAD` |
 | SV02 | SV02a-i・SV02f・最終レビュー修正（SV02R / SV02R2）まで merge 済み（42f173b）。エンジンが Scene view のパーツを描く形だけになった（フラグと 2D の描画は削除）。ユーザー目視済み | plans/completed/sv02-engine-drawn-gizmo.md |
 | 検査の高速化 | 完了（CS01〜CS06、CSR01、2026-12-09）。タスクの `--since` は関係する e2e だけ（areas.json + smoke 5 本、docs だけなら 30 s）、`--full` は全部。e2e は機械全体で 1 本ずつ（`scripts/e2e-lock.sh`）なので worktree を並べてよい。人の作業: 本番の機材で `IDLE_FRONT=1` の idle spike（tech-debt RF01 "CS06"） | plans/completed/check-speed.md、decisions/0025・0026 |
 | テスト方法の見直し | 完了（TS01〜TS11、2026-12-20）。近傍 1 段・channels は型の規則（決定 0027 の追記）、T テストは perf の範囲だけ・`--full` は 2 段（決定 0040）。全体の秒は `node scripts/e2e-report.mjs` と `.reports/last-perf-report.json` | plans/completed/test-strategy.md |
-| harness | 2.17.1（2026-12-24 に自動更新）。push の関門（2.15.0）は `.githooks/pre-push` から呼んでいる。残りの手順は NEXT 0b。既知の失敗は spec 単位で書ける（tech-debt に「既知の失敗: `e2e` `<spec>`」。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
+| harness | 2.24.0（2026-12-27 に自動更新、ea38c759）。GitHub の `main` には 2.38.0 が出ている（2026-12-29）。次の session の開始時に自動で上がらなければ `bash .harness/bin/harness update`。上がったら変わったファイルだけを 1 commit にする。`docs/roles/` の 3 ファイルは雛形と差がある。スレッドで並行に進める前に差を写す。push の関門（2.15.0）は `.githooks/pre-push` から呼んでいる。残りの手順は NEXT 0b。既知の失敗は spec 単位で書ける（tech-debt に「既知の失敗: `e2e` `<spec>`」。今は使っていない）。実装役の検査は `E2E_CHANGED_SPECS_ONLY=1 harness check --task <ID> --since <start>`（決定 0039）、`--full` は最終レビューとリリースの前 | `bash .harness/bin/harness status` / `doctor`、決定 0039 |
 | Settings パネル | 済み（2026-12-21、同じブランチ）。選択なしの Inspector は空で案内 1 行、設定は全部 Settings パネル（Window > Panels > Settings）。R5〜R8 で Inspector の Toggle / Segmented / Slider も vernia-ui に。vernia-ui 0.3.5（NumberField の `typed={false}`・キー・`valueText`・`fixedPrecision`・`data-force`）は 0.3.5 に上げて Seek など 5 か所を戻した（V35、2026-12-21） | plans/completed/inspector-scene-settings.md、decisions/0013 の 2026-12-21 追記 |
 | デザインガイドライン / vernia-ui | DG0〜DG6 済み（`stage4` に merge 済み、push 済み）。desktop の kit の入力部品は中身が npm の `vernia-ui@^0.5.0`（決定 0041 の追記）。高さ 18 px・Geist 11 px。ガイドラインは `docs/design/`、一覧は ui-lab の Guidelines ページ（`npm run dev -w @render-riff/ui-lab` → `http://localhost:5180/?page=guidelines`） | plans/completed/dg6-vernia-kit.md、docs/design/README.md |
 | プロジェクトのスキル | `worktree-task` / `dev-run`（`scripts/agent/`）。汎用版は agent-skills の PR #2（`parallel-worktree-task` / `skill-candidates-from-logs`、レビュー待ち） | `.agents/skills/`、docs/README.md |
 
 ## NEXT（依存順）
 
-- **再開したらまずここ（2026-12-27）**: 動いている実装は無く、次の 2 つ（M4 の試用、push）はユーザーの返事か操作を待っている。互いに依存しない。
-  - M4 の試用の感想（0++++）。指摘が出たら直す。
+- **再開したらまずここ（2026-12-29）**: 動いている実装は無く、次の 2 つ（M4 の試用、push）はユーザーの返事か操作を待っている。互いに依存しない。
+  - M4 の試用の感想（0++++）。指摘が出たら直す。ユーザーの作業用に、ビルド版を `~/Applications/RenderRiff.app` に置いた（d1fa4ecc の時点のコード。更新は `npm run smoke:packaged` の後に `apps/desktop/dist/package/mac-arm64/RenderRiff.app` を複製する。使用中なら入れ替える前に聞く）。設定は `~/Library/Application Support/RenderRiff` で、開発版（`@render-riff/desktop`）と分けた。ユーザーが開いて実際に分かれたかは未確認。
+  - 開発版は止めてある（ユーザー、2026-12-28）。ユーザーのために起動した開発版は、区切りで止めるかを聞く（learnings の 2026-12-28）。
+  - `sketches/project.json` の未 commit の差分（`surfaceMigrated: true`）は、開発版が起動時に書いたもの。commit するか戻すかは決めていない。
   - `stage4` の push の了承。2026-12-27 に準備（セキュリティのレビューと固有名詞の確認）から始めてよいかを聞き、返事はまだ無い。`--full` は済んでいて、残りの手順は 0b。
   - silverbox との連携は保留（ユーザー、2026-12-28）。言われるまで再開せず、待ち受けも掛けない。記録は plans/active/shared-ai-access.md の「現在地と次の一手」。
 - **不具合の修正 12 件分を `stage4` に取り込み済み、未 push（2026-12-25）**: DA1 / DA2（ファイルの改名・保存・undo）、RA1 / RA2（Stage 3、VFX、描画）、TF1（Timeline）、PA1（Web player）、CF1（撮影と MIDI）、AF1（外部 API）、SH1 / SH2（ウィンドウ、メニュー、IME、キー）、SC1（シーン編集）、VS1（スクリプトと VFX）。内容は CHANGELOG の [Unreleased]、調査の報告は `.harness/state/reports/HUNT-*.md`（git 管理外）。
 - **アプリのアイコンを組み込み済み（2026-12-25、ユーザーが高架橋案の 50% を採用）**: 元は `apps/desktop/resources/icon/render-riff.svg`。直したら `npm run gen:icons` で macOS / Windows / iOS / Web player の画像を作り直す。`npm run dev` の Dock は Electron のアイコンのまま。
 - **ユーザーが決めること（直していない）**: 切り替えをキャンセルしても Play が止まる（H9）、エディタを閉じた macOS の File メニューが効かない（H10）、マウスで選ぶ Edit > Undo がシーンに効かない（H11）、フォルダ一覧で行を選んで Open すると親フォルダが開く（H3 の残り）、Timeline が動かす値の Keep（S6）、動かした親の下へドロップすると位置が飛ぶ。どれも tech-debt の 2026-12-25 の項目。
 - **決めて実装したこと（変えられる）**: 複製した範囲の中への参照は複製先を指す（SC1）。Apply した VFX モジュールは保存か外部の変更まで使い続ける（VS1）。macOS 以外は、エディタを閉じて見えるウィンドウが無くなったら終了する（SH1、Windows では未確認）。適用できない undo は捨てて Console に出す（DA2）。値の変わらない `set` は undo に入れない（AF1）。
-- **`harness check --full` は baa6b538 で pass=25 fail=0**（2026-12-26、M4 の全部と、メニューがパネルの境目でクリックを取れない不具合の修正を含む）。その後は文書しか変えていない。
+- **`harness check --full` は baa6b538 で pass=25 fail=0**（2026-12-26、M4 の全部と、メニューがパネルの境目でクリックを取れない不具合の修正を含む）。その後の製品側の変更は d1fa4ecc（`electron-builder.yml` の `extraMetadata` と packaged の smoke）だけで、`npm run smoke:packaged` と commit 時の検査は通ったが、`--full` は回していない。push の前に関門が求めれば回す。
 - **2026-12-25 の作業（push 前レビューの修正と見た目）は `stage4` に取り込み、push 済み**: RQ1（改名・削除と保存）、VR1（ダブルクリックで effect の値に戻す）、PL1（player の post）、SV1（シーンファイルの外部変更の確認）、RD1（描画の後始末）、MS1（終了・再読み込み・閉じる前の確認ほか）、UD1（ヘッダー 32 px、行間 2 px、タブ 22 px）、FP1（full pass の設定を Post Process Volume に保存）。内容は CHANGELOG の [Unreleased]、直さなかった指摘は tech-debt の 2026-12-25 の項目。
 - **ユーザーの目視待ち**: macOS のウィンドウのボタンが 32 px のヘッダーの中央に見えるか（`RENDER_RIFF_BACKGROUND=0 npm run dev`）。シーンファイルを外で変えたときの帯（Reload / Keep mine）と、保存していないシェーダーがあるときの終了の確認の見え方。
 - **push の前に履歴を 2026-12-25 に書き換えた**（公開しない情報を 2 つの文書から除くため、ユーザー了承）。docs の hash は新しいものに直した。それより前の会話やレポートにある hash は、`.harness/state/private/map.txt`（git 管理外）で引く。元の先頭は手元だけの ref `refs/backup/stage4-before-redact` にあり、push しない。
@@ -67,6 +69,9 @@ backlog sweep（docs/plans/active/backlog-sweep.md が正）。VFX の `Value` �
 5. 後で決める: 見た目の調整（Storybook は入れず、0017 の design reference page + `vj-tokens.css`）、拡張の付け外し（F5 と一緒に設計）。native wgpu は別セッションで扱う。
 
 ## 未確定事項（人間の判断待ち）
+
+- エディタを閉じても出力ウィンドウが描画を続ける（2026-12-28。約 20 時間で 1 プロセスの CPU 時間が約 6.3 時間、上位 3 プロセスで CPU 約 87%）。抑えるか知らせるかはユーザーが決める。本番で出力だけを使うことがあるので、自動で止めない。
+- ビルド版の外部 API は既定で閉じていて、開くには起動の引数 `--render-riff-api` が要る（ビルド版では未確認）。設定画面にオン・オフを付けるかを提案し、返事はまだ無い（2026-12-28）。
 
 - harness の統括の雛形への更新（必須）と Stop hook の時期は決定済み（ユーザーから一任、2026-12-24）。tech-debt の 2026-12-24 の項目を見る。
 
