@@ -34,8 +34,6 @@ check fast related "npx prettier --check --ignore-unknown" "format" "npm run for
 check fast "scripts syntax (node --check)" "for f in scripts/*.mjs; do node --check \"\$f\" || { echo \"構文エラー: \$f。上の出力の行を直す。\"; exit 1; }; done"
 # --- render-riff (T312): packages never import apps/*; packages import only declared deps; browser packages use no node: builtins ---
 check fast "package dependency direction" "node scripts/check-package-deps.mjs || { echo '依存の向き違反。上の各行の指示に従う（packages は apps/* を import しない。必要なコードはパッケージへ移すか、アプリ側から注入する）。docs/architecture.md の Dependency direction。'; exit 1; }"
-# --- render-riff (DG3): docs/design/guidelines/ is shared with other projects: no project name, repo path, decision number, or link out of the folder ---
-check fast "design guidelines are portable" "node scripts/check-design-portable.mjs || { echo '共通のデザインガイドライン（docs/design/guidelines/）にプロジェクト固有の語かフォルダ外へのリンクが入った。上の各行の「->」に従い、その記述を docs/design/render-riff.md へ移すか、語を使わずに書き直す。docs/design/README.md の「分け方の規則」。'; exit 1; }"
 # TL15: related goes through scripts/vitest-related.mjs (project-owned): a crates/shader-compiler* change also selects the tests that import the compiler package.
 # --- render-riff (T03): WASM build before vitest (the vitest check also builds it when dist/ is missing) ---
 check on "crates/ packages/shader-compiler-wasm/ scripts/build-wasm.sh Cargo.toml Cargo.lock" "wasm build" "bash scripts/build-wasm.sh || { echo 'WASM ビルド失敗。bash scripts/build-wasm.sh の出力を見る。wasm-bindgen-cli は Cargo.lock の wasm-bindgen と同版を .tools/ に入れる（スクリプトが自動）。wasm-pack は使わない。crates/shader-compiler/README.md#wasm'; exit 1; }"

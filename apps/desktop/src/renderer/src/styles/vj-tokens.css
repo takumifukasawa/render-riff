@@ -230,7 +230,7 @@
   --vj-key-marker-blocked: var(--vj-panel-fg-inert);
 
   /* ---- size: the control height (K1, user 2026-12-20: 18 px for every control in every layout,
-     no density levels; docs/design/guidelines/tokens.md controlHeight), icons ---- */
+     no density levels; vernia-ui guidelines/tokens.md controlHeight), icons ---- */
   --vj-size-control: 18px;
   --vj-size-icon-sm: 12px;
   --vj-size-icon-md: 14px;

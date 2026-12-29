@@ -73,9 +73,9 @@ r2 (Fable review、2026-12-22): 入口の file:line を全部コードと照ら�
 - **ヘッダー**: エフェクトの Select、共有の数（「×3」。エディターが持つシーンの `particles.lane` から数える。押すとエンティティ名の `Menu`、選ぶと Hierarchy で選択）、`⋯` の `DropdownMenu`（Undo <label> / Redo <label>、Duplicate as…、Open file）。
 - **ステージ**: kit の `Section` を 4 つ（Emitter / Initialize / Update / Render）。Initialize と Update は見出しの右に `[+]`（`IconButton`）。押すと `Combobox` が開き、`vfx.blocks` のそのステージの module、プロジェクトの `vfx/*.glsl`、「New custom module…」を文字で絞り込める。
 - **emitter と render は 1 つだけ**なので、オン / オフ・並べ替え・削除を出さず、module 名を Select にして入れ替える。initialize の先頭（位置の module）も同じ扱いにする。kills の module（AgeAndKill）はオン / オフと削除を出さず、並べ替えだけできる。出さない列は空けたままにし、幅を変えない。
-- **module の行**（kit の `ListBox` / `ListRow`、高さ 18 px）: 固定幅の列を左から「オン / オフ（`Toggle`）| つかみ（⠿）| module 名 | エラーの点 | コード（カスタム module だけ）| 行の Menu（Move up / Move down / Duplicate / Remove）」。オフの行は文字を `text.inert` にするだけで、高さも列も変えない（[layout.md](../../design/guidelines/layout.md)「状態で箱の大きさを変えない」）。id は module 名と違うときだけ `title` に出す。
+- **module の行**（kit の `ListBox` / `ListRow`、高さ 18 px）: 固定幅の列を左から「オン / オフ（`Toggle`）| つかみ（⠿）| module 名 | エラーの点 | コード（カスタム module だけ）| 行の Menu（Move up / Move down / Duplicate / Remove）」。オフの行は文字を `text.inert` にするだけで、高さも列も変えない（[layout.md](https://github.com/takumifukasawa/vernia-ui/blob/main/guidelines/layout.md)「状態で箱の大きさを変えない」）。id は module 名と違うときだけ `title` に出す。
 - **param の行**: 選択した module の下に開く（複数を開いたままにできる。Section と同じ矢印）。`FieldRow` でラベル | 値 | モードのボタン。値の欄は型で選ぶ: float / int は `NumberField`（単位は欄の後ろ、min / max があればバー）、bool は `Toggle`、enum は `Select`。カスタム module の vecN は成分ごとの float の行（`<name>.x` …）になる。1 本の `VectorField` にまとめるのは G3 に入れない（成分ごとに live param と bind を持つため）。doc は `title`。reads / writes は module 行の `title` に 1 行で出す。カスタム module の param の宣言は `vfx.get` の `modules` から取る（G3-1a）。
-- **値 / bind / 式のモード（Q-G32）**: 行の右端の固定幅の `IconButton`（`#` 値、`⇄` bind、`ƒ` 式）が `Menu` を開く。bind は `Select`（`vfx.blocks` の `binds`）、式は `TextField`（等幅）に変わる。欄の箱の大きさはモードで変えない。ボタンを出すのは initialize / update の float / int で codegen でない param だけ（G2b の対象、`schema.ts` の `bindParam`）。[inputs.md](../../design/guidelines/inputs.md) は 2〜4 択を `Segmented` と決めているので、(a) はその例外になる。採るなら決定に理由（280 px の幅）を残す。
+- **値 / bind / 式のモード（Q-G32）**: 行の右端の固定幅の `IconButton`（`#` 値、`⇄` bind、`ƒ` 式）が `Menu` を開く。bind は `Select`（`vfx.blocks` の `binds`）、式は `TextField`（等幅）に変わる。欄の箱の大きさはモードで変えない。ボタンを出すのは initialize / update の float / int で codegen でない param だけ（G2b の対象、`schema.ts` の `bindParam`）。[inputs.md](https://github.com/takumifukasawa/vernia-ui/blob/main/guidelines/inputs.md) は 2〜4 択を `Segmented` と決めているので、(a) はその例外になる。採るなら決定に理由（280 px の幅）を残す。
 - **カスタム module のコード（r2 で決定）**: 行の `IconButton`（label「Open code」）が Code パネルで `vfxModule.<name>` を開く（`openFunction` と同じ 2 行）。パネルの中にコードの欄は作らない（落選案）。「New custom module…」は名前を聞いて `vfx/<name>.glsl` を既定の本文（`packages/features/src/slots.ts:50`）で作り、スタックに 1 回の apply で入れる。
 
 ```
@@ -92,7 +92,7 @@ param の行（Q-G32）
 
 - 純粋な関数 `locateVfxError(text, doc)` が `{stage?, moduleId?, param?, column?, file?, line?, message}` を返す。取り出せない物はパネル全体のエラーにする。
 - **module**: 行のエラーの列に点。`title` と `aria-describedby` に文。閉じたステージには見出しに点を出す。
-- **param**: 欄を invalid の輪だけで示す（[states.md](../../design/guidelines/states.md)。アイコンは足さない）。行の高さは変えない。
+- **param**: 欄を invalid の輪だけで示す（[states.md](https://github.com/takumifukasawa/vernia-ui/blob/main/guidelines/states.md)。アイコンは足さない）。行の高さは変えない。
 - **式の列**: エラーを選ぶと式の欄に focus し、`setSelectionRange(列, 列 + 1)` でその文字を選択する。
 - **module ファイル**: コードのボタンに点。押すと Code パネルの診断（G2a-2 で既に行に下線が出る）へ行く。
 - **下端の 1 行の帯**（高さ固定、`role="status"`）: 選択中のエラー、無ければ最初のエラーと件数。押すと該当の行へスクロールする。作り方は `R/editor/ErrorStrip.tsx` に合わせる。
@@ -153,7 +153,7 @@ param の行（Q-G32）
 
 ## キーボード
 
-パネルに focus があり、文字の欄の中でないときだけ効く（`scope: 'vfx'` を `R/commands/keymap.ts:40` に足し、シーンの行より前に置く。シーンの undo / delete / duplicate は `scene-edit-commands.ts:84` / `:102` / `:169` でパネルの中では無効にする）。すべてポインタでもできる（[principles.md](../../design/guidelines/principles.md) 3）。
+パネルに focus があり、文字の欄の中でないときだけ効く（`scope: 'vfx'` を `R/commands/keymap.ts:40` に足し、シーンの行より前に置く。シーンの undo / delete / duplicate は `scene-edit-commands.ts:84` / `:102` / `:169` でパネルの中では無効にする）。すべてポインタでもできる（[principles.md](https://github.com/takumifukasawa/vernia-ui/blob/main/guidelines/principles.md) 3）。
 
 | キー | 動き | ポインタでの同じ操作 |
 |---|---|---|
@@ -167,7 +167,7 @@ param の行（Q-G32）
 | Enter | 選択中の module の最初の param へ | クリック |
 | Esc | 入力・ドラッグの取り消し | — |
 
-数値の欄の修飾キーは vernia-ui のまま（[keys.md](../../design/guidelines/keys.md)）。コマンドは `vfx.undo` / `vfx.redo` / `vfx.moveUp` / `vfx.moveDown` / `vfx.remove` / `vfx.duplicate` / `vfx.toggleEnabled` をパレットにも出す。API の `vfx.undo` と名前が同じでも、コマンドは表示中のエフェクトの名前を足して API を呼ぶだけにする。
+数値の欄の修飾キーは vernia-ui のまま（[keys.md](https://github.com/takumifukasawa/vernia-ui/blob/main/guidelines/keys.md)）。コマンドは `vfx.undo` / `vfx.redo` / `vfx.moveUp` / `vfx.moveDown` / `vfx.remove` / `vfx.duplicate` / `vfx.toggleEnabled` をパレットにも出す。API の `vfx.undo` と名前が同じでも、コマンドは表示中のエフェクトの名前を足して API を呼ぶだけにする。
 
 ## アクセシビリティ
 
