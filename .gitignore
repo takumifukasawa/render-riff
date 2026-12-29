@@ -16,6 +16,8 @@
 /.harness/state-template/stages.json
 /.agents/skills/check-tuning/SKILL.md
 /.claude/skills/check-tuning/SKILL.md
+/.agents/skills/docs-compact/SKILL.md
+/.claude/skills/docs-compact/SKILL.md
 /.agents/skills/harness-maintain/SKILL.md
 /.claude/skills/harness-maintain/SKILL.md
 /.agents/skills/harness/SKILL.md
@@ -26,6 +28,8 @@
 /.claude/skills/session-handoff/SKILL.md
 /.agents/skills/task-orchestrate/SKILL.md
 /.claude/skills/task-orchestrate/SKILL.md
+/.agents/skills/task-orchestrate/implementer-rules.md
+/.claude/skills/task-orchestrate/implementer-rules.md
 /.agents/skills/task-orchestrate/threads.md
 /.claude/skills/task-orchestrate/threads.md
 /.harness/adapters/claude.settings.fragment.json
