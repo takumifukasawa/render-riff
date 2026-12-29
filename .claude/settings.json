@@ -26,7 +26,7 @@
           {
             "type": "command",
             "command": "p=\"$(cat)\"; d=\"${CLAUDE_PROJECT_DIR:-.}\"; f=\"$d/.harness/bin/harness\"; if [ -f \"$f\" ]; then cd \"$d\" && bash \"$f\" autoupdate session-start 2>/dev/null </dev/null; fi; g=\"$d/.harness/scripts/stop-gate.sh\"; if [ -f \"$g\" ]; then printf '%s' \"$p\" | bash \"$g\" --baseline 2>/dev/null; fi; exit 0",
-            "timeout": 90
+            "timeout": 180
           }
         ]
       }

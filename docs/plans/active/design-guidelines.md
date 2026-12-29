@@ -41,6 +41,7 @@
 - 2026-12-20: アクセントは vernia-ui の既定の #fa934e にする（ユーザー）。ui-lab に `vernia` を足して preset「Chosen 2026-12-15」をそれにし、canvas の 4 枚も揃えた（バー #562c0d、ドラッグ中 #683c1f、線 #e7a37a、vernia-ui 0.1.0 で計算）。`orange`（#ff9a2e）は Ableton 風の比較の preset にだけ残す。
 - 2026-12-20: DG5 は Inspector の Transform の Position X 1 欄だけを置き換え、その欄は `createTheme` で 28 px と Inter に上書きして周りに揃える（ユーザー）。vernia-ui 0.1.0 の NumberField は `onChange` しか無く、undo を 1 回にまとめることと Record mode（決定 0031）が使う開始・終了の通知が無い。操作の定義なので vernia-ui に足して 0.2.0 にする（ユーザー）。
 - 2026-12-20: このブランチは main から切られていたので、stage4（33280e5a）と ul1（dd04911e）をマージした。
+- 2026-12-29: 共通の規則の置き場所を vernia-ui のパッケージ（0.5.1 から `guidelines/` を同梱）に移し、render-riff のコピーと、共通の部分に render-riff の語が入らないことを確かめる検査を消した（GL51）。上の 2026-12-20 の置き場所の決定と、受け入れ条件・分け方の案のうちコピーと検査の部分を置き換える。
 
 ## 進捗
 

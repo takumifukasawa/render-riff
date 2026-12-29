@@ -7,7 +7,7 @@ ADR 0003 / 0017: fonts are bundled with the app (no CDN, no OS font dependence).
 - File: `Geist-Variable.woff2` (variable weight 100-900, upright only, the whole face in one file).
 - Licence: `Geist-OFL.txt` (the package's `LICENSE.txt`, verbatim: Copyright (c) 2023 Vercel, in collaboration with basement.studio; OFL 1.1).
 - Provenance: the npm package `geist@1.10.0` (https://www.npmjs.com/package/geist, source https://github.com/vercel/geist-font), file `dist/fonts/geist-sans/Geist-Variable.woff2` copied unmodified. Copied as an asset; `geist` is not a dependency of the app.
-- Used as `@font-face { font-family: 'RenderRiffSans' }` in `styles/fonts.css`; `--vj-font-ui` (vj-tokens.css) is the stack token. It replaced Inter (UI01), which the guideline face (docs/design/guidelines/tokens.md `font.family`) superseded.
+- Used as `@font-face { font-family: 'RenderRiffSans' }` in `styles/fonts.css`; `--vj-font-ui` (vj-tokens.css) is the stack token. It replaced Inter (UI01), which the guideline face (vernia-ui guidelines/tokens.md `font.family`) superseded.
 
 ## UI Japanese: Noto Sans JP (SIL OFL 1.1), UI05 / Q132
 

@@ -1,7 +1,7 @@
 /**
  * GL1: the Guidelines page. It shows the real vernia-ui parts, in the theme the Look bar applies,
  * in default / hover / focus / disabled / invalid states, then an Inspector-like column at 320 px
- * and 240 px, then the rule text (docs/design/guidelines/*.md) folded. Lab text here labels the
+ * and 240 px, then the rule text (vernia-ui guidelines/*.md) folded. Lab text here labels the
  * samples; the rules themselves are only read from the md files (rules.ts).
  */
 import { useState, type ReactNode } from 'react';

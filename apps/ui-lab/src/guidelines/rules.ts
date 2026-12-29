@@ -1,8 +1,9 @@
 /**
- * GL1: the rule text of the Guidelines page. Each md file of docs/design/guidelines/ is read as raw
- * text at build time (Vite `?raw`); nothing of the rules is copied into TSX.
+ * GL1: the rule text of the Guidelines page. Each md file of vernia-ui guidelines/ (shipped in the
+ * installed package) is read as raw text at build time (Vite `?raw`); nothing of the rules is copied
+ * into TSX. A relative path: the package's `exports` has no entry for the folder.
  */
-const FILES = import.meta.glob('../../../../docs/design/guidelines/*.md', {
+const FILES = import.meta.glob('../../../../node_modules/vernia-ui/guidelines/*.md', {
   query: '?raw',
   import: 'default',
   eager: true,
