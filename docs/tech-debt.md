@@ -360,3 +360,8 @@ Within 1-3 frames after a timeline commit or a selection change the frame's stam
 - Normal maps lean less on slanted parts of an SDF object (30 degrees read 24 where the normal is 35 degrees off an axis): a property of the three-side blend.
 - Not measured or not tried: frame time with images and normal maps; device loss, release and the 512 MB limit on a real GPU (fake GPU only); an image over 4096 pixels being made smaller; dropping files from the Finder.
 - `+ Track` and Record do not offer `uvScale`.
+
+## 2026-12-29 project-files.spec.ts fails in runs of every spec: "the menu crosses an edge" (found in GL51)
+- Seen in 2 of 2 runs of every spec (load average up to 40); passed when run alone (1 of 1 in the worktree, 3 of 3 on stage4). GL51 did not cause it: vernia-ui 0.5.0 and 0.5.1 ship the same code, and the desktop changes are a comment and a README.
+- The assert at `apps/desktop/e2e/project-files.spec.ts:143` needs the menu to open over a panel edge, so it depends on where the menu opens. Why that differs in a long run is not known.
+- Repay when the spec is touched next or it fails again: record the menu and sash rectangles on failure, then make the test place the menu over an edge itself. Do not drop the assert: it guards the sash fix of 2026-12-26 (`docs/learnings.md`).
