@@ -31,7 +31,7 @@
     "es-module-lexer": "^2.3.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "vernia-ui": "^0.5.0"
+    "vernia-ui": "^0.5.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
