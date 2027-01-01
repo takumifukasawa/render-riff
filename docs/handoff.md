@@ -26,7 +26,7 @@ backlog sweep（[計画](plans/active/backlog-sweep.md)の表が正）は、VFX 
 | F1 | slice A〜C 済み。slice D（spawn）は試用の後に決める（[計画](plans/active/f1-scripts.md)） |
 | F2 Timeline | slice C まで済み（[計画](plans/active/f2-timeline.md)） |
 | F5 iPhone からの操作 | 実機の計測だけが残り。済めば計画を completed/ へ（[計画](plans/active/f5-iphone-control.md)） |
-| ブラウザ版 `npm run dev:web` | 取り込み済み（74c512ad）。残りは外部 API（[計画](plans/active/web-dev-coverage.md)、仕組みは [web-dev.md](web-dev.md)） |
+| ブラウザ版 `npm run dev:web` | 外部 API まで取り込み済み（065ad6a6）。残りはユーザーの試用（[計画](plans/active/web-dev-coverage.md)、仕組みは [web-dev.md](web-dev.md)） |
 | harness | 2.45.0。`docs/roles/orchestrator.md` は雛形と差がある（tech-debt の 2026-12-24）。スレッドで並行に進める前に差を写す。push の関門は `.githooks/pre-push` から呼ぶ |
 | アイコン | 元は `apps/desktop/resources/icon/render-riff.svg`。直したら `npm run gen:icons`。`npm run dev` の Dock は Electron のアイコンのまま |
 | agent-skills の PR #2 | `parallel-worktree-task` / `skill-candidates-from-logs`。2026-12 の時点でレビュー待ち（今の状態は未確認） |
@@ -36,8 +36,8 @@ backlog sweep（[計画](plans/active/backlog-sweep.md)の表が正）は、VFX 
 互いに依存しない。
 
 1. **ユーザーの試用**（[checks-by-people.md](checks-by-people.md)）。未 push の M4 とブラウザ版が先。指摘が出たら直す。
-2. **`stage4` の push**（ユーザーの了承待ち）。2026-12-27 に準備を始めてよいかを聞き、返事はまだ無い。手順: 未 push の範囲のセキュリティのレビュー → `push-gate.sh --stamp` → 未登録の固有名詞をユーザーに見せる（push 済みの履歴に無い候補だけに絞る）→ `pre-push.sh --reviewed`。
-3. **ブラウザ版の外部 API（MCP）**。アプリの socket と並ぶときの扱いを決めてから作る。
+2. **`stage4` の push**。準備の了承済み（2027-01-01）。セキュリティのレビューは 4b80a074 まで済み、指摘 2 件は修正済み（065ad6a6）。残り: 非公開の名前 1 つを履歴から消すかの返事待ち（`pre-push.sh` が場所を示す）→ 消すなら未 push の commit の書き換えと docs の commit 番号の直し → 許可リスト → `push-gate.sh --stamp` と `pre-push.sh --reviewed` → push の了承。
+3. **ブラウザ版の試用**: iPhone の実機接続と録画、MIDI、音声、Copy path、Finder 表示、Open in editor は未確認。
 4. **試用の後に要否を決めるもの**: VX2（文字を打たずに計算）、VX4（共通関数）、G6（グラフのキャンバス）、ポストパスの P5 / P6 / P8b / 値のパネル、F1 の slice D。
 5. **Timeline の後回し**（0029 / 0032 / 0033 / 0035、計画の "D (later)"）: Normalize、clip の入れ子、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。`python3 scripts/agent/transcript-tokens.py <transcript>` で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
 6. **負債**: tech-debt の 2026-12-22（メニューからの書き出しの短い隙間、VFX のドラッグ中に別クライアントが同じ param を変えたとき、G2c の 1M 粒子 +5% の未証明）と 2026-12-23（free-particles を 2 つ置いたときの負荷、sdf.spec A5 が全検査で 1 回だけ基準を下回った）。
