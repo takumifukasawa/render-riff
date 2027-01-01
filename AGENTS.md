@@ -1,4 +1,4 @@
-<!-- harness:begin v=2.44.0 -->
+<!-- harness:begin v=2.45.0 -->
 # エージェント運用の共通ルール（agent-harness 管理領域）
 
 このブロックは agent-harness が管理する。直したら `harness diff` で確かめ、上流へ戻す（`.agents/skills/harness-maintain/SKILL.md`）。プロジェクト固有のことは、このブロックの**外**に書く。
