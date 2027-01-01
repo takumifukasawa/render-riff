@@ -185,7 +185,8 @@ export function createWebHost(): WebHost {
           throw new Error(
             `${UNSUPPORTED[channel] ?? channel} is not available in the browser version`,
           );
-        const given = (decodeIpc(args) as unknown[]).map(uploadedFiles);
+        const given = decodeIpc(args) as unknown[];
+        if (IMPORTS.has(channel)) given[0] = uploadedFiles(given[0]);
         if (channel === CHANNELS.projectChoose && given[0] === 'new')
           throw new Error(`${NEW_PROJECT} is not available in the browser version`);
         const value = await handler(event(role), ...given);
@@ -236,12 +237,15 @@ const quits = {
   quit: () => {},
 };
 
-/** A dropped file's upload path -> the file (an import takes a list of paths). */
-export function uploadedFiles(arg: unknown): unknown {
-  if (!Array.isArray(arg)) return arg;
-  return arg.map((p: unknown) =>
-    typeof p === 'string' && p.startsWith(UPLOAD_PATH) ? (uploadFile(p) ?? p) : p,
-  );
+const IMPORTS: ReadonlySet<string> = new Set([CHANNELS.audioImport, CHANNELS.texturesImport]);
+/** The files of dropped files' upload paths. A page names no other file of this computer. */
+function uploadedFiles(paths: unknown): unknown {
+  if (!Array.isArray(paths)) return paths;
+  return paths.map((p: unknown) => {
+    const file = typeof p === 'string' && p.startsWith(UPLOAD_PATH) ? uploadFile(p) : null;
+    if (file === null) throw new Error('only dropped files can be imported');
+    return file;
+  });
 }
 const UPLOAD_ID = /^[0-9a-f-]{36}$/;
 /** `/__rr-upload/<uuid>/<name>` -> the file in the run's temp folder; null when malformed. */

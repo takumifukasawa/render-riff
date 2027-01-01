@@ -18,7 +18,7 @@ The editor and the output in one Chrome tab, without Electron: to look at a chan
 - The output window is a popup that shows the output page's canvas (`src/web-dev/output-window.ts`); a double click makes it full screen.
 - The external API (MCP) is the app's. With an app of the same worktree running too, the bridge takes the app; `--instance <pid>` (`--instances` lists them) names this one (`src/web-dev/external-api.ts`). API edits go to the copy like any other edit here; to keep a change, write the original's file.
 - One editor at a time: opening the URL in a second tab takes over, the first tab says so.
-- Vite's dev socket refuses pages of other origins; the server listens on this machine only.
+- Pages of other origins, other local ports included, can neither read from the server (`cors: false`) nor open its socket; it listens on this machine only. Other programs of this computer can connect.
 
 ## What reloads
 

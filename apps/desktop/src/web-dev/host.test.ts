@@ -130,3 +130,10 @@ it('takes a dropped file only into its own folder', () => {
     expect(uploadFile(`${UPLOAD_PATH}${id}/${bad}`)).toBeNull();
   expect(uploadFile(`${UPLOAD_PATH}../a.wav`)).toBeNull();
 });
+
+it('imports dropped files only, not any path of the computer', async () => {
+  const outside = join(dir, 'outside.png');
+  writeFileSync(outside, 'x');
+  for (const channel of [CHANNELS.texturesImport, CHANNELS.audioImport])
+    await expect(call(page('editor'), channel, [outside])).rejects.toThrow('only dropped files');
+});

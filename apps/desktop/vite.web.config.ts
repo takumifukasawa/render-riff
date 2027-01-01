@@ -178,6 +178,8 @@ export default defineConfig({
   plugins: [webDevHost(), react(), tailwindcss(), usageMap()],
   server: {
     host: '127.0.0.1',
+    // Vite's default lets pages of any local port read its client, and with it the socket's token
+    cors: false,
     port: 5190, // the next free one when taken: one server per worktree
     fs: { allow: [resolve(here, '../..')] },
   },
