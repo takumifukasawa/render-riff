@@ -8,14 +8,21 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { IPHONE_MODULE, REMOTE_MODULE } from '@render-riff/scene';
+import {
+  activeModules,
+  createBuiltinModuleRegistry,
+  IPHONE_MODULE,
+  REMOTE_MODULE,
+} from '@render-riff/scene';
+import { listProjectModules, setProjectModule } from '../main/project-modules';
+import { setupWebExternalApi } from './external-api';
 import { ipcMain, type BrowserWindow as ElectronWindow } from 'electron';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
 import { registerAudioIpc } from '../main/audio-ipc';
 import { recordingsDir, setupCapture } from '../main/capture-ipc';
 import { registerChromeIpc } from '../main/chrome-ipc';
 import { setupCompiler } from '../main/compiler-ipc';
-import { answerEditorAsk, askEditor, createEditorAsker } from '../main/editor-ask';
+import { answerEditorAsk, askEditor, createEditorAsker, editorAskerGone } from '../main/editor-ask';
 import { createExportHost, registerExportIpc } from '../main/export/export-host';
 import { guardedHandle, guardedOn, registerSenderRole } from '../main/ipc-guard';
 import { registerLastGoodIpc } from '../main/last-good-ipc';
@@ -82,6 +89,7 @@ type Sender = EventEmitter & {
   /** True until a page is connected. */
   isLoading(): boolean;
   isDevToolsOpened(): boolean;
+  capturePage(): Promise<never>;
 };
 /** What the IPC modules use of a BrowserWindow. It outlives page reloads, as the real one does. */
 type WebWindow = EventEmitter & { webContents: Sender; isDestroyed(): boolean };
@@ -95,6 +103,8 @@ const DISABLED_ITEMS: ReadonlySet<string> = new Set([
 
 export type WebHost = {
   hello(client: WebClient, m: WebHello): void;
+  /** The page's socket closed. */
+  bye(client: WebClient): void;
   invoke(client: WebClient, m: WebInvoke): Promise<void>;
   send(client: WebClient, m: WebSend): void;
   /** A page's message for a port it was handed. */
@@ -130,6 +140,10 @@ export function createWebHost(): WebHost {
       isDestroyed: () => false,
       isLoading: () => clients[role] === null,
       isDevToolsOpened: () => false,
+      capturePage: () =>
+        Promise.reject(
+          new Error('a picture of the editor window is not available in the browser version'),
+        ),
     });
     registerSenderRole(webContents, role);
     return Object.assign(new EventEmitter(), { webContents, isDestroyed: () => false });
@@ -149,9 +163,16 @@ export function createWebHost(): WebHost {
   return {
     hello(client, { role }) {
       const before = clients[role];
+      wins[role].webContents.emit('did-start-loading');
       clients[role] = client;
       if (before && before !== client) before.send(WEB_EVENTS.replaced, {});
       wins[role].webContents.emit('did-finish-load');
+    },
+    bye(client) {
+      const role = roleOf(client);
+      if (!role) return;
+      clients[role] = null;
+      wins[role].webContents.emit('did-start-loading');
     },
     async invoke(client, { id, channel, args }) {
       const reply = (r: WebReply) => client.send(WEB_EVENTS.reply, r);
@@ -164,7 +185,8 @@ export function createWebHost(): WebHost {
           throw new Error(
             `${UNSUPPORTED[channel] ?? channel} is not available in the browser version`,
           );
-        const given = (decodeIpc(args) as unknown[]).map(uploadedFiles);
+        const given = decodeIpc(args) as unknown[];
+        if (IMPORTS.has(channel)) given[0] = uploadedFiles(given[0]);
         if (channel === CHANNELS.projectChoose && given[0] === 'new')
           throw new Error(`${NEW_PROJECT} is not available in the browser version`);
         const value = await handler(event(role), ...given);
@@ -215,12 +237,15 @@ const quits = {
   quit: () => {},
 };
 
-/** A dropped file's upload path -> the file (an import takes a list of paths). */
-export function uploadedFiles(arg: unknown): unknown {
-  if (!Array.isArray(arg)) return arg;
-  return arg.map((p: unknown) =>
-    typeof p === 'string' && p.startsWith(UPLOAD_PATH) ? (uploadFile(p) ?? p) : p,
-  );
+const IMPORTS: ReadonlySet<string> = new Set([CHANNELS.audioImport, CHANNELS.texturesImport]);
+/** The files of dropped files' upload paths. A page names no other file of this computer. */
+function uploadedFiles(paths: unknown): unknown {
+  if (!Array.isArray(paths)) return paths;
+  return paths.map((p: unknown) => {
+    const file = typeof p === 'string' && p.startsWith(UPLOAD_PATH) ? uploadFile(p) : null;
+    if (file === null) throw new Error('only dropped files can be imported');
+    return file;
+  });
 }
 const UPLOAD_ID = /^[0-9a-f-]{36}$/;
 /** `/__rr-upload/<uuid>/<name>` -> the file in the run's temp folder; null when malformed. */
@@ -350,6 +375,25 @@ async function registerMain(
     .catch(() => undefined)
     .then((raw) => setModuleGateConfig(gate, raw));
   registerModulesIpc(gate, modulesRead, () => win('editor'), projectRoot);
+  // before the first await: a page's `api:ready` is heard only after this
+  const api = setupWebExternalApi({
+    live: (role) => (win(role).webContents.isLoading() ? null : win(role)),
+    projectRoot,
+    defaultActive: () => activeModules(createBuiltinModuleRegistry()).map((m) => m.name),
+    listAudio: () => audio.list(),
+    runExport: exportHost.run,
+    modules: {
+      list: () => listProjectModules(projectRoot()),
+      set: (name, enabled) =>
+        modulesRead.then(() => setProjectModule(projectRoot(), gate, name, enabled)),
+    },
+    log,
+  });
+  for (const role of APP_ROLES)
+    win(role).webContents.on('did-start-loading', () => {
+      api.windowGone(role);
+      if (role === 'editor') editorAskerGone(asker);
+    });
   const trust = await readTrustStore(join(app.getPath('userData'), 'script-trust.json'));
   const installed = installScripts(
     projectRoot,

@@ -62,7 +62,7 @@ The app can be controlled from outside through a local socket (decision [0021](d
   ```
   Run it with the repo as the working directory (or set `cwd`) so `tsx` resolves from the repo's `node_modules`; on Windows use forward slashes or escaped backslashes in the path.
 - **Shell**: `node --import tsx tools/rr-mcp/src/cli.ts --call rr.status`, `... --call capture '{"target":"game"}'`. Prints the JSON result; on an error it prints `error <code>: <message>` to stderr and exits 1 (2 for bad arguments). `--instances` lists the running apps.
-- **Which app**: `--instance <pid|path>` wins; otherwise the app whose worktree / project root contains the current directory, else the only running one, else an error listing them. Env `RENDER_RIFF_API=<dir>` replaces the discovery directory (`~/.render-riff/instances`; `%LOCALAPPDATA%\render-riff\instances` on Windows).
+- **Which app**: `--instance <pid|path>` wins; otherwise the app whose worktree / project root contains the current directory (the browser dev version `npm run dev:web` takes part too, after an app of the same worktree), else the only running one, else an error listing them. Env `RENDER_RIFF_API=<dir>` replaces the discovery directory (`~/.render-riff/instances`; `%LOCALAPPDATA%\render-riff\instances` on Windows).
 - **Editing GLSL from outside**: write the file in the project folder (the editor reloads it), run `editor.apply` (`commands_run {"id": "editor.apply"}`), read `diagnostics_get`.
 
 ## Docs

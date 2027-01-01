@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { mkdir, realpath, rename } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import desktopPackage from '../../package.json';
 import { webDevLauncher } from './launcher';
 import { createPortPair, forkUtility, type NodePort } from './utilities';
 
@@ -23,6 +24,7 @@ function userData(): string {
 const appEvents = new EventEmitter();
 export const app = Object.assign(appEvents, {
   isPackaged: false,
+  getVersion: () => desktopPackage.version,
   getAppPath: () => resolve(import.meta.dirname, '../..'),
   getPath: (name: string) => {
     if (name !== 'userData') throw notHere(`The folder "${name}"`);

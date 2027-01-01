@@ -7,7 +7,7 @@ import { createWriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
+import { defineConfig, type Plugin, type ViteDevServer, type WebSocketClient } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { usageMap } from './usage-map-plugin';
@@ -39,9 +39,7 @@ function webDevHost(): Plugin {
   const load = (server: ViteDevServer) =>
     server.ssrLoadModule(webDev('host.ts')) as Promise<typeof import('./src/web-dev/host')>;
   const start = async (server: ViteDevServer): Promise<WebHost> => {
-    const m = (await server.ssrLoadModule(
-      webDev('host.ts'),
-    )) as typeof import('./src/web-dev/host');
+    const m = await load(server);
     return m.createWebHost();
   };
   return {
@@ -84,7 +82,10 @@ function webDevHost(): Plugin {
               () => {}, // logged above
             ),
         );
-      on(WEB_EVENTS.hello, (h, c, m: Parameters<WebHost['hello']>[1]) => h.hello(c, m));
+      on(WEB_EVENTS.hello, (h, c, m: Parameters<WebHost['hello']>[1]) => {
+        h.hello(c, m);
+        (c as WebSocketClient).socket.once('close', () => h.bye(c));
+      });
       on(WEB_EVENTS.invoke, (h, c, m: Parameters<WebHost['invoke']>[1]) => h.invoke(c, m));
       on(WEB_EVENTS.send, (h, c, m: Parameters<WebHost['send']>[1]) => h.send(c, m));
       on(WEB_EVENTS.port, (h, c, m: Parameters<WebHost['portMessage']>[1]) => h.portMessage(c, m));
@@ -177,6 +178,8 @@ export default defineConfig({
   plugins: [webDevHost(), react(), tailwindcss(), usageMap()],
   server: {
     host: '127.0.0.1',
+    // Vite's default lets pages of any local port read its client, and with it the socket's token
+    cors: false,
     port: 5190, // the next free one when taken: one server per worktree
     fs: { allow: [resolve(here, '../..')] },
   },

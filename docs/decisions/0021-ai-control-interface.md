@@ -58,6 +58,7 @@ Today:
 ### F. Which running app
 - Discovery files in a fixed per-user directory independent of userData (`~/.render-riff/instances/<pid>.json`; `%LOCALAPPDATA%\render-riff\instances` on Windows): socket path, token, project root, worktree root, app version, dev / packaged. Removed on quit, stale ones dropped by pid check. Env `RENDER_RIFF_API` overrides (e2e / tests).
 - The bridge picks the instance whose worktree / project root contains its cwd, else the only one, else asks (`--instance`).
+- Added (2027-01-01): the browser dev version (`npm run dev:web`) opens the endpoint too and writes its start time in seconds, so an app of the same worktree is picked first. Rejected: newest first (opening a tab would move an agent from the app to a throwaway copy) and off by default (the usual case is the browser version alone).
 - e2e runs do not open the endpoint unless a test asks.
 
 ### G. Safety
