@@ -8,14 +8,21 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { IPHONE_MODULE, REMOTE_MODULE } from '@render-riff/scene';
+import {
+  activeModules,
+  createBuiltinModuleRegistry,
+  IPHONE_MODULE,
+  REMOTE_MODULE,
+} from '@render-riff/scene';
+import { listProjectModules, setProjectModule } from '../main/project-modules';
+import { setupWebExternalApi } from './external-api';
 import { ipcMain, type BrowserWindow as ElectronWindow } from 'electron';
 import midiTargetsJson from '../renderer/src/midi/targets.config.json';
 import { registerAudioIpc } from '../main/audio-ipc';
 import { recordingsDir, setupCapture } from '../main/capture-ipc';
 import { registerChromeIpc } from '../main/chrome-ipc';
 import { setupCompiler } from '../main/compiler-ipc';
-import { answerEditorAsk, askEditor, createEditorAsker } from '../main/editor-ask';
+import { answerEditorAsk, askEditor, createEditorAsker, editorAskerGone } from '../main/editor-ask';
 import { createExportHost, registerExportIpc } from '../main/export/export-host';
 import { guardedHandle, guardedOn, registerSenderRole } from '../main/ipc-guard';
 import { registerLastGoodIpc } from '../main/last-good-ipc';
@@ -82,6 +89,7 @@ type Sender = EventEmitter & {
   /** True until a page is connected. */
   isLoading(): boolean;
   isDevToolsOpened(): boolean;
+  capturePage(): Promise<never>;
 };
 /** What the IPC modules use of a BrowserWindow. It outlives page reloads, as the real one does. */
 type WebWindow = EventEmitter & { webContents: Sender; isDestroyed(): boolean };
@@ -95,6 +103,8 @@ const DISABLED_ITEMS: ReadonlySet<string> = new Set([
 
 export type WebHost = {
   hello(client: WebClient, m: WebHello): void;
+  /** The page's socket closed. */
+  bye(client: WebClient): void;
   invoke(client: WebClient, m: WebInvoke): Promise<void>;
   send(client: WebClient, m: WebSend): void;
   /** A page's message for a port it was handed. */
@@ -130,6 +140,10 @@ export function createWebHost(): WebHost {
       isDestroyed: () => false,
       isLoading: () => clients[role] === null,
       isDevToolsOpened: () => false,
+      capturePage: () =>
+        Promise.reject(
+          new Error('a picture of the editor window is not available in the browser version'),
+        ),
     });
     registerSenderRole(webContents, role);
     return Object.assign(new EventEmitter(), { webContents, isDestroyed: () => false });
@@ -149,9 +163,16 @@ export function createWebHost(): WebHost {
   return {
     hello(client, { role }) {
       const before = clients[role];
+      wins[role].webContents.emit('did-start-loading');
       clients[role] = client;
       if (before && before !== client) before.send(WEB_EVENTS.replaced, {});
       wins[role].webContents.emit('did-finish-load');
+    },
+    bye(client) {
+      const role = roleOf(client);
+      if (!role) return;
+      clients[role] = null;
+      wins[role].webContents.emit('did-start-loading');
     },
     async invoke(client, { id, channel, args }) {
       const reply = (r: WebReply) => client.send(WEB_EVENTS.reply, r);
@@ -350,6 +371,25 @@ async function registerMain(
     .catch(() => undefined)
     .then((raw) => setModuleGateConfig(gate, raw));
   registerModulesIpc(gate, modulesRead, () => win('editor'), projectRoot);
+  // before the first await: a page's `api:ready` is heard only after this
+  const api = setupWebExternalApi({
+    live: (role) => (win(role).webContents.isLoading() ? null : win(role)),
+    projectRoot,
+    defaultActive: () => activeModules(createBuiltinModuleRegistry()).map((m) => m.name),
+    listAudio: () => audio.list(),
+    runExport: exportHost.run,
+    modules: {
+      list: () => listProjectModules(projectRoot()),
+      set: (name, enabled) =>
+        modulesRead.then(() => setProjectModule(projectRoot(), gate, name, enabled)),
+    },
+    log,
+  });
+  for (const role of APP_ROLES)
+    win(role).webContents.on('did-start-loading', () => {
+      api.windowGone(role);
+      if (role === 'editor') editorAskerGone(asker);
+    });
   const trust = await readTrustStore(join(app.getPath('userData'), 'script-trust.json'));
   const installed = installScripts(
     projectRoot,

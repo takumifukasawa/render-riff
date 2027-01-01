@@ -19,4 +19,4 @@
 ## タスク
 
 - [x] WEB2: 上の条件の全部（1 つの worktree `web-dev-2`）
-- [ ] 外部 API（MCP）をブラウザ版でも使えるようにする（アプリの socket と並ぶときの扱いを決めてから）
+- [x] WEB3: 外部 API（MCP）。同じ worktree でアプリも動いていればアプリにつなぐ（[0021](../../decisions/0021-ai-control-interface.md) F）

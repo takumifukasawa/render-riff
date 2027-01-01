@@ -55,6 +55,8 @@ export type ExternalApi = {
   windowGone(role: AppRole): void;
   /** R704: a navigation that made the window "gone" was cancelled: it is the same live page. */
   windowRestored(role: AppRole): void;
+  /** This instance's discovery file once the endpoint listens (null: no endpoint). */
+  readonly discoveryFile: Promise<string | null>;
 };
 
 export type ExternalApiDeps = {
@@ -90,7 +92,10 @@ const refusalText: MethodRefusalText = (method, effect) =>
   `refused from the API by the method policy (decision 0021 G): ${method} has effect ${effect} (${RENDER_RIFF_API_IDENTITY.env.refuse})`;
 
 /** The router with every handler of main and the line to the windows. Opens nothing. */
-function createRouting(deps: ExternalApiDeps, core: CoreHandlerDeps): ExternalApi {
+function createRouting(
+  deps: ExternalApiDeps,
+  core: CoreHandlerDeps,
+): Omit<ExternalApi, 'discoveryFile'> {
   const bridge = createWindowBridge<AppRole>({
     gone: { editor: 'noEditor', output: 'noOutput' } satisfies Record<AppRole, ApiErrorCode>,
     send: (role, call) => {
@@ -128,7 +133,11 @@ function createRouting(deps: ExternalApiDeps, core: CoreHandlerDeps): ExternalAp
 }
 
 /** Let other processes in: the socket and this instance's discovery file, until the app quits. */
-function openEndpoint(router: ApiRouter, deps: ExternalApiDeps, core: CoreHandlerDeps): void {
+function openEndpoint(
+  router: ApiRouter,
+  deps: ExternalApiDeps,
+  core: CoreHandlerDeps,
+): Promise<string | null> {
   const opened = openApiEndpoint({
     identity: RENDER_RIFF_API_IDENTITY,
     hello: () => helloResult(router, core),
@@ -143,8 +152,13 @@ function openEndpoint(router: ApiRouter, deps: ExternalApiDeps, core: CoreHandle
     }),
     log: deps.log,
   });
-  app.on('will-quit', () => void closeOpenedEndpoint(opened));
-  process.on('exit', () => closeOpenedEndpointSync(opened));
+  const atExit = () => closeOpenedEndpointSync(opened);
+  process.on('exit', atExit);
+  app.on(
+    'will-quit',
+    () => void closeOpenedEndpoint(opened).then(() => process.off('exit', atExit)),
+  );
+  return opened.opened;
 }
 
 /**
@@ -159,7 +173,14 @@ export function setupExternalApi(deps: ExternalApiDeps): ExternalApi {
     projectRoot: deps.projectRoot,
   };
   const api = createRouting(deps, core);
-  if (apiEndpointEnabled(RENDER_RIFF_API_IDENTITY, process.env, process.argv, app.isPackaged))
-    openEndpoint(api.router, deps, core);
-  return api;
+  const on = apiEndpointEnabled(
+    RENDER_RIFF_API_IDENTITY,
+    process.env,
+    process.argv,
+    app.isPackaged,
+  );
+  return {
+    ...api,
+    discoveryFile: on ? openEndpoint(api.router, deps, core) : Promise.resolve(null),
+  };
 }

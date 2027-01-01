@@ -12,6 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { listApiInstances } from 'app-mcp-bridge/host';
+import { RENDER_RIFF_API_IDENTITY } from '../main/api/app-identity';
 import { CHANNELS } from '../shared/channels';
 import { decodeIpc, encodeIpc } from './codec';
 import { handledChannels } from './electron-node';
@@ -54,6 +56,7 @@ beforeAll(() => {
   );
   vi.stubEnv('RENDER_RIFF_SKETCH_ROOT', join(dir, 'project'));
   vi.stubEnv('RENDER_RIFF_WEB_USER_DATA', join(dir, 'user-data'));
+  vi.stubEnv('RENDER_RIFF_API', join(dir, 'instances'));
   host = createWebHost();
 });
 afterAll(async () => {
@@ -97,6 +100,14 @@ it('hands the editor to the tab that opened it last', async () => {
   expect(first.events).toContainEqual([WEB_EVENTS.replaced, {}]);
   await expect(call(first, CHANNELS.sceneList)).rejects.toThrow('replaced by another tab');
   expect(await call(second, CHANNELS.sceneList)).toContain('f1-demo');
+});
+
+it('opens the external API, older than any app for the bridge', async () => {
+  const list = () => listApiInstances(RENDER_RIFF_API_IDENTITY, join(dir, 'instances'));
+  await vi.waitFor(() => expect(list()[0]?.startedAt).toBeLessThan(Date.now() / 1000 + 1));
+  expect(list()).toMatchObject([
+    { pid: process.pid, projectRoot: join(dir, 'project'), mode: 'dev' },
+  ]);
 });
 
 it('serves the scripts of the generation the output asked for', async () => {

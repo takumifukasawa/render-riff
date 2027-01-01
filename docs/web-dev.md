@@ -16,6 +16,7 @@ The editor and the output in one Chrome tab, without Electron: to look at a chan
 - A dropped file is uploaded to the run's temp folder; its upload path stands for it in the import.
 - File > Open copies the chosen project and starts the dev server again in it.
 - The output window is a popup that shows the output page's canvas (`src/web-dev/output-window.ts`); a double click makes it full screen.
+- The external API (MCP) is the app's. With an app of the same worktree running too, the bridge takes the app; `--instance <pid>` (`--instances` lists them) names this one (`src/web-dev/external-api.ts`). API edits go to the copy like any other edit here; to keep a change, write the original's file.
 - One editor at a time: opening the URL in a second tab takes over, the first tab says so.
 - Vite's dev socket refuses pages of other origins; the server listens on this machine only.
 
@@ -30,7 +31,7 @@ The editor and the output in one Chrome tab, without Electron: to look at a chan
 
 ## Different here
 
-- New Project, the placement settings of the output window, deleting a recording and the external API (MCP) are not available.
+- New Project, the placement settings of the output window, deleting a recording and the API's `capture` of the editor window are not available.
 - A script that never ends hangs the tab: the output shares the editor's process, so nothing can stop it alone. Close the tab and fix the file.
 - Export Web Player needs the player's build once: `npm run build -w @render-riff/player`.
 - Show in Finder, Open in editor and Copy path use the original file, where there is one.
