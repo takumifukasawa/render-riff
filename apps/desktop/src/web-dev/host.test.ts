@@ -1,0 +1,85 @@
+// The browser version's main side (host.ts) on a temp project, without a browser.
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { CHANNELS } from '../shared/channels';
+import { decodeIpc, encodeIpc } from './codec';
+import { handledChannels } from './electron-node';
+import { createWebHost, UNSUPPORTED, type WebClient, type WebHost } from './host';
+import { WEB_EVENTS, type WebReply } from './protocol';
+
+vi.mock('electron', () => import('./electron-node'));
+
+const dir = mkdtempSync(join(tmpdir(), 'rr-web-host-'));
+let host: WebHost;
+
+type Page = WebClient & { events: [string, unknown][] };
+const page = (role: 'editor' | 'output'): Page => {
+  const events: Page['events'] = [];
+  const p: Page = { events, send: (event, data) => void events.push([event, data]) };
+  host.hello(p, { role });
+  return p;
+};
+let id = 0;
+async function call(p: Page, channel: string, ...args: unknown[]): Promise<unknown> {
+  const mine = ++id;
+  await host.invoke(p, { id: mine, channel, args: encodeIpc(args) });
+  const r = p.events
+    .filter(([e]) => e === WEB_EVENTS.reply)
+    .map(([, d]) => d as WebReply)
+    .find((x) => x.id === mine)!;
+  if ('error' in r) throw new Error(r.error);
+  return decodeIpc(r.value);
+}
+
+beforeAll(() => {
+  cpSync(resolve(import.meta.dirname, '../../../../sketches'), join(dir, 'project'), {
+    recursive: true,
+  });
+  mkdirSync(join(dir, 'user-data'));
+  vi.stubEnv('RENDER_RIFF_SKETCH_ROOT', join(dir, 'project'));
+  vi.stubEnv('RENDER_RIFF_WEB_USER_DATA', join(dir, 'user-data'));
+  host = createWebHost();
+});
+afterAll(() => {
+  host.dispose();
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+it('answers every call of the preload, or says it is not supported', () => {
+  const preload = resolve(import.meta.dirname, '../preload');
+  const used = new Set(
+    readdirSync(preload)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .flatMap((f) => [
+        ...readFileSync(join(preload, f), 'utf8').matchAll(/\.invoke\(\s*CHANNELS\.(\w+)/g),
+      ])
+      .map((m) => CHANNELS[m[1] as keyof typeof CHANNELS] as string),
+  );
+  expect(used.size).toBeGreaterThan(0);
+  const handled = new Set(handledChannels());
+  // a new channel: register its IPC module in host.ts, or add it to UNSUPPORTED there
+  expect([...used].filter((c) => !handled.has(c) && !(c in UNSUPPORTED))).toEqual([]);
+  expect(Object.keys(UNSUPPORTED).filter((c) => handled.has(c))).toEqual([]);
+});
+
+it('reads the project and keeps the window roles of the app', async () => {
+  const editor = page('editor');
+  const output = page('output');
+  expect(await call(output, CHANNELS.sketchLoad, 'default')).toContain('vec');
+  expect(await call(editor, CHANNELS.sceneList)).toContain('f1-demo');
+  await expect(call(output, CHANNELS.sceneList)).rejects.toThrow('not available to this window');
+  await expect(call(editor, CHANNELS.captureConnect)).rejects.toThrow(
+    'iPhone capture is not available in the browser version',
+  );
+});
+
+it('hands the editor to the tab that opened it last', async () => {
+  const first = page('editor');
+  const second = page('editor');
+  expect(first.events).toContainEqual([WEB_EVENTS.replaced, {}]);
+  await expect(call(first, CHANNELS.sceneList)).rejects.toThrow('replaced by another tab');
+  expect(await call(second, CHANNELS.sceneList)).toContain('f1-demo');
+});

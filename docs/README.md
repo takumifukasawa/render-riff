@@ -9,6 +9,7 @@
 |---|---|---|
 | [handoff.md](handoff.md) | 現在地。何が済み / 何が途中 / 次の一手 / 順序制約。active な plan への入口 | セッション終了時（session-handoff） |
 | [architecture.md](architecture.md) | モジュール境界・依存の向き・機械的に強制している不変条件と、その強制手段 | 境界や不変条件を変えた時 |
+| [web-dev.md](web-dev.md) | ブラウザで開く開発版（`npm run dev:web`）の仕組み、使えない機能、IPC を足すときの手順 | ブラウザ版の範囲や仕組みを変えた時 |
 | [plans/](plans/README.md) | 数セッションに跨る作業の計画。進捗・決定ログ込み。`active/` と `completed/` | 着手前に作り、進めるごとに追記 |
 | [decisions/](decisions/README.md) | 決定記録（採用案・落選案・理由） | 何かを決めた時 |
 | [learnings.md](learnings.md) | 踏んだ罠と対処。ハーネスへ昇格する候補の溜まり場 | 罠を踏んで解決した直後 |
