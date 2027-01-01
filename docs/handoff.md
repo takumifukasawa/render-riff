@@ -2,7 +2,7 @@
 
 <!-- 最終更新は絶対日付で。session-handoff が更新し、session-catchup が最初に読む。
      今の状態・NEXT・判断待ちだけを書く。人の試用・目視・実機の項目は checks-by-people.md に 1 件ずつ書く。
-     2026-12 までの詳しい経緯（縮める前の全文）: git show d6290c57:docs/handoff.md -->
+     2026-12 までの詳しい経緯（縮める前の全文）: git show 76b3150c:docs/handoff.md -->
 
 最終更新: 2027-01-01
 
@@ -20,13 +20,13 @@ backlog sweep（[計画](plans/active/backlog-sweep.md)の表が正）は、VFX 
 
 | 項目 | 状態 |
 |---|---|
-| push | `origin/stage4` は 788753b1（2026-12-25）。以後は未 push（`git log --oneline origin/stage4..HEAD`）: 不具合の修正 12 件分、アイコン、M4、ビルド版の設定の保存先（d1fa4ecc）、ブラウザ版（WEB1 / WEB2）、vernia-ui 0.5.1 |
-| `harness check --full` | baa6b538 で pass=25 fail=0（2026-12-26）。その後の変更（d1fa4ecc、ブラウザ版、vernia-ui 0.5.1 など）では回していない。push の前に関門が求めれば回す |
+| push | `origin/stage4` は 788753b1（2026-12-25）。以後は未 push（`git log --oneline origin/stage4..HEAD`）: 不具合の修正 12 件分、アイコン、M4、ビルド版の設定の保存先（0d2410b4）、ブラウザ版（WEB1 / WEB2）、vernia-ui 0.5.1 |
+| `harness check --full` | ed78ca10 で pass=25 fail=0（2026-12-26）。その後の変更（0d2410b4、ブラウザ版、vernia-ui 0.5.1 など）では回していない。push の前に関門が求めれば回す |
 | 段階4 | T408（人の比較）と backlog（T419 / T420）が残り（[計画](plans/active/stage4-render-pipeline.md)） |
 | F1 | slice A〜C 済み。slice D（spawn）は試用の後に決める（[計画](plans/active/f1-scripts.md)） |
 | F2 Timeline | slice C まで済み（[計画](plans/active/f2-timeline.md)） |
 | F5 iPhone からの操作 | 実機の計測だけが残り。済めば計画を completed/ へ（[計画](plans/active/f5-iphone-control.md)） |
-| ブラウザ版 `npm run dev:web` | 外部 API まで取り込み済み（065ad6a6）。残りはユーザーの試用（[計画](plans/active/web-dev-coverage.md)、仕組みは [web-dev.md](web-dev.md)） |
+| ブラウザ版 `npm run dev:web` | 外部 API まで取り込み済み（ecd653bf）。残りはユーザーの試用（[計画](plans/active/web-dev-coverage.md)、仕組みは [web-dev.md](web-dev.md)） |
 | harness | 2.45.0。`docs/roles/orchestrator.md` は雛形と差がある（tech-debt の 2026-12-24）。スレッドで並行に進める前に差を写す。push の関門は `.githooks/pre-push` から呼ぶ |
 | アイコン | 元は `apps/desktop/resources/icon/render-riff.svg`。直したら `npm run gen:icons`。`npm run dev` の Dock は Electron のアイコンのまま |
 | agent-skills の PR #2 | `parallel-worktree-task` / `skill-candidates-from-logs`。2026-12 の時点でレビュー待ち（今の状態は未確認） |
@@ -36,7 +36,7 @@ backlog sweep（[計画](plans/active/backlog-sweep.md)の表が正）は、VFX 
 互いに依存しない。
 
 1. **ユーザーの試用**（[checks-by-people.md](checks-by-people.md)）。未 push の M4 とブラウザ版が先。指摘が出たら直す。
-2. **`stage4` の push**。準備の了承済み（2027-01-01）。セキュリティのレビューは 4b80a074 まで済み、指摘 2 件は修正済み（065ad6a6）。残り: 非公開の名前 1 つを履歴から消すかの返事待ち（`pre-push.sh` が場所を示す）→ 消すなら未 push の commit の書き換えと docs の commit 番号の直し → 許可リスト → `push-gate.sh --stamp` と `pre-push.sh --reviewed` → push の了承。
+2. **`stage4` の push**。準備の了承済み（2027-01-01）。セキュリティのレビューは dc962221 まで済み、指摘 2 件は修正済み（ecd653bf）。非公開の名前 1 つは未 push の commit を書き換えて消した（書き換え前の先端は手元の `refs/original-20270101/`。push が済んだら消す）。残り: `pre-push.sh` が示す公開済みの名前の扱い → `push-gate.sh --stamp` と `pre-push.sh --reviewed` → push の了承。
 3. **ブラウザ版の試用**: iPhone の実機接続と録画、MIDI、音声、Copy path、Finder 表示、Open in editor は未確認。
 4. **試用の後に要否を決めるもの**: VX2（文字を打たずに計算）、VX4（共通関数）、G6（グラフのキャンバス）、ポストパスの P5 / P6 / P8b / 値のパネル、F1 の slice D。
 5. **Timeline の後回し**（0029 / 0032 / 0033 / 0035、計画の "D (later)"）: Normalize、clip の入れ子、重み付き tangent、clip の blending、entity なしで param の key を打つ、Project パネルの rename と参照の書き換え。次の slice の実装役は 60 turn 前後に分け、指示に「Entry points」を書く（決定 0039）。`python3 scripts/agent/transcript-tokens.py <transcript>` で CA5〜CA8b（93〜125 turn、2.1〜3.5M）と比べる。
@@ -78,7 +78,7 @@ backlog sweep（[計画](plans/active/backlog-sweep.md)の表が正）は、VFX 
 ## 消さない・触らないもの
 
 - `refs/backup/stage4-before-redact`: 2026-12-25 の履歴の書き換え（公開しない情報を除いた）の前の先頭。**push しない。** 古い hash は `.harness/state/private/map.txt`（git 管理外）で引く。
-- `~/Applications/RenderRiff.app`: ユーザーの作業用のビルド版（d1fa4ecc）。更新は `npm run smoke:packaged` の後に `apps/desktop/dist/package/mac-arm64/RenderRiff.app` を複製する。使用中なら入れ替える前に聞く。設定は `~/Library/Application Support/RenderRiff` で、開発版（`@render-riff/desktop`）と分けた（実際に分かれたかは未確認）。
+- `~/Applications/RenderRiff.app`: ユーザーの作業用のビルド版（0d2410b4）。更新は `npm run smoke:packaged` の後に `apps/desktop/dist/package/mac-arm64/RenderRiff.app` を複製する。使用中なら入れ替える前に聞く。設定は `~/Library/Application Support/RenderRiff` で、開発版（`@render-riff/desktop`）と分けた（実際に分かれたかは未確認）。
 - `sketches/timelines/timeline.timeline.json` / `timeline-2.timeline.json`: ユーザーのファイル。commit しない（`.git/info/exclude` で無視。アプリが書式を戻すと `--full` の format が落ちる）。ルートの `tasks.json` も同じく無視。
 - 破棄した `sketches/default/acceleration.glsl` の差分は `.harness/state/reports/user-acceleration-glsl.patch`、不具合の調査の報告は `.harness/state/reports/HUNT-*.md`（どちらも git 管理外）。
 

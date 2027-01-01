@@ -2,7 +2,7 @@
 
 <!-- 書くのは「コードや git log から分からないこと」だけ。形式は「症状 → 原因 → 再発したらまず見る所」で 3 行程度。日付は絶対日付。
      プロジェクト非依存のものには [harness候補] を付ける（harness-maintain が昇格を検討する）。
-     同じ原因の項目にはまとめて書き足す。縮める前の全文: git show d6290c57:docs/learnings.md -->
+     同じ原因の項目にはまとめて書き足す。縮める前の全文: git show 76b3150c:docs/learnings.md -->
 
 探し方: 分野は Electron / e2e と検査 / GPU の計測 / 粒子とシェーダー / キャプチャと iPhone / エディタの応答 / git と worktree / 環境と配布。
 
