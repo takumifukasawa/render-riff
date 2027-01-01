@@ -3,6 +3,8 @@
   "version": 1,
   "project": {
     "name": "Sample",
-    "settings": {}
+    "settings": {
+      "surfaceMigrated": true
+    }
   }
 }
