@@ -6,9 +6,12 @@
   },
   "include": [
     "electron.vite.config.ts",
+    "vite.web.config.ts",
+    "usage-map-plugin.ts",
     "src/main/**/*",
     "src/preload/**/*",
     "src/shared/**/*",
-    "src/utility/**/*"
+    "src/utility/**/*",
+    "src/web-dev/**/*"
   ]
 }

@@ -9,6 +9,8 @@
     "dev": "node ../../scripts/electron-dev.mjs",
     "predev:bg": "bash ../../scripts/ensure-wasm.sh",
     "dev:bg": "node ../../scripts/electron-dev.mjs --bg",
+    "predev:web": "bash ../../scripts/ensure-wasm.sh",
+    "dev:web": "node ../../scripts/web-dev.mjs",
     "build": "electron-vite build",
     "build:e2e": "VITE_RENDER_RIFF_TEST_HOOKS=1 electron-vite build --mode e2e --outDir out-e2e && node ../../scripts/e2e-build-marker.mjs write",
     "pretest:e2e": "bash ../../scripts/ensure-wasm.sh",

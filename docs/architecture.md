@@ -149,6 +149,8 @@ Implementation inside each module is free as long as the invariants hold.
 
 Check for a focus steal: `bash scripts/frontmost-watch.sh -- <command>` samples every 50 ms (one JXA process) the frontmost app (NSWorkspace) and the owner of the topmost on-screen window (`CGWindowListCopyWindowInfo`, first window with layer 0, alpha > 0, at least 100x100 and overlapping a display; owner pid / name only, no Screen Recording permission), reports every change of either and exits 3 when either changed to Electron / RenderRiff.
 
+**Browser dev version.** `npm run dev:web` runs the renderer, the preload and main's file IPC without Electron: [web-dev.md](web-dev.md).
+
 Renderer console output appears in the terminal only with `ELECTRON_ENABLE_LOGGING=1 npm run dev`. Source of truth for the hooks: `apps/desktop/src/renderer/src/live/test-hooks.ts`.
 
 ## Apply path (stage 1)
