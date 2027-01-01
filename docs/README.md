@@ -8,6 +8,7 @@
 | doc | 何が書いてあるか | 更新するタイミング |
 |---|---|---|
 | [handoff.md](handoff.md) | 現在地。何が済み / 何が途中 / 次の一手 / 順序制約。active な plan への入口 | セッション終了時（session-handoff） |
+| [checks-by-people.md](checks-by-people.md) | 人が確かめること（試用、目視、実機）の手順と未確認の項目 | 人の確認が要る物を取り込んだ時、確認が済んだ時 |
 | [architecture.md](architecture.md) | モジュール境界・依存の向き・機械的に強制している不変条件と、その強制手段 | 境界や不変条件を変えた時 |
 | [web-dev.md](web-dev.md) | ブラウザで開く開発版（`npm run dev:web`）の仕組み、使えない機能、IPC を足すときの手順 | ブラウザ版の範囲や仕組みを変えた時 |
 | [plans/](plans/README.md) | 数セッションに跨る作業の計画。進捗・決定ログ込み。`active/` と `completed/` | 着手前に作り、進めるごとに追記 |
