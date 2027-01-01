@@ -4,9 +4,11 @@
  */
 import './process-shim';
 import '../preload/index';
+import type { PreloadApi } from '../shared/preload-api';
 import { AUDIO_SCHEME } from '../shared/audio-files';
 import { startPageLink } from './page-link';
-import { SCHEME_PATH } from './protocol';
+import { schemePath } from './protocol';
+import { scriptUrl } from '../shared/scripts';
 
 // the page's process global was for the preload only: libraries tell Node from a browser by it
 delete (globalThis as { process?: unknown }).process;
@@ -15,7 +17,11 @@ delete (globalThis as { process?: unknown }).process;
 const pageFetch = window.fetch.bind(window);
 window.fetch = (input, init) =>
   typeof input === 'string' && input.startsWith(`${AUDIO_SCHEME}://`)
-    ? pageFetch(SCHEME_PATH + input.replace('://', '/'), init)
+    ? pageFetch(schemePath(input), init)
     : pageFetch(input, init);
+
+// `import()` cannot be redirected like fetch: the loader asks the api for the address
+const { scripts } = (window as unknown as { api: PreloadApi }).api;
+if (scripts) scripts.url = (gen, path) => location.origin + schemePath(scriptUrl(gen, path));
 
 startPageLink();

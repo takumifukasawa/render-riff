@@ -68,7 +68,11 @@ export function sourceColumn(edits: readonly ScriptEdit[], line: number, col: nu
 /** A place in a project script (1-based line / col; null = unknown). */
 export type ScriptPlace = { file: string; line: number | null; col: number | null };
 
-const FRAME_RE = new RegExp(`${SCRIPT_SCHEME}://g(\\d+)/(scripts/[^\\s:)]+):(\\d+):(\\d+)`, 'g');
+/** Also as the browser dev version serves them: `http://127.0.0.1:5190/rr-script//g3/scripts/...`. */
+const FRAME_RE = new RegExp(
+  `(?:https?://[^\\s/]+/)?${SCRIPT_SCHEME}:?//g(\\d+)/(scripts/[^\\s:)]+):(\\d+):(\\d+)`,
+  'g',
+);
 
 const decodePath = (p: string): string => {
   try {

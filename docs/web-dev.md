@@ -4,10 +4,18 @@ The editor and the output in one Chrome tab, without Electron: to look at a chan
 
 ## How it runs
 
-- `scripts/web-dev.mjs` copies `sketches/` and an empty userData to a temp folder, starts Vite with `apps/desktop/vite.web.config.ts` on `127.0.0.1` (port 5190, or the next free one; `-- --port N` fixes it) and removes the folder at the end. The editor saves by itself, so the repository's files are never the project. The panel layout is kept in `node_modules/.cache/render-riff/web-dev/`.
+- `scripts/web-dev.mjs` starts Vite with `apps/desktop/vite.web.config.ts` on `127.0.0.1` (port 5190, or the next free one; `-- --port N` fixes it). It opens `sketches/`, or the folder of `-- --project DIR`.
+- The project is always a copy in a temp folder (`scripts/web-dev-project.mjs`), removed at the end: the editor saves by itself, so the original is never written. Changes of the original are brought into the copy, never back; a file changed on both sides takes the original's text.
+- Kept per checkout in `node_modules/.cache/render-riff/web-dev/`: the panel layout, the Play settings, the recent projects, the answer to "Run this project's scripts?".
+- Recordings are the ones of `npm run dev` (read and written there, not in the temp folder: they cannot be made again). Deleting one is refused here.
 - The renderer and the preload are the app's own. `electron` resolves to a stand-in: `src/web-dev/electron-browser.ts` in the page (`ipcRenderer` over Vite's dev socket), `src/web-dev/electron-node.ts` in the dev server.
 - `src/web-dev/host.ts` registers main's IPC modules in the dev server, as `src/main/index.ts` does in the app. Window role checks (`guardedHandle`) work as in the app.
 - The output page is a transparent frame behind the editor's page (`src/web-dev/page-link.ts`): a second tab would stop drawing while hidden. The editor's page makes the three message channels that main makes in the app.
+- The app's utility processes (shader compiler, capture) run in the dev server's process (`src/web-dev/utilities.ts`). Capture frames reach the page as one long HTTP response (`port-stream.ts`), everything else as JSON over the dev socket.
+- `rr-script:` / `rr-audio:` URLs are served as `/rr-script//...` / `/rr-audio//...` on the page's origin.
+- A dropped file is uploaded to the run's temp folder; its upload path stands for it in the import.
+- File > Open copies the chosen project and starts the dev server again in it.
+- The output window is a popup that shows the output page's canvas (`src/web-dev/output-window.ts`); a double click makes it full screen.
 - One editor at a time: opening the URL in a second tab takes over, the first tab says so.
 - Vite's dev socket refuses pages of other origins; the server listens on this machine only.
 
@@ -18,11 +26,16 @@ The editor and the output in one Chrome tab, without Electron: to look at a chan
 | a React component | replaced in place where React Fast Refresh can |
 | other renderer code, the preload | the page reloads |
 | `src/main`, `src/web-dev`, `src/shared` code main uses | the dev server starts again, the page reloads |
-| `sketches/` | not seen: start `npm run dev:web` again (the project is a copy) |
+| a file of the original project (`sketches/`) | copied into the open project, which reloads it as the app does |
 
-## Not available here
+## Different here
 
-iPhone capture and recordings, project scripts, the output window and its placement, opening another project, web player export, Open in editor, copying a path / showing a file in Finder, importing files by drag and drop, the external API (MCP). Window behaviour, the real menu bar and the sandboxed preload are Electron's: check those, and a release, in the app.
+- New Project, the placement settings of the output window, deleting a recording and the external API (MCP) are not available.
+- A script that never ends hangs the tab: the output shares the editor's process, so nothing can stop it alone. Close the tab and fix the file.
+- Export Web Player needs the player's build once: `npm run build -w @render-riff/player`.
+- Show in Finder, Open in editor and Copy path use the original file, where there is one.
+- MIDI and sound follow Chrome's rules: it asks for MIDI, and sound starts after a click. iPhone capture takes one connection at a time: disconnect it in the app first.
+- Window behaviour, the real menu bar and the sandboxed preload are Electron's: check those, and a release, in the app.
 
 ## Adding an IPC channel
 

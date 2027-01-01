@@ -4,12 +4,11 @@
  * the operations that need the real app throw with a sentence the editor can show.
  */
 import { EventEmitter } from 'node:events';
-import { mkdir, rename } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { basename, join, resolve } from 'node:path';
-import type { ShaderCompiler } from '@render-riff/shader-compiler-wasm';
-import type { UtilityMessage, UtilityRequest } from '../shared/compiler-protocol';
-import { createCompileService } from '../utility/compile-service';
+import { execFile } from 'node:child_process';
+import { mkdir, realpath, rename } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { webDevLauncher } from './launcher';
+import { createPortPair, forkUtility, type NodePort } from './utilities';
 
 export const USER_DATA_ENV = 'RENDER_RIFF_WEB_USER_DATA';
 
@@ -30,12 +29,9 @@ export const app = Object.assign(appEvents, {
     return userData();
   },
   whenReady: () => Promise.resolve(),
-  quit: () => {
-    throw notHere('Quitting the app');
-  },
-  relaunch: () => {
-    throw notHere('Switching the project');
-  },
+  /** Only a project switch quits, right after it asked for the relaunch. */
+  quit: () => {},
+  relaunch: () => void appEvents.emit('relaunch'),
 });
 
 type Handler = (e: unknown, ...args: unknown[]) => unknown;
@@ -57,40 +53,64 @@ export const protocol = {
 };
 export const schemeHandler = (scheme: string): SchemeHandler | undefined => schemes.get(scheme);
 
-/** The compiler's utility process, in the dev server's own process (the only one needed here). */
+/** Both utilities run in the dev server's own process. */
 export const utilityProcess = {
-  fork: (_path: string, args: string[], opts: { serviceName: string }) => {
-    if (opts.serviceName !== 'render-riff-compiler') throw notHere(opts.serviceName);
-    const prefix = '--wasm-entry=';
-    const entry = args.find((a) => a.startsWith(prefix))!.slice(prefix.length);
-    const requireWasm = createRequire(import.meta.url);
-    const service = createCompileService(() => requireWasm(entry) as ShaderCompiler);
-    const child = new EventEmitter();
-    const send = (m: UtilityMessage) => setImmediate(() => child.emit('message', m));
-    send({ type: 'ready', wasmLoads: service.wasmLoads });
-    return Object.assign(child, {
-      postMessage: (m: UtilityRequest) => send(service.handle(m)),
-      kill: () => child.emit('exit', 0),
+  fork: (_path: string, args: string[], opts: { serviceName: string }) =>
+    forkUtility(opts.serviceName, args),
+};
+
+export class MessageChannelMain {
+  readonly port1: NodePort;
+  readonly port2: NodePort;
+  constructor() {
+    [this.port1, this.port2] = createPortPair();
+  }
+}
+
+/** The user's own programs, on the original file where there is one (not on the throwaway copy). */
+const original = (abs: string) => webDevLauncher()?.original(abs) ?? abs;
+function run(command: string, args: string[]): Promise<string> {
+  return new Promise((done) => {
+    execFile(command, args, (e) => {
+      // Windows Explorer answers 1 also when it worked
+      done(e && process.platform !== 'win32' ? e.message : '');
     });
-  },
+  });
+}
+const isInside = (folder: string, abs: string): boolean => {
+  const rel = relative(folder, abs);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
 };
 
 let trashed = 0;
 export const shell = {
-  /** The project is a throwaway copy: Delete moves to a folder beside it, not to the OS trash. */
+  /**
+   * The project is a throwaway copy: Delete moves to a folder beside it, not to the OS trash.
+   * Anything else (a recording) is the user's only one and would go with that folder: refused.
+   */
   trashItem: async (abs: string) => {
+    const project = process.env['RENDER_RIFF_SKETCH_ROOT'];
+    if (!project || !isInside(await realpath(project), await realpath(abs)))
+      throw notHere('Deleting a file outside the project');
     const to = join(userData(), 'trash', `${Date.now()}-${++trashed}`);
     await mkdir(to, { recursive: true });
     await rename(abs, join(to, basename(abs)));
   },
-  showItemInFolder: () => {
-    throw notHere('Showing a file in Finder');
+  showItemInFolder: (abs: string) => {
+    const file = original(abs);
+    if (process.platform === 'darwin') void run('open', ['-R', file]);
+    else if (process.platform === 'win32') void run('explorer.exe', [`/select,${file}`]);
+    else void run('xdg-open', [dirname(file)]);
+  },
+  openPath: (abs: string): Promise<string> => {
+    const file = original(abs);
+    if (process.platform === 'darwin') return run('open', [file]);
+    return run(process.platform === 'win32' ? 'explorer.exe' : 'xdg-open', [file]);
   },
 };
 export const clipboard = {
-  writeText: () => {
-    throw notHere('Copying a path');
-  },
+  /** The page does it (host.ts listens). */
+  writeText: (text: string) => void appEvents.emit('clipboard', original(text)),
 };
 
 export type MenuItem = {

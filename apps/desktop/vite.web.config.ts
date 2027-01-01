@@ -3,16 +3,30 @@
 // preload, the dev server runs main's project-file IPC (src/web-dev/host.ts); `electron` is a small
 // stand-in on each side. See docs/web-dev.md.
 import { Readable } from 'node:stream';
-import { resolve } from 'node:path';
+import { createWriteStream } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { usageMap } from './usage-map-plugin';
 import type { WebClient, WebHost } from './src/web-dev/host';
-import { REPLACED_PATH, SCHEME_PATH, WEB_EVENTS } from './src/web-dev/protocol';
+import { webDevLauncher } from './src/web-dev/launcher';
+import {
+  PORT_PATH,
+  REPLACED_PATH,
+  schemePath,
+  schemeUrl,
+  UPLOAD_PATH,
+  WEB_EVENTS,
+} from './src/web-dev/protocol';
 
 const here = import.meta.dirname;
 const webDev = (file: string) => resolve(here, 'src/web-dev', file);
+
+/** What the app's loader writes for `from 'render-riff'` (shared/scripts.ts `apiModuleUrl`). */
+const API_IMPORT = 'rr-script://api/';
 
 const REPLACED_PAGE = `<!doctype html><meta charset="utf-8"><title>render-riff</title>
 <body style="font:13px system-ui;background:#111;color:#ccc;padding:24px">
@@ -20,7 +34,10 @@ render-riff was opened in another tab. <a style="color:#8bf" href="/">Use it her
 
 function webDevHost(): Plugin {
   let restart: (() => Promise<void>) | null = null;
+  let stopHost = async (): Promise<void> => {};
   let failed = false; // an error in main's code: any saved file tries again
+  const load = (server: ViteDevServer) =>
+    server.ssrLoadModule(webDev('host.ts')) as Promise<typeof import('./src/web-dev/host')>;
   const start = async (server: ViteDevServer): Promise<WebHost> => {
     const m = (await server.ssrLoadModule(
       webDev('host.ts'),
@@ -49,6 +66,8 @@ function webDevHost(): Plugin {
       // main's code is loaded once: a change of it starts the dev server again (the page reloads)
       if (this.environment.name === 'ssr' && (modules.length > 0 || failed)) void restart?.();
     },
+    // Vite closes the server on a signal by itself: a running recording is still closed first
+    buildEnd: () => stopHost(),
     configureServer(server) {
       const host = start(server);
       failed = false;
@@ -68,12 +87,28 @@ function webDevHost(): Plugin {
       on(WEB_EVENTS.hello, (h, c, m: Parameters<WebHost['hello']>[1]) => h.hello(c, m));
       on(WEB_EVENTS.invoke, (h, c, m: Parameters<WebHost['invoke']>[1]) => h.invoke(c, m));
       on(WEB_EVENTS.send, (h, c, m: Parameters<WebHost['send']>[1]) => h.send(c, m));
-      restart = async () => {
-        restart = null;
-        await host.then(
+      on(WEB_EVENTS.port, (h, c, m: Parameters<WebHost['portMessage']>[1]) => h.portMessage(c, m));
+      on(WEB_EVENTS.output, (h, c, m: Parameters<WebHost['output']>[1]) => h.output(c, m));
+      let stopped: Promise<void> | null = null;
+      const stop = () =>
+        (stopped ??= host.then(
           (h) => h.dispose(),
           () => {},
-        );
+        ));
+      stopHost = stop;
+      const launcher = webDevLauncher();
+      if (launcher) launcher.stop = stop;
+      host.then(
+        (h) =>
+          h.onRelaunch(() => {
+            launcher?.openRecorded();
+            void restart?.();
+          }),
+        () => {}, // logged above
+      );
+      restart = async () => {
+        restart = null;
+        await stop();
         await server.restart();
       };
       server.middlewares.use((req, res, next) => {
@@ -85,16 +120,45 @@ function webDevHost(): Plugin {
           res.writeHead(302, { location: url.pathname + url.search }).end();
         } else if (url.pathname === REPLACED_PATH) {
           res.writeHead(200, { 'content-type': 'text/html' }).end(REPLACED_PAGE);
-        } else if (url.pathname.startsWith(SCHEME_PATH)) {
-          const [scheme, ...rest] = url.pathname.slice(SCHEME_PATH.length).split('/');
+        } else if (schemeUrl(url.pathname)) {
           void host
-            .then((h) => h.scheme(`${scheme}://${rest.join('/')}${url.search}`))
-            .then((r) => {
+            .then((h) => h.scheme(schemeUrl(url.pathname)! + url.search))
+            .then(async (r) => {
               // the page is on the same origin: no cross-origin reading of project files
               r.headers.delete('access-control-allow-origin');
               res.writeHead(r.status, Object.fromEntries(r.headers));
-              if (r.body) Readable.fromWeb(r.body as never).pipe(res);
+              if (/javascript/.test(r.headers.get('content-type') ?? ''))
+                res.end((await r.text()).replaceAll(API_IMPORT, schemePath(API_IMPORT)));
+              else if (r.body) Readable.fromWeb(r.body as never).pipe(res);
               else res.end();
+            })
+            .catch(next);
+        } else if (url.pathname.startsWith(PORT_PATH)) {
+          void host
+            .then((h) => {
+              // before the port opens: it writes what it kept at once
+              res.setHeader('content-type', 'application/octet-stream');
+              const close = h.openPort(
+                url.pathname.slice(PORT_PATH.length),
+                (b) => res.write(b),
+                () => res.end(),
+              );
+              if (!close) return void res.writeHead(404).end();
+              res.flushHeaders();
+              res.on('close', close);
+            })
+            .catch(next);
+        } else if (url.pathname.startsWith(UPLOAD_PATH)) {
+          // a page of another site can send a POST, not with our origin
+          if (req.method !== 'POST' || req.headers.origin !== `http://${req.headers.host}`)
+            return void res.writeHead(403).end();
+          void load(server)
+            .then(async ({ uploadFile }) => {
+              const file = uploadFile(url.pathname);
+              if (!file) return void res.writeHead(400).end();
+              await mkdir(dirname(file), { recursive: true });
+              await pipeline(req, createWriteStream(file, { flags: 'wx' }));
+              res.writeHead(204).end();
             })
             .catch(next);
         } else next();

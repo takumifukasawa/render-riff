@@ -101,7 +101,7 @@ export function bootOutput(): void {
     outputAudio: window.api?.outputAudio,
     // F6-4: the Electron-only pieces the service takes as arguments (main serves the schemes)
     audioUrl,
-    scriptUrl,
+    scriptUrl: window.api?.scripts?.url ?? scriptUrl,
     capture: {
       onStatus: capture ? (cb) => capture.onStatus(cb) : undefined,
       source: getDebugSource,
