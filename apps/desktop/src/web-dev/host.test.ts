@@ -1,17 +1,26 @@
 // The browser version's main side (host.ts) on a temp project, without a browser.
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { CHANNELS } from '../shared/channels';
 import { decodeIpc, encodeIpc } from './codec';
 import { handledChannels } from './electron-node';
-import { createWebHost, UNSUPPORTED, type WebClient, type WebHost } from './host';
-import { WEB_EVENTS, type WebReply } from './protocol';
+import { createWebHost, UNSUPPORTED, uploadFile, type WebClient, type WebHost } from './host';
+import { UPLOAD_PATH, WEB_EVENTS, type WebReply } from './protocol';
 
 vi.mock('electron', () => import('./electron-node'));
 
-const dir = mkdtempSync(join(tmpdir(), 'rr-web-host-'));
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'rr-web-host-')));
 let host: WebHost;
 
 type Page = WebClient & { events: [string, unknown][] };
@@ -38,17 +47,23 @@ beforeAll(() => {
     recursive: true,
   });
   mkdirSync(join(dir, 'user-data'));
+  const trusted = { [join(dir, 'project')]: { decision: 'allow', at: '2027-01-01' } };
+  writeFileSync(
+    join(dir, 'user-data/script-trust.json'),
+    JSON.stringify({ version: 1, projects: trusted }),
+  );
   vi.stubEnv('RENDER_RIFF_SKETCH_ROOT', join(dir, 'project'));
   vi.stubEnv('RENDER_RIFF_WEB_USER_DATA', join(dir, 'user-data'));
   host = createWebHost();
 });
-afterAll(() => {
-  host.dispose();
+afterAll(async () => {
+  await host.dispose();
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
 });
 
-it('answers every call of the preload, or says it is not supported', () => {
+it('answers every call of the preload, or says it is not supported', async () => {
+  await call(page('editor'), CHANNELS.sceneList); // everything is registered by now
   const preload = resolve(import.meta.dirname, '../preload');
   const used = new Set(
     readdirSync(preload)
@@ -71,8 +86,8 @@ it('reads the project and keeps the window roles of the app', async () => {
   expect(await call(output, CHANNELS.sketchLoad, 'default')).toContain('vec');
   expect(await call(editor, CHANNELS.sceneList)).toContain('f1-demo');
   await expect(call(output, CHANNELS.sceneList)).rejects.toThrow('not available to this window');
-  await expect(call(editor, CHANNELS.captureConnect)).rejects.toThrow(
-    'iPhone capture is not available in the browser version',
+  await expect(call(editor, CHANNELS.placementSet)).rejects.toThrow(
+    'Output window placement is not available in the browser version',
   );
 });
 
@@ -82,4 +97,25 @@ it('hands the editor to the tab that opened it last', async () => {
   expect(first.events).toContainEqual([WEB_EVENTS.replaced, {}]);
   await expect(call(first, CHANNELS.sceneList)).rejects.toThrow('replaced by another tab');
   expect(await call(second, CHANNELS.sceneList)).toContain('f1-demo');
+});
+
+it('serves the scripts of the generation the output asked for', async () => {
+  const begun = await call(page('output'), CHANNELS.scriptsBegin, {
+    active: { 'render-riff': ['defineComponent'], 'render-riff/midi': ['midi'] },
+    inactive: {},
+  });
+  const { gen } = begun as { gen: number };
+  const res = await host.scheme(`rr-script://g${gen}/scripts/f1-demo/midi-mover.ts`);
+  expect(res.status).toBe(200);
+  expect(await res.text()).toContain("'rr-script://api/render-riff.js'");
+});
+
+it('takes a dropped file only into its own folder', () => {
+  const id = '00000000-0000-4000-8000-000000000000';
+  expect(uploadFile(`${UPLOAD_PATH}${id}/a%20b.wav`)).toBe(
+    join(dir, 'user-data/uploads', id, 'a b.wav'),
+  );
+  for (const bad of ['..%2Fa.wav', '..', '', 'a/b.wav', '%E0%A4%A'])
+    expect(uploadFile(`${UPLOAD_PATH}${id}/${bad}`)).toBeNull();
+  expect(uploadFile(`${UPLOAD_PATH}../a.wav`)).toBeNull();
 });

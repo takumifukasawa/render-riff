@@ -6,6 +6,7 @@
 import { roleFromSearch } from '../shared/app-windows';
 import { CHANNELS } from '../shared/channels';
 import { deliver } from './electron-browser';
+import { linkOutputWindow } from './output-window';
 
 const READY = 'rr-web:output-ready';
 const GONE = 'rr-web:output-gone';
@@ -52,6 +53,7 @@ function startEditorPage(): void {
     );
   });
   document.body.append(frame);
+  linkOutputWindow(frame);
   // the browser window has its own buttons: the title bar is here for its menus only
   const style = document.createElement('style');
   style.textContent = '.rr-caption { display: none !important; }';

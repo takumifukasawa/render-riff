@@ -574,6 +574,8 @@ export interface ScriptsApi {
    * timeout starts again). Absent / rejected = not asking.
    */
   trustAsking?(): Promise<boolean>;
+  /** Where a script is imported from instead of `rr-script:` (the browser dev version only). */
+  url?(gen: number, path: string): string;
   /** A file under `<project>/scripts` changed (debounced). Returns unsubscribe. */
   onChanged(cb: () => void): () => void;
 }
